@@ -1,0 +1,58 @@
+{
+  "name": "apium-3d-viewer",
+  "version-semver": "1.1.0-alpha5",
+  "builtin-baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "dependencies": [
+    {
+      "name": "qtbase",
+      "default-features": false,
+      "features": [
+        "gui",
+        "widgets"
+      ]
+    },
+    {
+      "name": "qtbase",
+      "default-features": false,
+      "features": [
+        "xcb",
+        "wayland",
+        "vulkan",
+        "opengl"
+      ],
+      "platform": "linux"
+    },
+    {
+      "name": "qtbase",
+      "default-features": false,
+      "features": [
+        "windeployqt"
+      ],
+      "platform": "windows"
+    },
+    "qtsvg",
+    "qtshadertools",
+    {
+      "name": "qttools",
+      "default-features": false,
+      "features": [
+        "linguist"
+      ]
+    },
+    "qttranslations",
+    {
+      "name": "opencascade",
+      "default-features": false
+    },
+    "lib3mf",
+    "fast-obj",
+    {
+      "name": "hidapi",
+      "platform": "osx"
+    },
+    {
+      "name": "libspnav",
+      "platform": "linux"
+    }
+  ]
+}

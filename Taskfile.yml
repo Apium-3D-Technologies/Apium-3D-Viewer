@@ -1,0 +1,75 @@
+version: '3'
+
+vars:
+  PRESET: '{{if eq OS "windows"}}windows{{else if eq OS "darwin"}}macos{{else}}linux{{end}}'
+  EXE: '{{if eq OS "windows"}}apium-3d-viewer.exe{{else if eq OS "darwin"}}apium-3d-viewer.app/Contents/MacOS/apium-3d-viewer{{else}}apium-3d-viewer{{end}}'
+  PYTHON: '{{if eq OS "windows"}}python{{else}}python3{{end}}'
+  CMAKE: '{{if eq OS "windows"}}cmd.exe /d /c "scripts\msvc.cmd" cmake{{else}}cmake{{end}}'
+
+tasks:
+  default:
+    silent: true
+    cmds:
+      - task --list
+
+  setup:
+    desc: Bootstrap pinned dependencies and configure the host presets
+    cmds:
+      - task: deps
+      - '{{.CMAKE}} --preset {{.PRESET}}-dev'
+      - '{{.CMAKE}} --preset {{.PRESET}}-release'
+  deps:
+    desc: Build or restore dependencies with live progress
+    cmds:
+      - cmake -P scripts/setup.cmake
+      - '{{.PYTHON}} scripts/build-deps.py'
+  build:
+    desc: Build the host release
+    cmds:
+      - '{{.CMAKE}} --preset {{.PRESET}}-release'
+      - '{{.CMAKE}} --build --preset {{.PRESET}}-release'
+  clean:
+    desc: Remove out/ and its installed dependencies
+    cmds:
+      - cmake -E rm -rf -- out
+  dev:
+    desc: Build and run the viewer with optional file arguments
+    cmds:
+      - '{{.CMAKE}} --preset {{.PRESET}}-dev'
+      - '{{.CMAKE}} --build --preset {{.PRESET}}-dev'
+      - '"./out/build/{{.PRESET}}-dev/{{.EXE}}" {{.CLI_ARGS}}'
+  bundle:
+    desc: Build and package the viewer for the host in dist/
+    platforms: [windows, darwin, linux]
+    cmds:
+      - task: bundle:desktop
+      - task: bundle:snap
+
+  bundle:desktop:
+    internal: true
+    platforms: [windows, darwin]
+    deps: [build]
+    vars:
+      PACKAGE_STEM: 'apium_3d_viewer_{{.PRESET}}_{{if eq OS "darwin"}}arm64{{else}}x64{{end}}'
+      PACKAGE_FILE: '{{.PACKAGE_STEM}}.{{if eq OS "darwin"}}dmg{{else}}msi{{end}}'
+    cmds:
+      - cpack --preset {{.PRESET}}-release -B out/packages -D "CPACK_PACKAGE_FILE_NAME={{.PACKAGE_STEM}}"
+      - cmake -E make_directory dist
+      - cmake -E copy "out/packages/{{.PACKAGE_FILE}}" "dist/{{.PACKAGE_FILE}}"
+
+  bundle:snap:
+    internal: true
+    platforms: [linux]
+    set: [errexit, pipefail]
+    cmds:
+      - cmake -E make_directory out dist
+      - |
+        root="$PWD"
+        staging="$(mktemp -d "$root/out/bundle-snap.XXXXXX")"
+        trap 'rm -rf -- "$staging"' EXIT
+        # Give Snapcraft a clean source tree on every run.
+        tar -cf - CMakeLists.txt CMakePresets.json LICENSE version.inc vcpkg.json \
+          cmake doc packaging resources scripts snap src | tar -xf - -C "$staging"
+        cd "$staging"
+        snapcraft pack --output apium_3d_viewer_linux_x64.snap
+        cmake -E copy apium_3d_viewer_linux_x64.snap "$root/dist/"

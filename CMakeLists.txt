@@ -1,0 +1,136 @@
+cmake_minimum_required(VERSION 3.30)
+include(version.inc)
+project(Apium3DViewer VERSION ${A3DV_NUMERIC_VERSION} LANGUAGES CXX)
+if(WIN32 AND VCPKG_TARGET_TRIPLET STREQUAL "x64-windows" AND NOT MSVC)
+    message(FATAL_ERROR
+        "The x64-windows vcpkg dependencies require an MSVC-compatible compiler. "
+        "Open the x64 Native Tools Command Prompt for VS 2022 and rerun configuration with --fresh.")
+endif()
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+if(WIN32)
+    add_compile_definitions(NOMINMAX _USE_MATH_DEFINES)
+endif()
+if(MSVC)
+    add_compile_options(/utf-8)
+endif()
+include(CTest)
+include(GNUInstallDirs)
+find_package(Qt6 6.11.2 EXACT REQUIRED COMPONENTS Core Gui GuiPrivate Widgets Svg ShaderTools LinguistTools)
+find_package(OpenCASCADE CONFIG REQUIRED)
+find_package(lib3mf CONFIG REQUIRED)
+find_package(fast-obj CONFIG REQUIRED)
+qt_standard_project_setup()
+add_library(apium_model STATIC src/model.cpp src/import.cpp)
+target_include_directories(apium_model PUBLIC src PRIVATE ${OpenCASCADE_INCLUDE_DIR})
+target_link_libraries(apium_model PUBLIC Qt6::Gui PRIVATE lib3mf::lib3mf fast-obj::fast-obj
+    TKDESTEP TKDESTL TKXCAF TKMesh TKTopAlgo TKBRep TKBO TKGeomBase TKMath TKernel)
+
+qt_add_executable(apium-3d-viewer WIN32 MACOSX_BUNDLE
+    src/main.cpp src/window.cpp src/viewport.cpp src/spacemouse.cpp)
+target_compile_definitions(apium-3d-viewer PRIVATE A3DV_VERSION="${A3DV_VERSION}")
+target_link_libraries(apium-3d-viewer PRIVATE apium_model Qt6::Widgets Qt6::GuiPrivate Qt6::Svg)
+if(WIN32 AND TARGET Qt6::QWindowsIntegrationPlugin)
+    get_target_property(qwindows_type Qt6::QWindowsIntegrationPlugin TYPE)
+    if(qwindows_type STREQUAL "MODULE_LIBRARY")
+        set(platform_plugin_dir "$<TARGET_FILE_DIR:apium-3d-viewer>/platforms")
+        add_custom_target(apium-windows-platform-plugin
+            COMMAND "${CMAKE_COMMAND}" -E make_directory "${platform_plugin_dir}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+                "$<TARGET_FILE:Qt6::QWindowsIntegrationPlugin>" "${platform_plugin_dir}"
+            VERBATIM)
+        add_dependencies(apium-3d-viewer apium-windows-platform-plugin)
+    endif()
+endif()
+if(APPLE)
+    find_package(hidapi CONFIG REQUIRED)
+    target_link_libraries(apium-3d-viewer PRIVATE hidapi::hidapi)
+    set_target_properties(apium-3d-viewer PROPERTIES
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/Info.plist.in"
+        MACOSX_BUNDLE_GUI_IDENTIFIER org.apium.Viewer
+        MACOSX_BUNDLE_BUNDLE_NAME "Apium 3D Viewer"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(X11 REQUIRED)
+    find_path(SPNAV_INCLUDE_DIR spnav.h REQUIRED)
+    find_library(SPNAV_LIBRARY spnav REQUIRED)
+    target_include_directories(apium-3d-viewer PRIVATE "${SPNAV_INCLUDE_DIR}")
+    target_link_libraries(apium-3d-viewer PRIVATE "${SPNAV_LIBRARY}" X11::X11)
+    set_target_properties(apium-3d-viewer PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
+endif()
+set(viewer_shader_options)
+if(WIN32)
+    find_program(APIUM_FXC fxc)
+    if(APIUM_FXC)
+        list(APPEND viewer_shader_options PRECOMPILE)
+    endif()
+endif()
+qt_add_shaders(apium-3d-viewer viewer_shaders ${viewer_shader_options}
+    PREFIX "/shaders" BASE "resources/shaders"
+    FILES resources/shaders/model.vert resources/shaders/model.frag)
+qt_add_resources(apium-3d-viewer viewer_icons
+    PREFIX "/icons" BASE "resources/icons"
+    FILES resources/icons/open.svg resources/icons/fit.svg resources/icons/display.svg
+          resources/icons/section.svg resources/icons/compare.svg resources/icons/statistics.svg)
+qt_add_translations(apium-3d-viewer
+    TS_FILES resources/translation/apium_de.ts resources/translation/apium_zh_CN.ts
+             resources/translation/apium_es.ts resources/translation/apium_fr.ts
+    RESOURCE_PREFIX "/i18n")
+if(BUILD_TESTING)
+    add_executable(apium-model-tests tests/model_test.cpp)
+    target_include_directories(apium-model-tests PRIVATE ${OpenCASCADE_INCLUDE_DIR})
+    target_link_libraries(apium-model-tests PRIVATE apium_model lib3mf::lib3mf TKPrim)
+    add_test(NAME model COMMAND apium-model-tests)
+endif()
+
+install(TARGETS apium-3d-viewer
+    RUNTIME_DEPENDENCY_SET viewer_dependencies
+    RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    BUNDLE DESTINATION .)
+install(FILES LICENSE doc/NOTICE.md DESTINATION "${CMAKE_INSTALL_DATADIR}/apium-3d-viewer")
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    install(FILES packaging/apium-3d-viewer.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
+    install(FILES packaging/apium-3d-viewer.xml DESTINATION "${CMAKE_INSTALL_DATADIR}/mime/packages")
+    install(FILES doc/resource/apium_logo.png DESTINATION "${CMAKE_INSTALL_DATADIR}/apium-3d-viewer")
+endif()
+if(NOT APPLE)
+    install(RUNTIME_DEPENDENCY_SET viewer_dependencies
+        PRE_EXCLUDE_REGEXES "^api-ms-" "^ext-ms-"
+        POST_EXCLUDE_REGEXES "[/\\\\][Ww][Ii][Nn][Dd][Oo][Ww][Ss][/\\\\][Ss][Yy][Ss][Tt][Ee][Mm]32" "^/usr/lib/" "^/lib/"
+        RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
+        LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}")
+endif()
+if(MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    include(InstallRequiredSystemLibraries)
+endif()
+qt_generate_deploy_app_script(TARGET apium-3d-viewer OUTPUT_SCRIPT qt_deploy_script)
+install(SCRIPT "${qt_deploy_script}")
+if(DEFINED VCPKG_INSTALLED_DIR AND DEFINED VCPKG_TARGET_TRIPLET)
+    install(DIRECTORY "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/share/"
+        DESTINATION "${CMAKE_INSTALL_DATADIR}/apium-3d-viewer/licenses"
+        FILES_MATCHING PATTERN "copyright" PATTERN "LICENSE*" PATTERN "*EXCEPTION*" PATTERN "*.spdx.json")
+endif()
+
+set(CPACK_PACKAGE_NAME "Apium 3D Viewer")
+set(CPACK_PACKAGE_VENDOR "Apium")
+set(CPACK_PACKAGE_VERSION "${PROJECT_VERSION}")
+set(CPACK_PACKAGE_FILE_NAME "apium-3d-viewer-${A3DV_VERSION}-${CMAKE_SYSTEM_NAME}-${CMAKE_SYSTEM_PROCESSOR}")
+if(WIN32)
+    set(CPACK_GENERATOR WIX)
+    set(CPACK_WIX_VERSION 4)
+    configure_file(LICENSE "${CMAKE_CURRENT_BINARY_DIR}/license.txt" COPYONLY)
+    set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_BINARY_DIR}/license.txt")
+    set(CPACK_WIX_UPGRADE_GUID "96D2BA07-B801-423D-AD18-DF0A591DA777")
+    set(CPACK_WIX_PATCH_FILE "${CMAKE_CURRENT_SOURCE_DIR}/packaging/associations.xml")
+    configure_file(packaging/associations.wxs.in "${CMAKE_CURRENT_BINARY_DIR}/associations.wxs" COPYONLY)
+    set(CPACK_WIX_EXTRA_SOURCES "${CMAKE_CURRENT_BINARY_DIR}/associations.wxs")
+elseif(APPLE)
+    set(CPACK_GENERATOR DragNDrop)
+else()
+    set(CPACK_GENERATOR TGZ)
+endif()
+include(CPack)
