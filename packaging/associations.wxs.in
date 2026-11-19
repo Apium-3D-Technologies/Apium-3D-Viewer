@@ -1,0 +1,36 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <Component Id="ApiumFileAssociations" Directory="INSTALL_ROOT" Guid="B1B637BD-D6A3-4E10-9F92-EA95AD48489F">
+      <RegistryValue Root="HKLM" Key="Software\Classes\Apium3DViewer.Model"
+          Type="string" Value="Apium 3D model" KeyPath="yes" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\Apium3DViewer.Model\shell\open\command"
+          Type="string" Value="&quot;[INSTALL_ROOT]bin\apium-3d-viewer.exe&quot; &quot;%1&quot;" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities"
+          Name="ApplicationName" Type="string" Value="Apium 3D Viewer" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities"
+          Name="ApplicationDescription" Type="string" Value="Inspect 3D models." />
+      <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="Apium 3D Viewer"
+          Type="string" Value="Software\Apium\Apium3DViewer\Capabilities" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.obj\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".obj" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.stl\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".stl" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.3mf\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".3mf" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.stp\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".stp" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.step\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".step" Type="string" Value="Apium3DViewer.Model" />
+    </Component>
+  </Fragment>
+</Wix>

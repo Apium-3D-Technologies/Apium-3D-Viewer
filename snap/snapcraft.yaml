@@ -1,0 +1,32 @@
+name: apium-3d-viewer
+base: core24
+version: '1.1.0-alpha5'
+summary: A fast desktop viewer for 3D models
+description: Open and inspect OBJ, STL, 3MF, and STEP models.
+grade: devel
+confinement: classic
+license: GPL-3.0-only
+platforms:
+  amd64:
+apps:
+  apium-3d-viewer:
+    command: usr/bin/apium-3d-viewer
+    desktop: usr/share/applications/apium-3d-viewer.desktop
+    environment:
+      LD_LIBRARY_PATH: $SNAP/usr/lib:$SNAP/usr/lib/x86_64-linux-gnu:$LD_LIBRARY_PATH
+parts:
+  viewer:
+    plugin: nil
+    source: .
+    source-type: local
+    build-packages:
+      [cmake, ninja-build, gcc, g++, git, curl, zip, unzip, tar, pkg-config, autoconf,
+       automake, libtool, python3, libgl1-mesa-dev, libegl1-mesa-dev, libx11-dev,
+       libx11-xcb-dev, libxkbcommon-dev, libxkbcommon-x11-dev, libxcb1-dev,
+       libxcb-cursor-dev, libxrandr-dev, libxi-dev, libwayland-dev, libvulkan-dev]
+    override-build: |
+      cmake -P scripts/setup.cmake
+      native_cmake="$(out/vcpkg/vcpkg fetch cmake | tail -n 1)"
+      "$native_cmake" --preset linux-release -DBUILD_TESTING=OFF
+      "$native_cmake" --build --preset linux-release
+      "$native_cmake" --install out/build/linux-release --prefix "$CRAFT_PART_INSTALL/usr"

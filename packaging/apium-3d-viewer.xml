@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="model/obj">
+    <comment>Wavefront OBJ</comment>
+    <glob pattern="*.obj"/>
+  </mime-type>
+  <mime-type type="model/stl">
+    <comment>STL mesh</comment>
+    <glob pattern="*.stl"/>
+  </mime-type>
+  <mime-type type="model/3mf">
+    <comment>3D Manufacturing Format</comment>
+    <glob pattern="*.3mf"/>
+  </mime-type>
+  <mime-type type="model/step">
+    <comment>STEP model</comment>
+    <glob pattern="*.step"/>
+    <glob pattern="*.stp"/>
+  </mime-type>
+</mime-info>
