@@ -1,0 +1,58 @@
+#include "window.hpp"
+#include <QApplication>
+#include <QCommandLineParser>
+#include <QFileOpenEvent>
+#include <QStyleFactory>
+
+class Application final : public QApplication {
+public:
+    using QApplication::QApplication;
+    apium::ViewerWindow *window = nullptr;
+    QStringList pending;
+
+protected:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::FileOpen) {
+            const auto file = static_cast<QFileOpenEvent *>(event)->file();
+            if (!file.isEmpty()) {
+                if (window)
+                    window->openSystemFile(file);
+                else
+                    pending.push_back(file);
+            }
+            return true;
+        }
+        return QApplication::event(event);
+    }
+};
+
+int main(int argc, char **argv)
+{
+    QElapsedTimer start;
+    start.start();
+    Application app(argc, argv);
+    app.setOrganizationName(QStringLiteral("Apium"));
+    app.setApplicationName(QStringLiteral("Apium 3D Viewer"));
+    app.setApplicationVersion(QStringLiteral(A3DV_VERSION));
+    app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+
+    QCommandLineParser parser;
+    parser.setApplicationDescription(QStringLiteral("Open and inspect 3D models."));
+    parser.addHelpOption();
+    parser.addVersionOption();
+    parser.addPositionalArgument(QStringLiteral("model"), QStringLiteral("One model or two models for comparison."),
+                                 QStringLiteral("[model] [model]"));
+    const QCommandLineOption benchmark(QStringLiteral("benchmark"), QStringLiteral("Write local frame metrics as JSON."),
+                                       QStringLiteral("file"));
+    parser.addOption(benchmark);
+    parser.process(app);
+
+    apium::ViewerWindow window(start, parser.value(benchmark));
+    app.window = &window;
+    window.openFiles(parser.positionalArguments() + app.pending);
+    window.show();
+    const int code = app.exec();
+    app.window = nullptr;
+    return code;
+}
