@@ -27,7 +27,8 @@ QVector3D normalizedMotion(QVector3D axes)
 {
     for (int i = 0; i < 3; ++i) {
         const auto value = axes[i];
-        axes[i] = std::abs(value) < 4 ? 0.0f : std::clamp(value / 350.0f, -3.0f, 3.0f);
+        const float pressure = std::clamp((std::abs(value) - 8.0f) / (350.0f - 8.0f), 0.0f, 1.0f);
+        axes[i] = std::copysign(pressure * pressure, value);
     }
     return axes;
 }
@@ -130,20 +131,17 @@ void SpaceMouse::readReport(const unsigned char *data, std::size_t size)
     if (!size)
         return;
     const auto axes = [&](std::size_t at) {
+        // HID X points right, negative Z points up, and Y points toward the viewer.
         return QVector3D(qFromLittleEndian<qint16>(data + at),
-                         qFromLittleEndian<qint16>(data + at + 2),
-                         qFromLittleEndian<qint16>(data + at + 4));
+                         -qFromLittleEndian<qint16>(data + at + 4),
+                         qFromLittleEndian<qint16>(data + at + 2));
     };
     if (data[0] == 1 && size >= 7) {
-        const auto v = axes(1);
-        readAxes({v.x(), -v.z(), -v.y()}, false);
-        if (size >= 13) {
-            const auto r = axes(7);
-            readAxes({r.x(), -r.z(), -r.y()}, true);
-        }
+        readAxes(axes(1), false);
+        if (size >= 13)
+            readAxes(axes(7), true);
     } else if (data[0] == 2 && size >= 7) {
-        const auto r = axes(1);
-        readAxes({r.x(), -r.z(), -r.y()}, true);
+        readAxes(axes(1), true);
     } else if (data[0] == 3 && size >= 2) {
         unsigned buttons = 0;
         for (std::size_t i = 1; i < std::min<std::size_t>(size, 5); ++i)
@@ -211,7 +209,8 @@ void SpaceMouse::connectDevice()
             if (event.type == SPNAV_EVENT_MOTION) {
                 const auto &m = event.motion;
                 readAxes({float(m.x), float(m.y), float(-m.z)}, false);
-                readAxes({float(m.rx), float(m.ry), float(-m.rz)}, true);
+                // Reflecting the depth axis reverses the two perpendicular rotations.
+                readAxes({float(-m.rx), float(-m.ry), float(m.rz)}, true);
             } else if (event.type == SPNAV_EVENT_BUTTON && event.button.bnum >= 0 && event.button.bnum < 32) {
                 const unsigned mask = 1u << event.button.bnum;
                 readButtons(event.button.press ? input_->buttons | mask : input_->buttons & ~mask);
@@ -268,7 +267,7 @@ void SpaceMouse::tick()
 #endif
             input_->frames.stop();
     } else if (motion) {
-        motion(input_->translation * (1.8f * duration), input_->rotation * (145.0f * duration));
+        motion(input_->translation * (0.6f * duration), input_->rotation * (48.0f * duration));
     }
 }
 

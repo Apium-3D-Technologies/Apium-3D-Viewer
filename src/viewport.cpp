@@ -23,6 +23,26 @@ namespace apium {
 namespace {
 
 const QVector3D defaultView = QVector3D(1, -1, 0.72f).normalized();
+constexpr float minZoom = 0.5f;
+constexpr float maxZoom = 500.0f;
+
+struct ScreenAxes {
+    QVector3D right, up, towardViewer;
+};
+
+ScreenAxes screenAxes(const QQuaternion &rotation)
+{
+    const auto direction = rotation.rotatedVector(defaultView);
+    const auto right = QVector3D::crossProduct(rotation.rotatedVector({0, 0, 1}), direction).normalized();
+    return {right, QVector3D::crossProduct(direction, right), direction};
+}
+
+QVector2D projectionHalfExtents(QRect rect, float zoom)
+{
+    const float aspect = float(std::max(rect.width(), 1)) / std::max(rect.height(), 1);
+    const float half = 1.0f / (0.88f * zoom);
+    return {half * std::max(1.0f, aspect), half * std::max(1.0f, 1 / aspect)};
+}
 const QVector3D defaultLight = QVector3D(-0.35f, -0.45f, 0.82f).normalized();
 constexpr int solidPass = 0;
 constexpr int xrayPass = 1;
@@ -313,6 +333,7 @@ void Viewport::setScene(int side, std::shared_ptr<const Scene> scene, bool keepC
         const auto &other = views_[1 - side];
         views_[side].camera = split_ && linked_ && other.scene ? other.camera : Camera{};
     }
+    constrainCamera(side);
     requestUpdate();
 }
 void Viewport::setDisplay(int side, Display mode) { views_[side].display = mode; requestUpdate(); }
@@ -339,6 +360,8 @@ void Viewport::setSplit(bool enabled)
     split_ = enabled;
     if (!split_)
         activate(0);
+    constrainCamera(0);
+    constrainCamera(1);
     requestUpdate();
 }
 void Viewport::setLinked(bool enabled)
@@ -350,10 +373,33 @@ void Viewport::setLinked(bool enabled)
 void Viewport::setBackground(QColor color) { background_ = color; requestUpdate(); }
 void Viewport::fit(int side) { views_[side].camera = {}; syncCamera(side); requestUpdate(); }
 
+void Viewport::constrainCamera(int side)
+{
+    auto &view = views_[side];
+    auto &camera = view.camera;
+    camera.zoom = std::clamp(camera.zoom, minZoom, maxZoom);
+    if (!view.scene)
+        return;
+
+    const auto axes = screenAxes(camera.rotation);
+    const auto halfBounds = (view.scene->bounds.high - view.scene->bounds.low) / (2 * radius(view.scene.get()));
+    const auto extent = [&halfBounds](QVector3D axis) {
+        return QVector3D::dotProduct(halfBounds, {std::abs(axis.x()), std::abs(axis.y()), std::abs(axis.z())});
+    };
+    const auto frame = projectionHalfExtents(rectangle(side, size()), camera.zoom);
+    // Keep the smaller interval inside the larger on each screen axis.
+    const float x = std::abs(frame.x() - extent(axes.right));
+    const float y = std::abs(frame.y() - extent(axes.up));
+    camera.pan = {std::clamp(camera.pan.x(), -x, x), std::clamp(camera.pan.y(), -y, y)};
+}
+
 void Viewport::syncCamera(int side)
 {
-    if (split_ && linked_)
+    constrainCamera(side);
+    if (split_ && linked_) {
         views_[1 - side].camera = views_[side].camera;
+        constrainCamera(1 - side);
+    }
 }
 void Viewport::activate(int side)
 {
@@ -377,16 +423,13 @@ QMatrix4x4 Viewport::viewProjection(int side, QRect rect) const
 {
     const auto &v = views_[side];
     const auto r = radius(v.scene.get());
-    const auto target = (v.scene ? v.scene->bounds.center() : QVector3D()) + v.camera.pan * r;
-    const auto direction = v.camera.rotation.rotatedVector(defaultView);
-    const auto up = v.camera.rotation.rotatedVector({0, 0, 1});
-    const float aspect = float(std::max(rect.width(), 1)) / std::max(rect.height(), 1);
-    const float half = r / (0.88f * v.camera.zoom);
-    const float x = half * std::max(1.0f, aspect);
-    const float y = half * std::max(1.0f, 1 / aspect);
+    const auto axes = screenAxes(v.camera.rotation);
+    const auto center = v.scene ? v.scene->bounds.center() : QVector3D();
+    const auto target = center + r * (axes.right * v.camera.pan.x() + axes.up * v.camera.pan.y());
+    const auto half = r * projectionHalfExtents(rect, v.camera.zoom);
     QMatrix4x4 projection, view;
-    projection.ortho(-x, x, -y, y, r * 0.001f, r * 8);
-    view.lookAt(target + direction * r * 3, target, up);
+    projection.ortho(-half.x(), half.x(), -half.y(), half.y(), r * 0.001f, r * 8);
+    view.lookAt(target + axes.towardViewer * r * 3, target, axes.up);
     return projection * view;
 }
 
@@ -428,7 +471,12 @@ bool Viewport::event(QEvent *event)
 }
 
 void Viewport::exposeEvent(QExposeEvent *) { if (isExposed()) requestUpdate(); }
-void Viewport::resizeEvent(QResizeEvent *) { requestUpdate(); }
+void Viewport::resizeEvent(QResizeEvent *)
+{
+    constrainCamera(0);
+    constrainCamera(1);
+    requestUpdate();
+}
 
 void Viewport::mousePressEvent(QMouseEvent *event)
 {
@@ -455,17 +503,17 @@ void Viewport::mouseMoveEvent(QMouseEvent *event)
     }
     if (picking_ && event->buttons().testFlag(Qt::LeftButton))
         return;
-    const auto dir = camera.rotation.rotatedVector(defaultView);
-    const auto up = camera.rotation.rotatedVector({0, 0, 1});
-    const auto right = QVector3D::crossProduct(up, dir).normalized();
     if (event->buttons().testFlag(Qt::LeftButton)) {
-        camera.rotation = (QQuaternion::fromAxisAndAngle(up, float(-delta.x() * 0.4))
-                           * QQuaternion::fromAxisAndAngle(right, float(-delta.y() * 0.4))
+        const auto axes = screenAxes(camera.rotation);
+        const auto orbitUp = camera.rotation.rotatedVector({0, 0, 1});
+        camera.rotation = (QQuaternion::fromAxisAndAngle(orbitUp, float(-delta.x() * 0.4))
+                           * QQuaternion::fromAxisAndAngle(axes.right, float(-delta.y() * 0.4))
                            * camera.rotation).normalized();
     } else if (event->buttons().testFlag(Qt::MiddleButton) || event->buttons().testFlag(Qt::RightButton)) {
-        const auto screenUp = QVector3D::crossProduct(dir, right).normalized();
-        const float speed = 2.0f / (std::max(1, std::min(height(), rectangle(active_, size()).width())) * camera.zoom);
-        camera.pan += speed * (right * float(-delta.x()) + screenUp * float(delta.y()));
+        const auto rect = rectangle(active_, size());
+        const auto half = projectionHalfExtents(rect, camera.zoom);
+        camera.pan += QVector2D(float(-2 * delta.x() / std::max(rect.width(), 1)) * half.x(),
+                                float(2 * delta.y() / std::max(rect.height(), 1)) * half.y());
     } else {
         return;
     }
@@ -478,23 +526,23 @@ void Viewport::wheelEvent(QWheelEvent *event)
     activate(sideAt(event->position()));
     auto &camera = views_[active_].camera;
     const float delta = event->angleDelta().y() ? event->angleDelta().y() : event->pixelDelta().y();
-    camera.zoom = std::clamp(camera.zoom * std::exp(delta * 0.00125f), 0.015f, 500.0f);
+    camera.zoom *= std::exp(delta * 0.00125f);
     syncCamera(active_);
     requestUpdate();
 }
 
 void Viewport::moveSpaceMouse(QVector3D translation, QVector3D rotation)
 {
+    if (!views_[active_].scene)
+        return;
     auto &camera = views_[active_].camera;
-    const auto dir = camera.rotation.rotatedVector(defaultView);
-    const auto up = camera.rotation.rotatedVector({0, 0, 1});
-    const auto right = QVector3D::crossProduct(up, dir).normalized();
-    const auto screenUp = QVector3D::crossProduct(dir, right).normalized();
-    camera.pan += (right * translation.x() + screenUp * translation.y()) / camera.zoom;
-    camera.zoom = std::clamp(camera.zoom * std::exp(translation.z()), 0.015f, 500.0f);
-    camera.rotation = (QQuaternion::fromAxisAndAngle(right, rotation.x())
-                       * QQuaternion::fromAxisAndAngle(screenUp, rotation.y())
-                       * QQuaternion::fromAxisAndAngle(dir, rotation.z()) * camera.rotation).normalized();
+    camera.pan -= translation.toVector2D() / camera.zoom;
+    camera.zoom *= std::exp(translation.z());
+    if (!rotation.isNull()) {
+        const auto axes = screenAxes(camera.rotation);
+        const auto axis = axes.right * rotation.x() + axes.up * rotation.y() + axes.towardViewer * rotation.z();
+        camera.rotation = (QQuaternion::fromAxisAndAngle(axis, -rotation.length()) * camera.rotation).normalized();
+    }
     syncCamera(active_);
     requestUpdate();
 }

@@ -4,6 +4,7 @@
 #include <QColor>
 #include <QQuaternion>
 #include <QStringList>
+#include <QVector2D>
 #include <QWindow>
 #include <array>
 
@@ -49,7 +50,7 @@ protected:
 private:
     struct Camera {
         QQuaternion rotation;
-        QVector3D pan;
+        QVector2D pan;
         float zoom = 1;
     };
 
@@ -76,6 +77,7 @@ private:
     bool diagnostics_ = false;
 
     void render();
+    void constrainCamera(int side);
     void syncCamera(int side);
     void activate(int side);
     int sideAt(QPointF point) const;
