@@ -2,7 +2,10 @@
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFileOpenEvent>
+#include <QIcon>
+#include <QPainter>
 #include <QStyleFactory>
+#include <QSvgRenderer>
 
 class Application final : public QApplication {
 public:
@@ -36,6 +39,17 @@ int main(int argc, char **argv)
     app.setApplicationName(QStringLiteral("Apium 3D Viewer"));
     app.setApplicationVersion(QStringLiteral(A3DV_VERSION));
     app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+    QSvgRenderer logo(QStringLiteral(":/icons/logo.svg"));
+    QIcon icon;
+    for (const int size : {16, 32, 48, 64, 128, 256}) {
+        QPixmap pixmap(size, size);
+        pixmap.fill(Qt::transparent);
+        QPainter painter(&pixmap);
+        logo.render(&painter);
+        painter.end();
+        icon.addPixmap(pixmap);
+    }
+    app.setWindowIcon(icon);
 
     QCommandLineParser parser;
     parser.setApplicationDescription(QStringLiteral("Open and inspect 3D models."));

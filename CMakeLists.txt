@@ -11,6 +11,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 if(WIN32)
+    enable_language(RC)
     add_compile_definitions(NOMINMAX _USE_MATH_DEFINES)
 endif()
 if(MSVC)
@@ -32,6 +33,12 @@ qt_add_executable(apium-3d-viewer WIN32 MACOSX_BUNDLE
     src/main.cpp src/window.cpp src/viewport.cpp src/spacemouse.cpp)
 target_compile_definitions(apium-3d-viewer PRIVATE A3DV_VERSION="${A3DV_VERSION}")
 target_link_libraries(apium-3d-viewer PRIVATE apium_model Qt6::Widgets Qt6::GuiPrivate Qt6::Svg)
+if(WIN32)
+    configure_file(packaging/apium-3d-viewer.rc.in apium-3d-viewer.rc @ONLY)
+    target_sources(apium-3d-viewer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/apium-3d-viewer.rc")
+    set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/apium-3d-viewer.rc" PROPERTIES
+        OBJECT_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/logo.ico")
+endif()
 if(WIN32 AND TARGET Qt6::QWindowsIntegrationPlugin)
     get_target_property(qwindows_type Qt6::QWindowsIntegrationPlugin TYPE)
     if(qwindows_type STREQUAL "MODULE_LIBRARY")
@@ -47,8 +54,11 @@ endif()
 if(APPLE)
     find_package(hidapi CONFIG REQUIRED)
     target_link_libraries(apium-3d-viewer PRIVATE hidapi::hidapi)
+    target_sources(apium-3d-viewer PRIVATE resources/icons/logo.icns)
+    set_source_files_properties(resources/icons/logo.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     set_target_properties(apium-3d-viewer PROPERTIES
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/Info.plist.in"
+        MACOSX_BUNDLE_ICON_FILE logo.icns
         MACOSX_BUNDLE_GUI_IDENTIFIER org.apium.Viewer
         MACOSX_BUNDLE_BUNDLE_NAME "Apium 3D Viewer"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
@@ -73,8 +83,7 @@ qt_add_shaders(apium-3d-viewer viewer_shaders ${viewer_shader_options}
     FILES resources/shaders/model.vert resources/shaders/model.frag)
 qt_add_resources(apium-3d-viewer viewer_icons
     PREFIX "/icons" BASE "resources/icons"
-    FILES resources/icons/open.svg resources/icons/fit.svg resources/icons/display.svg
-          resources/icons/section.svg resources/icons/compare.svg resources/icons/statistics.svg)
+    FILES resources/icons/logo.svg)
 qt_add_translations(apium-3d-viewer
     TS_FILES resources/translation/apium_de.ts resources/translation/apium_zh_CN.ts
              resources/translation/apium_es.ts resources/translation/apium_fr.ts
@@ -94,7 +103,7 @@ install(FILES LICENSE doc/NOTICE.md DESTINATION "${CMAKE_INSTALL_DATADIR}/apium-
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES packaging/apium-3d-viewer.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
     install(FILES packaging/apium-3d-viewer.xml DESTINATION "${CMAKE_INSTALL_DATADIR}/mime/packages")
-    install(FILES doc/resource/apium_logo.png DESTINATION "${CMAKE_INSTALL_DATADIR}/apium-3d-viewer")
+    install(FILES resources/icons/logo.svg DESTINATION "${CMAKE_INSTALL_DATADIR}/apium-3d-viewer")
 endif()
 if(NOT APPLE)
     install(RUNTIME_DEPENDENCY_SET viewer_dependencies
@@ -122,6 +131,7 @@ set(CPACK_PACKAGE_FILE_NAME "apium-3d-viewer-${A3DV_VERSION}-${CMAKE_SYSTEM_NAME
 if(WIN32)
     set(CPACK_GENERATOR WIX)
     set(CPACK_WIX_VERSION 4)
+    set(CPACK_WIX_PRODUCT_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/icons/logo.ico")
     configure_file(LICENSE "${CMAKE_CURRENT_BINARY_DIR}/license.txt" COPYONLY)
     set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_BINARY_DIR}/license.txt")
     set(CPACK_WIX_UPGRADE_GUID "96D2BA07-B801-423D-AD18-DF0A591DA777")

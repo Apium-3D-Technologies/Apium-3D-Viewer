@@ -29,6 +29,8 @@
 !/resources/
 !/resources/**/
 !/resources/icons/*.svg
+!/resources/icons/logo.ico
+!/resources/icons/logo.icns
 !/resources/shaders/*.vert
 !/resources/shaders/*.frag
 !/resources/translation/*.ts
