@@ -1,31 +1,22 @@
 #include "window.hpp"
 
-#include <QAction>
-#include <QActionGroup>
 #include <QApplication>
+#include <QDebug>
 #include <QDragEnterEvent>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QHBoxLayout>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QLabel>
 #include <QLibraryInfo>
 #include <QLocale>
-#include <QMenuBar>
-#include <QMessageBox>
 #include <QMimeData>
 #include <QPalette>
 #include <QSaveFile>
-#include <QSignalBlocker>
-#include <QSlider>
+#include <QShortcut>
 #include <QStandardPaths>
-#include <QToolBar>
-#include <QToolButton>
 #include <QThread>
 #include <QUrl>
-#include <QVBoxLayout>
 #include <algorithm>
 
 #ifdef Q_OS_WIN
@@ -37,14 +28,6 @@
 
 namespace apium {
 namespace {
-constexpr std::array locales{"en", "de", "zh_CN", "es", "fr"};
-constexpr std::array localeNames{"English", "Deutsch", "简体中文", "Español", "Français"};
-
-QString number(double value)
-{
-    return QLocale().toString(value, 'g', 6);
-}
-
 double p95(std::vector<double> times)
 {
     if (times.empty())
@@ -113,173 +96,19 @@ ViewerWindow::~ViewerWindow()
 
 void ViewerWindow::buildUi()
 {
-    auto *central = new QWidget(this);
-    auto *layout = new QVBoxLayout(central);
-    layout->setContentsMargins(12, 8, 12, 10);
-    layout->setSpacing(6);
-
-    auto *captions = new QHBoxLayout;
-    for (auto &caption : captions_) {
-        caption = new QLabel(central);
-        caption->setTextFormat(Qt::PlainText);
-        caption->setMinimumWidth(0);
-        caption->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        captions->addWidget(caption, 1);
-    }
-    layout->addLayout(captions);
     view_ = new Viewport(!report_.isEmpty());
-    auto *container = QWidget::createWindowContainer(view_, central);
-    container->setMinimumSize(1, 1);
+    auto *container = QWidget::createWindowContainer(view_, this);
     container->setFocusPolicy(Qt::StrongFocus);
-    layout->addWidget(container, 1);
+    setCentralWidget(container);
 
-    offset_ = new QSlider(Qt::Horizontal, central);
-    offset_->setRange(-1000, 1000);
-    layout->addWidget(offset_);
-    stats_ = new QLabel(central);
-    stats_->setWordWrap(true);
-    stats_->setTextFormat(Qt::PlainText);
-    layout->addWidget(stats_);
-    status_ = new QLabel(central);
-    status_->setWordWrap(true);
-    status_->setTextFormat(Qt::PlainText);
-    layout->addWidget(status_);
-    setCentralWidget(central);
-
-    toolbar_ = addToolBar(QStringLiteral("Viewer"));
-    toolbar_->setMovable(false);
-    toolbar_->setFloatable(false);
-    toolbar_->setIconSize({18, 18});
-    toolbar_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
-    const auto action = [&](const char *icon = nullptr) {
-        auto *a = new QAction(this);
-        if (icon)
-            a->setIcon(QIcon(QStringLiteral(":/icons/") + QString::fromLatin1(icon) + QStringLiteral(".svg")));
-        return a;
-    };
-    open_ = action("open");
-    fit_ = action("fit");
-    display_ = action("display");
-    section_ = action("section");
-    compare_ = action("compare");
-    statistics_ = action("statistics");
-    statistics_->setCheckable(true);
-    open_->setShortcut(QKeySequence::Open);
-    fit_->setShortcut(QKeySequence(Qt::Key_F));
-    for (auto *a : {open_, fit_, display_, section_, compare_, statistics_})
-        toolbar_->addAction(a);
-
-    fileMenu_ = menuBar()->addMenu(QString());
-    viewMenu_ = menuBar()->addMenu(QString());
-    settingsMenu_ = menuBar()->addMenu(QString());
-    helpMenu_ = menuBar()->addMenu(QString());
-    displayMenu_ = new QMenu(this);
-    sectionMenu_ = new QMenu(this);
-    compareMenu_ = new QMenu(this);
-    themeMenu_ = settingsMenu_->addMenu(QString());
-    languageMenu_ = settingsMenu_->addMenu(QString());
-    fileMenu_->addAction(open_);
-    viewMenu_->addAction(fit_);
-    viewMenu_->addMenu(displayMenu_);
-    viewMenu_->addMenu(sectionMenu_);
-    viewMenu_->addMenu(compareMenu_);
-    viewMenu_->addAction(statistics_);
-
-    for (const auto &[a, menu] : {std::pair(display_, displayMenu_), std::pair(section_, sectionMenu_),
-                                  std::pair(compare_, compareMenu_)}) {
-        a->setMenu(menu);
-        auto *button = qobject_cast<QToolButton *>(toolbar_->widgetForAction(a));
-        button->setPopupMode(QToolButton::InstantPopup);
-    }
-    auto *displayGroup = new QActionGroup(this);
-    for (int i = 0; i < 3; ++i) {
-        displayActions_[i] = action();
-        displayActions_[i]->setCheckable(true);
-        displayGroup->addAction(displayActions_[i]);
-        displayMenu_->addAction(displayActions_[i]);
-        connect(displayActions_[i], &QAction::triggered, this, [this, i] {
-            const int side = view_->activeSide();
-            documents_[side].display = Display(i);
-            view_->setDisplay(side, Display(i));
-        });
-        axes_[i] = action();
-        sectionMenu_->addAction(axes_[i]);
-        connect(axes_[i], &QAction::triggered, this, [this, i] { axisCut(i); });
-    }
-    pickAction_ = action();
-    pickAction_->setCheckable(true);
-    flipAction_ = action();
-    clearAction_ = action();
-    for (auto *a : {pickAction_, flipAction_, clearAction_})
-        sectionMenu_->addAction(a);
-
-    splitAction_ = action();
-    linkAction_ = action();
-    rightAction_ = action();
-    splitAction_->setCheckable(true);
-    linkAction_->setCheckable(true);
-    linkAction_->setChecked(true);
-    for (auto *a : {splitAction_, rightAction_, linkAction_})
-        compareMenu_->addAction(a);
-
-    auto *theme = new QActionGroup(this);
-    darkAction_ = action();
-    lightAction_ = action();
-    for (auto *a : {darkAction_, lightAction_}) {
-        a->setCheckable(true);
-        theme->addAction(a);
-        themeMenu_->addAction(a);
-    }
-    auto *language = new QActionGroup(this);
-    for (int i = 0; i < int(languages_.size()); ++i) {
-        auto *a = languages_[i] = action();
-        a->setCheckable(true);
-        a->setText(QString::fromUtf8(localeNames[i]));
-        language->addAction(a);
-        languageMenu_->addAction(a);
-        connect(a, &QAction::triggered, this, [this, i] { setLanguage(QString::fromLatin1(locales[i])); });
-    }
-    aboutAction_ = action();
-    helpMenu_->addAction(aboutAction_);
-    connect(aboutAction_, &QAction::triggered, this, [this] {
-        QMessageBox::about(this, tr("About Apium 3D Viewer"),
-            tr("Apium 3D Viewer %1\nLicensed under GNU GPL version 3.").arg(QStringLiteral(A3DV_VERSION)));
-    });
-    connect(darkAction_, &QAction::triggered, this, [this] { setTheme(true); });
-    connect(lightAction_, &QAction::triggered, this, [this] { setTheme(false); });
-    connect(open_, &QAction::triggered, this, [this] { chooseFile(view_->activeSide()); });
-    connect(fit_, &QAction::triggered, this, [this] { view_->fit(view_->activeSide()); });
-    connect(statistics_, &QAction::toggled, this, [this](bool on) {
-        if (on)
-            computeStats(view_->activeSide());
-        refresh();
-    });
-    connect(pickAction_, &QAction::toggled, this, &ViewerWindow::setPicking);
-    connect(clearAction_, &QAction::triggered, this, [this] { clearCut(view_->activeSide()); refresh(); });
-    connect(flipAction_, &QAction::triggered, this, [this] {
-        const int side = view_->activeSide();
-        documents_[side].flipped = !documents_[side].flipped;
-        updateCut(side);
-    });
-    connect(offset_, &QSlider::valueChanged, this, [this](int value) {
-        const int side = view_->activeSide();
-        documents_[side].offset = value;
-        updateCut(side);
-    });
-    connect(splitAction_, &QAction::toggled, this, &ViewerWindow::setSplit);
-    connect(linkAction_, &QAction::toggled, this, [this](bool value) { linked_ = value; view_->setLinked(value); });
-    connect(rightAction_, &QAction::triggered, this, [this] { chooseFile(1); });
-    view_->activated = [this](int side) {
-        if (statistics_->isChecked())
-            computeStats(side);
-        refresh();
-    };
+    new QShortcut(QKeySequence::Open, this, [this] { chooseFile(view_->activeSide()); });
+    new QShortcut(QKeySequence(Qt::Key_F), this, [this] { view_->fit(view_->activeSide()); });
     view_->faceRequested = [this](int side, Ray ray, bool commit) { requestPick(side, ray, commit); };
     view_->hoverEnded = [this](int side) { clearHover(side); };
     view_->presented = [this](int side, double ms, double upload, double gpu, double setup) {
         presented(side, ms, upload, gpu, setup);
     };
-    view_->graphicsFailed = [this] { error_ = tr("The graphics device could not be initialized."); refresh(); };
+    view_->graphicsFailed = [this] { qWarning("The graphics device could not be initialized."); };
     view_->filesDropped = [this](int side, const QStringList &files) {
         if (files.size() == 1)
             open(side, files.front());
@@ -297,53 +126,10 @@ void ViewerWindow::buildUi()
     }
 }
 
-void ViewerWindow::retranslate()
-{
-    fileMenu_->setTitle(tr("File"));
-    viewMenu_->setTitle(tr("View"));
-    settingsMenu_->setTitle(tr("Settings"));
-    helpMenu_->setTitle(tr("Help"));
-    displayMenu_->setTitle(tr("Display"));
-    sectionMenu_->setTitle(tr("Section"));
-    compareMenu_->setTitle(tr("Compare"));
-    themeMenu_->setTitle(tr("Theme"));
-    languageMenu_->setTitle(tr("Language"));
-    toolbar_->setWindowTitle(tr("Viewer tools"));
-    const auto label = [](QAction *action, const QString &text) {
-        action->setText(text);
-        action->setToolTip(text);
-    };
-    label(open_, tr("Open"));
-    label(fit_, tr("Fit"));
-    label(display_, displayMenu_->title());
-    label(section_, sectionMenu_->title());
-    label(compare_, compareMenu_->title());
-    label(statistics_, tr("Statistics"));
-    label(displayActions_[0], tr("Solid"));
-    label(displayActions_[1], tr("Mesh"));
-    label(displayActions_[2], tr("X-Ray"));
-    label(axes_[0], tr("X Plane"));
-    label(axes_[1], tr("Y Plane"));
-    label(axes_[2], tr("Z Plane"));
-    label(pickAction_, tr("Pick Face"));
-    label(flipAction_, tr("Flip"));
-    label(clearAction_, tr("Clear Section"));
-    label(splitAction_, tr("Side by Side"));
-    label(linkAction_, tr("Link Cameras"));
-    label(rightAction_, tr("Open Right Model…"));
-    label(darkAction_, tr("Dark"));
-    label(lightAction_, tr("Light"));
-    label(aboutAction_, tr("About Apium 3D Viewer"));
-    offset_->setAccessibleName(tr("Section offset"));
-    offset_->setToolTip(tr("Section offset"));
-    refresh();
-}
-
 void ViewerWindow::setLanguage(const QString &code)
 {
     qApp->removeTranslator(&translator_);
     qApp->removeTranslator(&qtTranslator_);
-    language_ = code;
     if (code != QStringLiteral("en")) {
         if (translator_.load(QStringLiteral(":/i18n/apium_") + code))
             qApp->installTranslator(&translator_);
@@ -353,16 +139,10 @@ void ViewerWindow::setLanguage(const QString &code)
     }
     QLocale::setDefault(QLocale(code));
     settings_.setValue(QStringLiteral("language"), code);
-    for (int i = 0; i < int(languages_.size()); ++i)
-        languages_[i]->setChecked(code == QString::fromLatin1(locales[i]));
-    retranslate();
 }
 
 void ViewerWindow::setTheme(bool dark)
 {
-    dark_ = dark;
-    darkAction_->setChecked(dark);
-    lightAction_->setChecked(!dark);
     settings_.setValue(QStringLiteral("theme"), dark ? QStringLiteral("dark") : QStringLiteral("light"));
     const QColor text(dark ? "#ECEEF2" : "#24272C");
     QPalette palette;
@@ -380,72 +160,7 @@ void ViewerWindow::setTheme(bool dark)
     for (const auto role : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText})
         palette.setColor(QPalette::Disabled, role, QColor(dark ? "#858992" : "#777C85"));
     qApp->setPalette(palette);
-    toolbar_->setStyleSheet(QStringLiteral("QToolBar { spacing: 4px; padding: 5px; border: 0; }"
-        "QToolButton { min-height: 25px; padding: 2px 6px; border-radius: 4px; }"
-        "QToolButton:hover, QToolButton:checked { background: palette(midlight); }"));
     view_->setBackground(dark ? QColor(32, 32, 32) : QColor(Qt::white));
-    refresh();
-}
-
-void ViewerWindow::refresh()
-{
-    const int side = view_->activeSide();
-    const auto &doc = documents_[side];
-    for (int i = 0; i < 2; ++i) {
-        const auto &item = documents_[i];
-        const auto file = QFileInfo(item.path).fileName();
-        captions_[i]->setText(file.isEmpty() ? (i == 0 ? tr("No model") : tr("No comparison model")) : file);
-        captions_[i]->setToolTip(item.path);
-        captions_[i]->setVisible(i == 0 || split_);
-        auto font = captions_[i]->font();
-        font.setBold(i == side);
-        captions_[i]->setFont(font);
-    }
-    displayActions_[int(doc.display)]->setChecked(true);
-    fit_->setEnabled(bool(doc.scene));
-    display_->setEnabled(bool(doc.scene));
-    section_->setEnabled(bool(doc.scene));
-    displayMenu_->menuAction()->setEnabled(bool(doc.scene));
-    sectionMenu_->menuAction()->setEnabled(bool(doc.scene));
-    linkAction_->setEnabled(split_);
-    flipAction_->setEnabled(doc.basePlane.has_value());
-    clearAction_->setEnabled(doc.basePlane.has_value());
-    offset_->setVisible(doc.basePlane.has_value());
-    const QSignalBlocker noOffset(offset_);
-    offset_->setValue(doc.offset);
-
-    if (!error_.isEmpty())
-        status_->setText(error_);
-    else if (picking_)
-        status_->setText(tr("Hover over a flat face and click to set the section plane."));
-    else if (doc.loading)
-        status_->setText(tr("Loading %1…").arg(QFileInfo(doc.pendingPath).fileName()));
-    else if (!doc.scene)
-        status_->setText(tr("Open or drop an OBJ, STL, 3MF, or STEP model."));
-    else
-        status_->clear();
-    status_->setVisible(!status_->text().isEmpty());
-
-    stats_->setVisible(statistics_->isChecked() && bool(doc.scene));
-    if (!doc.scene || !statistics_->isChecked())
-        return;
-    const auto &scene = *doc.scene;
-    const auto dims = scene.bounds.high - scene.bounds.low;
-    const QString unit = scene.unit.isEmpty() ? tr("model units") : scene.unit;
-    QStringList rows{
-        tr("Size: %1 × %2 × %3 %4").arg(number(dims.x()), number(dims.y()), number(dims.z()), unit),
-        tr("Triangles: %1").arg(QLocale().toString(qulonglong(scene.triangles))),
-        tr("Parts: %1").arg(QLocale().toString(qulonglong(scene.meshes.size()))),
-        tr("Instances: %1").arg(QLocale().toString(qulonglong(scene.instances.size())))
-    };
-    if (doc.stats) {
-        rows << tr("Area: %1 (%2)²").arg(number(doc.stats->area), unit);
-        rows << (doc.stats->volume ? tr("Volume: %1 (%2)³").arg(number(*doc.stats->volume), unit)
-                                  : tr("Volume unavailable"));
-    } else {
-        rows << tr("Calculating area and volume…");
-    }
-    stats_->setText(rows.join(QStringLiteral("    ·    ")));
 }
 
 void ViewerWindow::chooseFile(int side)
@@ -462,8 +177,7 @@ void ViewerWindow::chooseFile(int side)
 void ViewerWindow::openFiles(const QStringList &files)
 {
     if (files.size() > 2) {
-        error_ = tr("Choose one model or two models to compare.");
-        refresh();
+        qWarning("Choose one model or two models to compare.");
         return;
     }
     if (!files.isEmpty())
@@ -482,7 +196,6 @@ void ViewerWindow::open(int side, const QString &path)
         *doc.cancel = true;
     const auto token = doc.cancel = std::make_shared<std::atomic_bool>(false);
     doc.pendingPath = QFileInfo(path).absoluteFilePath();
-    doc.loading = true;
     doc.firstFrame = false;
     doc.displayingLoad = false;
     doc.firstFrameMs = 0;
@@ -491,8 +204,6 @@ void ViewerWindow::open(int side, const QString &path)
     doc.gpuTimes.clear();
     doc.refinement.reset();
     doc.loadClock.start();
-    error_.clear();
-    refresh();
     workers_.start([this, side, token, path = doc.pendingPath] {
         loadModel(path, token, [this, side, token](LoadResult result) {
             if (!*token)
@@ -509,15 +220,15 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
     if (doc.cancel != token || *token)
         return;
     if (!result.scene) {
-        doc.loading = false;
         const auto file = QFileInfo(doc.pendingPath).fileName();
+        QString error;
         switch (result.error) {
-        case Error::Unsupported: error_ = tr("Unsupported file type: %1").arg(file); break;
-        case Error::Unreadable: error_ = tr("Could not open %1.").arg(file); break;
-        case Error::Empty: error_ = tr("%1 contains no displayable geometry.").arg(file); break;
-        default: error_ = tr("Could not read model data in %1.").arg(file); break;
+        case Error::Unsupported: error = tr("Unsupported file type: %1").arg(file); break;
+        case Error::Unreadable: error = tr("Could not open %1.").arg(file); break;
+        case Error::Empty: error = tr("%1 contains no displayable geometry.").arg(file); break;
+        default: error = tr("Could not read model data in %1.").arg(file); break;
         }
-        refresh();
+        qWarning().noquote() << error;
         return;
     }
     const bool sameLoad = doc.displayingLoad;
@@ -529,33 +240,23 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
     doc.scene = std::move(result.scene);
     doc.displayingLoad = true;
     doc.path = doc.pendingPath;
-    doc.loading = result.preview;
     if (!keepCamera) {
         settings_.setValue(QStringLiteral("lastDirectory"), QFileInfo(doc.path).absolutePath());
         doc.importMs = doc.scene->importMs;
         doc.tessellationMs = doc.scene->tessellationMs;
         clearCut(side);
     }
-    doc.stats.reset();
-    doc.computingStats = false;
     view_->setScene(side, doc.scene, keepCamera);
     if (keepCamera && doc.basePlane)
         updateCut(side);
-    if (statistics_->isChecked() && side == view_->activeSide())
-        computeStats(side);
-    refresh();
 }
 
 void ViewerWindow::setSplit(bool value)
 {
     split_ = value;
-    const QSignalBlocker block(splitAction_);
-    splitAction_->setChecked(value);
     view_->setSplit(value);
-    view_->setLinked(linked_);
     if (!value && documents_[1].refinement)
         applyLoad(1, documents_[1].cancel, {std::move(documents_[1].refinement)});
-    refresh();
 }
 
 std::optional<Plane> ViewerWindow::currentPlane(int side) const
@@ -597,7 +298,6 @@ void ViewerWindow::axisCut(int axis)
     doc.offset = 0;
     doc.flipped = false;
     updateCut(side);
-    refresh();
 }
 
 void ViewerWindow::updateCut(int side)
@@ -637,13 +337,10 @@ void ViewerWindow::computeCut(int side)
 void ViewerWindow::setPicking(bool value)
 {
     picking_ = value;
-    const QSignalBlocker block(pickAction_);
-    pickAction_->setChecked(value);
     view_->setPicking(value);
     if (!value)
         for (int i = 0; i < 2; ++i)
             clearHover(i);
-    refresh();
 }
 
 void ViewerWindow::clearHover(int side)
@@ -697,25 +394,6 @@ void ViewerWindow::computePick(int side)
             }
             if (doc.pendingPick)
                 computePick(side);
-        }, Qt::QueuedConnection);
-    });
-}
-
-void ViewerWindow::computeStats(int side)
-{
-    auto &doc = documents_[side];
-    if (!doc.scene || doc.stats || doc.computingStats)
-        return;
-    doc.computingStats = true;
-    workers_.start([this, side, scene = doc.scene] {
-        const auto value = statistics(*scene);
-        QMetaObject::invokeMethod(this, [this, side, scene, value] {
-            auto &doc = documents_[side];
-            if (doc.scene != scene)
-                return;
-            doc.stats = value;
-            doc.computingStats = false;
-            refresh();
         }, Qt::QueuedConnection);
     });
 }
