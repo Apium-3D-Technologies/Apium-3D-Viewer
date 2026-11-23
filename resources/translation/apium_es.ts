@@ -24,6 +24,14 @@
         <translation>Estadísticas de malla</translation>
     </message>
     <message>
+        <source>Open in %1</source>
+        <translation>Abrir en %1</translation>
+    </message>
+    <message>
+        <source>Could not open %1 in %2.</source>
+        <translation>No se pudo abrir %1 en %2.</translation>
+    </message>
+    <message>
         <source>Resolution</source>
         <translation>Resolución</translation>
     </message>

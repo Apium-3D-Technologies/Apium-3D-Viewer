@@ -24,6 +24,14 @@
         <translation>网格统计</translation>
     </message>
     <message>
+        <source>Open in %1</source>
+        <translation>在 %1 中打开</translation>
+    </message>
+    <message>
+        <source>Could not open %1 in %2.</source>
+        <translation>无法在 %2 中打开 %1。</translation>
+    </message>
+    <message>
         <source>Resolution</source>
         <translation>分辨率</translation>
     </message>

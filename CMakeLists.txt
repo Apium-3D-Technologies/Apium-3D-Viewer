@@ -37,7 +37,7 @@ target_link_libraries(apium_model PUBLIC Qt6::Gui PRIVATE lib3mf::lib3mf fast-ob
     TKDESTEP TKDESTL TKXCAF TKMesh TKGeomAlgo TKTopAlgo TKBRep TKBO TKGeomBase TKMath TKernel)
 
 add_library(apium_viewer STATIC
-    src/window.cpp src/window_ui.cpp src/overlays.cpp src/viewport.cpp src/spacemouse.cpp)
+    src/window.cpp src/window_ui.cpp src/overlays.cpp src/viewport.cpp src/spacemouse.cpp src/slicer.cpp)
 target_link_libraries(apium_viewer PUBLIC apium_model Qt6::Widgets PRIVATE Qt6::GuiPrivate)
 qt_add_executable(apium-3d-viewer WIN32 MACOSX_BUNDLE src/main.cpp)
 target_compile_definitions(apium-3d-viewer PRIVATE A3DV_VERSION="${A3DV_VERSION}")
@@ -62,7 +62,7 @@ if(WIN32 AND TARGET Qt6::QWindowsIntegrationPlugin)
 endif()
 if(APPLE)
     find_package(hidapi CONFIG REQUIRED)
-    target_link_libraries(apium_viewer PRIVATE hidapi::hidapi)
+    target_link_libraries(apium_viewer PRIVATE hidapi::hidapi "-framework CoreServices")
     target_sources(apium-3d-viewer PRIVATE resources/icons/logo.icns)
     set_source_files_properties(resources/icons/logo.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     set_target_properties(apium-3d-viewer PROPERTIES
@@ -99,6 +99,9 @@ qt_add_shaders(apium_viewer viewer_shaders ${viewer_shader_options}
 qt_add_resources(apium-3d-viewer viewer_icons
     PREFIX "/icons" BASE "resources/icons"
     FILES resources/icons/logo.svg)
+qt_add_resources(apium_viewer slicer_icons
+    PREFIX "/icons" BASE "resources/icons"
+    FILES resources/icons/slicer.png resources/icons/slicer-dev.png)
 qt_add_translations(apium_viewer
     TS_FILES resources/translation/apium_de.ts resources/translation/apium_zh_CN.ts
              resources/translation/apium_es.ts resources/translation/apium_fr.ts

@@ -2,6 +2,7 @@
 
 #include "spacemouse.hpp"
 #include "viewport.hpp"
+#include "slicer.hpp"
 
 #include <QElapsedTimer>
 #include <QMainWindow>
@@ -111,6 +112,8 @@ private:
     QLabel *notice_ = nullptr;
     QTimer noticeTimer_, overlayLayoutTimer_;
     std::array<QToolButton *, 7> tools_{};
+    std::vector<QToolButton *> slicerTools_;
+    std::vector<SlicerApplication> slicers_;
     std::array<QLabel *, 3> panelTitles_{};
     std::array<QLabel *, 6> settingLabels_{};
     QComboBox *theme_ = nullptr, *locale_ = nullptr, *display_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;

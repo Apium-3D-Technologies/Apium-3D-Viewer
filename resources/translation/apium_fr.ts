@@ -24,6 +24,14 @@
         <translation>Statistiques du maillage</translation>
     </message>
     <message>
+        <source>Open in %1</source>
+        <translation>Ouvrir dans %1</translation>
+    </message>
+    <message>
+        <source>Could not open %1 in %2.</source>
+        <translation>Impossible d’ouvrir %1 dans %2.</translation>
+    </message>
+    <message>
         <source>Resolution</source>
         <translation>Résolution</translation>
     </message>

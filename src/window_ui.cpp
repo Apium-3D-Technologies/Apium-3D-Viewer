@@ -7,13 +7,16 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QEvent>
+#include <QFileInfo>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHeaderView>
+#include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
+#include <QPixmap>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -53,6 +56,24 @@ void caption(QToolButton *control, const QString &text)
     control->setText(text);
     control->setAccessibleName(text);
     control->setToolTip(text);
+}
+
+QIcon toolbarLogo(const QIcon &icon)
+{
+    constexpr int scale = 3;
+    const auto pixels = icon.pixmap(toolbarIconSize * scale).toImage().convertToFormat(QImage::Format_ARGB32);
+    QRect visible;
+    for (int y = 0; y < pixels.height(); ++y) {
+        const auto *line = reinterpret_cast<const QRgb *>(pixels.constScanLine(y));
+        for (int x = 0; x < pixels.width(); ++x)
+            if (qAlpha(line[x]) >= 64)
+                visible |= QRect(x, y, 1, 1);
+    }
+    if (visible.isEmpty())
+        return icon;
+
+    // Native application icons often include a transparent margin around the artwork.
+    return QIcon(QPixmap::fromImage(pixels.copy(visible.adjusted(-scale, -scale, scale, scale))));
 }
 
 void surface(QWidget *widget)
@@ -106,6 +127,23 @@ void ViewerWindow::buildOverlays()
     });
 
     connect(tools_[6], &QToolButton::clicked, this, &ViewerWindow::chooseExport);
+    slicers_ = installedSlicers();
+    for (std::size_t i = 0; i < slicers_.size(); ++i) {
+        const auto &app = slicers_[i];
+        auto *tool = button(toolbar_, "slicerTool");
+        tool->setObjectName(QStringLiteral("slicerTool") + app.id);
+        tool->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+        tool->setIconSize(toolbarIconSize);
+        tool->setIcon(toolbarLogo(app.icon));
+        toolsLayout->addWidget(tool);
+        slicerTools_.push_back(tool);
+        connect(tool, &QToolButton::clicked, this, [this, i] {
+            const auto &path = documents_[view_->activeSide()].path;
+            const auto &app = slicers_[i];
+            if (!path.isEmpty() && !app.open(path))
+                showNotice(tr("Could not open %1 in %2.").arg(QFileInfo(path).fileName(), app.name));
+        });
+    }
 
     unit_ = button(stage_, "unitBadge");
     surface(unit_);
@@ -502,6 +540,14 @@ void ViewerWindow::translateUi()
                                   tr("Measure"), tr("Align view"), tr("Export")};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         caption(tools_[i], names[i]);
+    for (std::size_t i = 0; i < slicerTools_.size(); ++i) {
+        auto *tool = slicerTools_[i];
+        const auto &name = slicers_[i].name;
+        const auto action = tr("Open in %1").arg(name);
+        tool->setText(name);
+        tool->setAccessibleName(action);
+        tool->setToolTip(action);
+    }
     panelTitles_[0]->setText(names[0]);
     const auto settings = std::array{tr("Theme"), tr("Language"), tr("Display"), tr("Default unit"),
                                      tr("Resolution"), tr("Decimal places")};
@@ -621,6 +667,9 @@ void ViewerWindow::styleUi()
         for (auto &row : stats.rows)
             row.copy->setIcon(copy);
     const auto open = ui::icon(ui::Icon::Open, colors_);
+    for (auto *tool : slicerTools_)
+        if (tool->icon().isNull())
+            tool->setIcon(open);
     for (auto &pane : panes_) {
         pane.open->setIcon(open);
         pane.status->setProperty("secondary", true);
@@ -642,8 +691,10 @@ void ViewerWindow::layoutOverlays()
     const auto expandedWidth = [](const QToolButton *tool) {
         return std::max(tool->fontMetrics().horizontalAdvance(tool->text()) + 23, 58);
     };
-    int fullWidth = 12 + int(tools_.size() - 1) * 4;
+    int fullWidth = 12 + int(tools_.size() + slicerTools_.size() - 1) * 4;
     for (const auto *tool : tools_)
+        fullWidth += expandedWidth(tool);
+    for (const auto *tool : slicerTools_)
         fullWidth += expandedWidth(tool);
     compact_ = size.width() - 2 * (unitWidth + 2 * margin) < fullWidth;
     const auto style = compact_ ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextUnderIcon;
@@ -653,6 +704,8 @@ void ViewerWindow::layoutOverlays()
         tool->setFixedSize(compact_ ? 37 : expandedWidth(tool), compact_ ? 36 : 52);
     };
     for (auto *tool : tools_)
+        sizeTool(tool);
+    for (auto *tool : slicerTools_)
         sizeTool(tool);
     toolbar_->adjustSize();
     toolbar_->move((size.width() - toolbar_->width()) / 2, margin);
@@ -800,6 +853,8 @@ void ViewerWindow::refreshUi()
         tools_[i]->setChecked(checked[i]);
     tools_[5]->setEnabled(doc.scene || (split_ && documents_[1-side].scene));
     tools_[6]->setEnabled(doc.scene && !doc.loading && (!doc.preview || doc.refinement) && !exporting_);
+    for (auto *tool : slicerTools_)
+        tool->setEnabled(doc.scene && !doc.path.isEmpty() && !doc.loading);
     divider_->setVisible(split_);
     theme_->setCurrentIndex(dark_ ? 0 : 1);
     const auto locale = std::ranges::find(languages, language_);

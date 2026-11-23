@@ -24,6 +24,14 @@
         <translation>Mesh-Statistik</translation>
     </message>
     <message>
+        <source>Open in %1</source>
+        <translation>In %1 öffnen</translation>
+    </message>
+    <message>
+        <source>Could not open %1 in %2.</source>
+        <translation>%1 konnte in %2 nicht geöffnet werden.</translation>
+    </message>
+    <message>
         <source>Resolution</source>
         <translation>Auflösung</translation>
     </message>

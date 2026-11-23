@@ -31,6 +31,8 @@
 !/resources/icons/*.svg
 !/resources/icons/logo.ico
 !/resources/icons/logo.icns
+!/resources/icons/slicer.png
+!/resources/icons/slicer-dev.png
 !/resources/shaders/*.vert
 !/resources/shaders/*.frag
 !/resources/translation/*.ts
