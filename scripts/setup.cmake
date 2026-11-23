@@ -90,6 +90,17 @@ foreach(port IN ITEMS qtshadertools qtsvg qttools qttranslations)
     endif()
 endforeach()
 
+# GitHub's regenerated kubazip 0.3.15 archive has the checksum corrected
+# by upstream vcpkg. Keep the port version and other pinned sources intact.
+file(COPY "${vcpkg}/ports/kubazip" DESTINATION "${overlay_ports}"
+    PATTERN "portfile.cmake" EXCLUDE)
+file(READ "${vcpkg}/ports/kubazip/portfile.cmake" kubazip_portfile)
+string(REPLACE
+    "817da7dd6f477adeb4986d542c20b6f28bed24895b09d3a69cfddf28cc78a7259db3a5e8f879ac263b6bda11c7bb70d00d1d8b626e33b4280366c769bb30bf50"
+    "f445120d03c9d21b91784a12fd2ae33357a7d116270158ff8e5a88eade586a534d69c50de059d4a9399610720b2076a39117721ca6cd16bade60c676197f2e9c"
+    kubazip_portfile "${kubazip_portfile}")
+file(CONFIGURE OUTPUT "${overlay_ports}/kubazip/portfile.cmake" CONTENT "${kubazip_portfile}" @ONLY)
+
 if(CMAKE_HOST_WIN32)
     if(NOT EXISTS "${vcpkg}/vcpkg.exe")
         message(STATUS "Bootstrapping the Windows vcpkg executable")
