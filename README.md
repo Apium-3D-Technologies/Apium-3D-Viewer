@@ -8,6 +8,12 @@ FBX and glTF load static triangle geometry, instancing, node transforms, and bas
 and vertex colors. Keep external buffers alongside a `.gltf` file. The viewer
 displays the imported mesh geometry without textures, PBR shading, or animation.
 
+Use **Export** in the toolbar to save the active model as STL, 3MF, OBJ, GLB,
+self-contained glTF, or FBX. A loaded STEP model can also be saved as exact STEP,
+including its assembly. Mesh exports from STEP include the visible parts.
+Export uses the assigned document unit for unitless inputs and falls back to
+millimeters when no unit is assigned.
+
 ## Build
 
 Follow the guide for your platform to install the build tools, build the

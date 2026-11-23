@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "export.hpp"
 #include "overlays.hpp"
 
 #include <QApplication>
@@ -6,12 +7,15 @@
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QFileDialog>
+#include <QFrame>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLibraryInfo>
 #include <QLocale>
+#include <QMessageBox>
+#include <QMenu>
 #include <QMimeData>
 #include <QSaveFile>
 #include <QShortcut>
@@ -227,6 +231,80 @@ void ViewerWindow::chooseFile(int side)
         tr("3D models") + QStringLiteral(" (") + modelFilePatterns() + QLatin1Char(')'));
     if (!path.isEmpty())
         open(side, path);
+}
+
+void ViewerWindow::chooseExport()
+{
+    const int side = view_->activeSide();
+    const auto &doc = documents_[side];
+    if (exporting_ || doc.loading || (doc.preview && !doc.refinement))
+        return;
+    const auto scene = doc.refinement ? doc.refinement : doc.scene;
+    if (!scene)
+        return;
+
+    const auto visibility = doc.visibility;
+    const auto scale = exportUnitScale(effectiveUnit(side));
+    const auto targets = exportTargets(*scene, visibility.get());
+    if (targets.empty())
+        return;
+    QMenu formats(stage_);
+    formats.setObjectName(QStringLiteral("exportFormats"));
+    formats.setWindowFlags(formats.windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    formats.setAttribute(Qt::WA_TranslucentBackground);
+    for (const auto &target : targets)
+        formats.addAction(target.filter());
+    formats.ensurePolished();
+    const int width = formats.sizeHint().width();
+    const int right = toolbar_->x() + tools_[6]->geometry().right() + 1;
+    const int x = std::clamp(right - width, 0, std::max(0, stage_->width() - width));
+    const auto *selected = formats.exec(stage_->mapToGlobal(QPoint(x, toolbar_->geometry().bottom() + 5)));
+    if (!selected)
+        return;
+    if (!nativeFileDialogAvailable()) {
+        showNotice(tr("No system file picker available."));
+        return;
+    }
+
+    const auto &target = targets[std::size_t(formats.actions().indexOf(selected))];
+    const QFileInfo source(doc.path);
+    const auto directory = settings_.value(QStringLiteral("exportDirectory"), source.absolutePath()).toString();
+    const auto suggestion = QDir(directory).filePath(source.completeBaseName() + QStringLiteral("-export.")
+                                                      + target.extensions.front());
+    // The format is already selected. Let the system picker choose a path
+    // without asking it to resolve custom 3D extensions to platform content types.
+    auto *dialog = new QFileDialog(this, tr("Export model"), directory);
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setAcceptMode(QFileDialog::AcceptSave);
+    dialog->setFileMode(QFileDialog::AnyFile);
+    dialog->selectFile(suggestion);
+    connect(dialog, &QFileDialog::fileSelected, this, [this, scene, visibility, scale, target](QString path) {
+        if (path.isEmpty())
+            return;
+        const auto suffix = QFileInfo(path).suffix().toLower();
+        if (!target.extensions.contains(suffix)) {
+            path += QLatin1Char('.') + target.extensions.front();
+            if (QFileInfo::exists(path) && QMessageBox::question(this, tr("Export model"),
+                    tr("Replace %1?").arg(QFileInfo(path).fileName())) != QMessageBox::Yes)
+                return;
+        }
+
+        exporting_ = true;
+        refreshUi();
+        showNotice(tr("Exporting…"));
+        workers_.start([this, scene, visibility, scale, path, format = target.format] {
+            const auto result = exportModel(*scene, visibility.get(), format, path, scale);
+            QMetaObject::invokeMethod(this, [this, path, result] {
+                exporting_ = false;
+                refreshUi();
+                if (result == ExportResult::Success)
+                    settings_.setValue(QStringLiteral("exportDirectory"), QFileInfo(path).absolutePath());
+                showNotice((result == ExportResult::Success ? tr("Exported %1.") : tr("Could not export %1."))
+                    .arg(QFileInfo(path).fileName()));
+            }, Qt::QueuedConnection);
+        });
+    });
+    dialog->open();
 }
 
 void ViewerWindow::openFiles(const QStringList &files) { handleFiles(0, files); }

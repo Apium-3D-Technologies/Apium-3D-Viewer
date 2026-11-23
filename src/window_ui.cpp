@@ -86,9 +86,9 @@ void ViewerWindow::buildOverlays()
     auto *toolsLayout = new QHBoxLayout(toolbar_);
     toolsLayout->setContentsMargins(5, 5, 5, 5);
     toolsLayout->setSpacing(4);
-    constexpr std::array names{"settingsTool", "sectionTool", "compareTool", "statsTool", "measureTool", "alignTool"};
+    constexpr std::array names{"settingsTool", "sectionTool", "compareTool", "statsTool", "measureTool", "alignTool", "exportTool"};
     for (std::size_t i = 0; i < tools_.size(); ++i) {
-        tools_[i] = button(toolbar_, names[i], true);
+        tools_[i] = button(toolbar_, names[i], i < names.size() - 1);
         tools_[i]->setIconSize(toolbarIconSize);
         tools_[i]->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         toolsLayout->addWidget(tools_[i]);
@@ -105,6 +105,7 @@ void ViewerWindow::buildOverlays()
         setPick(next);
     });
 
+    connect(tools_[6], &QToolButton::clicked, this, &ViewerWindow::chooseExport);
 
     unit_ = button(stage_, "unitBadge");
     surface(unit_);
@@ -498,7 +499,7 @@ void ViewerWindow::translateUi()
     if (!notice_)
         return;
     const auto names = std::array{tr("Settings"), tr("Section"), tr("Compare"), tr("Stats"),
-                                  tr("Measure"), tr("Align view")};
+                                  tr("Measure"), tr("Align view"), tr("Export")};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         caption(tools_[i], names[i]);
     panelTitles_[0]->setText(names[0]);
@@ -588,6 +589,9 @@ void ViewerWindow::styleUi()
         QToolButton[openControl="true"]:focus { border-color: %2; }
         QToolButton:disabled { color: %4; }
         QComboBox { color: %3; border: 1px solid %2; border-radius: 5px; padding: 4px; background: %6; }
+        QMenu#exportFormats { color: %3; background: %1; border: 1px solid %2; border-radius: 10px; padding: 5px; }
+        QMenu#exportFormats::item { border-radius: 5px; padding: 6px 12px; }
+        QMenu#exportFormats::item:selected { background: %5; }
         QCheckBox, QTreeView { color: %3; }
         QTreeView { border: 1px solid transparent; background: transparent; }
         QTreeView::item { min-height: 23px; }
@@ -602,7 +606,7 @@ void ViewerWindow::styleUi()
     )").arg(colors_.panel.name(), colors_.border.name(), colors_.text.name(), colors_.secondary.name(),
            colors_.selection.name(), colors_.scene.name(), colors_.active.name(), ui::accent.name()));
     constexpr std::array shapes{ui::Icon::Settings, ui::Icon::Section, ui::Icon::Compare, ui::Icon::Stats,
-                                ui::Icon::Measure, ui::Icon::Align};
+                                ui::Icon::Measure, ui::Icon::Align, ui::Icon::Export};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         tools_[i]->setIcon(ui::icon(shapes[i], colors_));
     select_->setIcon(ui::icon(ui::Icon::Select, colors_));
@@ -791,10 +795,11 @@ void ViewerWindow::refreshUi()
     };
     syncingUi_ = true;
     const std::array checked{panel_ == Panel::Settings, panel_ == Panel::Section, split_, panel_ == Panel::Stats,
-                             panel_ == Panel::Measure, pick_ == Pick::Align};
+                             panel_ == Panel::Measure, pick_ == Pick::Align, false};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         tools_[i]->setChecked(checked[i]);
     tools_[5]->setEnabled(doc.scene || (split_ && documents_[1-side].scene));
+    tools_[6]->setEnabled(doc.scene && !doc.loading && (!doc.preview || doc.refinement) && !exporting_);
     divider_->setVisible(split_);
     theme_->setCurrentIndex(dark_ ? 0 : 1);
     const auto locale = std::ranges::find(languages, language_);

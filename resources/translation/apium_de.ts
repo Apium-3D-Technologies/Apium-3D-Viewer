@@ -505,6 +505,30 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <source>No system file picker available.</source>
         <translation>Keine System-Dateiauswahl verfügbar.</translation>
     </message>
+    <message>
+        <source>Export</source>
+        <translation>Exportieren</translation>
+    </message>
+    <message>
+        <source>Export model</source>
+        <translation>Modell exportieren</translation>
+    </message>
+    <message>
+        <source>Exporting…</source>
+        <translation>Wird exportiert …</translation>
+    </message>
+    <message>
+        <source>Exported %1.</source>
+        <translation>%1 exportiert.</translation>
+    </message>
+    <message>
+        <source>Could not export %1.</source>
+        <translation>%1 konnte nicht exportiert werden.</translation>
+    </message>
+    <message>
+        <source>Replace %1?</source>
+        <translation>%1 ersetzen?</translation>
+    </message>
 </context>
 <context>
     <name>apium::ui::OrientationCube</name>

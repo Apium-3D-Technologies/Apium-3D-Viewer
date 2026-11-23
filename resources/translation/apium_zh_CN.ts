@@ -505,6 +505,30 @@ Licensed under GNU GPL version 3.</source>
         <source>No system file picker available.</source>
         <translation>系统文件选择器不可用。</translation>
     </message>
+    <message>
+        <source>Export</source>
+        <translation>导出</translation>
+    </message>
+    <message>
+        <source>Export model</source>
+        <translation>导出模型</translation>
+    </message>
+    <message>
+        <source>Exporting…</source>
+        <translation>正在导出…</translation>
+    </message>
+    <message>
+        <source>Exported %1.</source>
+        <translation>已导出 %1。</translation>
+    </message>
+    <message>
+        <source>Could not export %1.</source>
+        <translation>无法导出 %1。</translation>
+    </message>
+    <message>
+        <source>Replace %1?</source>
+        <translation>替换 %1 吗？</translation>
+    </message>
 </context>
 <context>
     <name>apium::ui::OrientationCube</name>

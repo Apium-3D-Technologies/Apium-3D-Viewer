@@ -91,7 +91,7 @@ private:
     SpaceMouse *mouse_ = nullptr;
     Viewport *view_ = nullptr;
     bool split_ = false, mouseStarted_ = false, dark_ = true, compact_ = false;
-    bool syncingUi_ = false;
+    bool syncingUi_ = false, exporting_ = false;
     Panel panel_ = Panel::None;
     Pick pick_ = Pick::None;
     Resolution resolution_ = Resolution::Adaptive;
@@ -110,7 +110,7 @@ private:
     QToolButton *unit_ = nullptr;
     QLabel *notice_ = nullptr;
     QTimer noticeTimer_, overlayLayoutTimer_;
-    std::array<QToolButton *, 6> tools_{};
+    std::array<QToolButton *, 7> tools_{};
     std::array<QLabel *, 3> panelTitles_{};
     std::array<QLabel *, 6> settingLabels_{};
     QComboBox *theme_ = nullptr, *locale_ = nullptr, *display_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;
@@ -180,6 +180,7 @@ private:
     void setLanguage(const QString &code);
     void setTheme(bool dark);
     void chooseFile(int side);
+    void chooseExport();
     void open(int side, const QString &path);
     void applyLoad(int side, const Cancel &token, LoadResult result);
     void applyRefinement(int side);
