@@ -37,6 +37,7 @@
 !/scripts/
 !/scripts/*.cmake
 !/scripts/build-deps.py
+!/scripts/cmake-tool.py
 !/scripts/msvc.cmd
 !/packaging/
 !/packaging/**/

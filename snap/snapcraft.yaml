@@ -20,13 +20,12 @@ parts:
     source: .
     source-type: local
     build-packages:
-      [cmake, ninja-build, gcc, g++, git, curl, zip, unzip, tar, pkg-config, autoconf,
-       automake, libtool, python3, libgl1-mesa-dev, libegl1-mesa-dev, libx11-dev,
+      [ninja-build, gcc, g++, git, curl, zip, unzip, tar, pkg-config, autoconf,
+       autoconf-archive, automake, libtool, python3, libgl1-mesa-dev, libegl1-mesa-dev, libx11-dev,
        libx11-xcb-dev, libxkbcommon-dev, libxkbcommon-x11-dev, libxcb1-dev,
        libxcb-cursor-dev, libxrandr-dev, libxi-dev, libwayland-dev, libvulkan-dev]
     override-build: |
-      cmake -P scripts/setup.cmake
-      native_cmake="$(out/vcpkg/vcpkg fetch cmake | tail -n 1)"
-      "$native_cmake" --preset linux-release -DBUILD_TESTING=OFF
-      "$native_cmake" --build --preset linux-release
-      "$native_cmake" --install out/build/linux-release --prefix "$CRAFT_PART_INSTALL/usr"
+      python3 scripts/cmake-tool.py cmake -P scripts/setup.cmake
+      python3 scripts/cmake-tool.py cmake --preset linux-release -DBUILD_TESTING=OFF
+      python3 scripts/cmake-tool.py cmake --build --preset linux-release
+      python3 scripts/cmake-tool.py cmake --install out/build/linux-release --prefix "$CRAFT_PART_INSTALL/usr"
