@@ -501,6 +501,10 @@ Distribué sous licence GNU GPL version 3.</translation>
         <source>Angle</source>
         <translation>Angle</translation>
     </message>
+    <message>
+        <source>No system file picker available.</source>
+        <translation>Sélecteur de fichiers système indisponible.</translation>
+    </message>
 </context>
 <context>
     <name>apium::ui::OrientationCube</name>

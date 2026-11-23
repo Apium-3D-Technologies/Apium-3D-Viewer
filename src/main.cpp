@@ -34,6 +34,10 @@ int main(int argc, char **argv)
 {
     QElapsedTimer start;
     start.start();
+#ifdef Q_OS_LINUX
+    if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORMTHEME"))
+        qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
+#endif
     Application app(argc, argv);
     app.setOrganizationName(QStringLiteral("Apium"));
     app.setApplicationName(QStringLiteral("Apium 3D Viewer"));

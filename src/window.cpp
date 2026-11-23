@@ -16,6 +16,11 @@
 #include <QSaveFile>
 #include <QShortcut>
 #include <QStandardPaths>
+#if defined(Q_OS_LINUX)
+#include <private/qguiapplication_p.h>
+#include <qpa/qplatformdialoghelper.h>
+#include <qpa/qplatformtheme.h>
+#endif
 #include <QToolButton>
 #include <QThread>
 #include <QUrl>
@@ -65,6 +70,16 @@ QStringList paths(const QMimeData &data)
     return list;
 }
 
+bool nativeFileDialogAvailable()
+{
+#if defined(Q_OS_LINUX)
+    const auto *theme = QGuiApplicationPrivate::platformTheme();
+    return theme->usePlatformNativeDialog(QPlatformTheme::FileDialog)
+        && std::unique_ptr<QPlatformDialogHelper>(theme->createPlatformDialogHelper(QPlatformTheme::FileDialog));
+#else
+    return true;
+#endif
+}
 
 }
 
@@ -202,11 +217,14 @@ void ViewerWindow::setTheme(bool dark)
 
 void ViewerWindow::chooseFile(int side)
 {
+    if (!nativeFileDialogAvailable()) {
+        showNotice(tr("No system file picker available."));
+        return;
+    }
     const auto directory = settings_.value(QStringLiteral("lastDirectory"),
         QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString();
     const auto path = QFileDialog::getOpenFileName(this, tr("Open model"), directory,
-        tr("3D models") + QStringLiteral(" (") + modelFilePatterns() + QLatin1Char(')'), nullptr,
-        QFileDialog::DontUseNativeDialog);
+        tr("3D models") + QStringLiteral(" (") + modelFilePatterns() + QLatin1Char(')'));
     if (!path.isEmpty())
         open(side, path);
 }

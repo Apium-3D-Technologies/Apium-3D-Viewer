@@ -501,6 +501,10 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <source>Angle</source>
         <translation>Winkel</translation>
     </message>
+    <message>
+        <source>No system file picker available.</source>
+        <translation>Keine System-Dateiauswahl verfügbar.</translation>
+    </message>
 </context>
 <context>
     <name>apium::ui::OrientationCube</name>

@@ -17,6 +17,7 @@
       "default-features": false,
       "features": [
         "xcb",
+        "dbus",
         "wayland",
         "vulkan",
         "opengl"

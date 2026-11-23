@@ -61,4 +61,8 @@ python3 scripts/cmake-tool.py ctest --preset linux-release
 ./out/build/linux-release/apium-3d-viewer
 ```
 
+The system file picker uses the desktop's XDG portal. Install `xdg-desktop-portal`
+and a backend with file chooser support for your session, such as
+`xdg-desktop-portal-gtk` or `xdg-desktop-portal-kde`.
+
 Start `spacenavd` to use a SpaceMouse.
