@@ -15,6 +15,7 @@ enum class Icon { Settings, Section, Compare, Stats, Measure, Align, Select, Inv
                   Part, Left, Right, Open, Check, Clear, Copy, Export, SolidModel, MeshModel, XrayModel };
 
 QIcon icon(Icon shape, const Colors &colors);
+void prepareDropdown(QWidget &popup);
 
 class OrientationCube final : public QWidget {
     Q_OBJECT

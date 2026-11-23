@@ -308,8 +308,7 @@ void ViewerWindow::chooseExport(int side)
         return;
     QMenu formats(stage_);
     formats.setObjectName(QStringLiteral("exportFormats"));
-    formats.setWindowFlags(formats.windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
-    formats.setAttribute(Qt::WA_TranslucentBackground);
+    ui::prepareDropdown(formats);
     for (const auto &target : targets)
         formats.addAction(target.filter());
     formats.ensurePolished();

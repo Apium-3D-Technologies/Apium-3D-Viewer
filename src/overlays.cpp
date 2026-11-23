@@ -182,6 +182,14 @@ OrientationCube::OrientationCube(QWidget *parent) : QWidget(parent)
     retranslate();
 }
 
+void prepareDropdown(QWidget &popup)
+{
+    popup.setProperty("dropdown", true);
+    popup.setWindowFlags(popup.windowFlags() | Qt::FramelessWindowHint | Qt::NoDropShadowWindowHint);
+    popup.setAttribute(Qt::WA_TranslucentBackground);
+    popup.setAttribute(Qt::WA_StyledBackground);
+}
+
 void OrientationCube::retranslate()
 {
     setAccessibleName(tr("Orientation cube"));
@@ -383,6 +391,7 @@ void OrientationCube::leaveEvent(QEvent *)
 void OrientationCube::showViews(const QPoint &global)
 {
     QMenu menu(this);
+    prepareDropdown(menu);
     const auto names = std::array{tr("Right"), tr("Left"), tr("Front"), tr("Back"), tr("Top"), tr("Bottom")};
     const auto add = [&](QMenu &menu, const QString &text, QVector3D direction) {
         menu.addAction(text, this, [this, direction] { if (chosen) chosen(direction); });
@@ -391,6 +400,8 @@ void OrientationCube::showViews(const QPoint &global)
         add(menu, names[i], faces[i].normal);
     auto *edges = menu.addMenu(tr("45° views"));
     auto *corners = menu.addMenu(tr("Corner views"));
+    prepareDropdown(*edges);
+    prepareDropdown(*corners);
     for (std::size_t i = 0; i < faces.size(); ++i) {
         for (std::size_t j = i + 1; j < faces.size(); ++j) {
             const auto a = faces[i].normal, b = faces[j].normal;

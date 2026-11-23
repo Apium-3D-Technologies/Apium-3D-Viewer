@@ -15,12 +15,14 @@
 #include <QLabel>
 #include <QLocale>
 #include <QMenu>
+#include <QPainter>
 #include <QPixmap>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <algorithm>
@@ -38,6 +40,53 @@ const std::array units{QString{}, QStringLiteral("µm"), QStringLiteral("mm"), Q
                        QStringLiteral("m"), QStringLiteral("in"), QStringLiteral("ft")};
 const std::array languages{QStringLiteral("en"), QStringLiteral("de"), QStringLiteral("es"),
                            QStringLiteral("fr"), QStringLiteral("zh_CN")};
+
+class OverlayComboBox final : public QComboBox {
+public:
+    void showPopup() override
+    {
+        if (!count())
+            return;
+        QMenu options(this);
+        ui::prepareDropdown(options);
+        options.setMinimumWidth(width());
+        QActionGroup group(&options);
+        group.setExclusive(true);
+        for (int i = 0; i < count(); ++i) {
+            auto *action = options.addAction(itemText(i));
+            group.addAction(action);
+            action->setData(i);
+            action->setCheckable(true);
+            if (i == currentIndex()) {
+                action->setChecked(true);
+                options.setActiveAction(action);
+            }
+        }
+        const auto *selected = options.exec(mapToGlobal(QPoint(0, height() + 4)));
+        hidePopup();
+        if (selected) {
+            const int index = selected->data().toInt();
+            setCurrentIndex(index);
+            emit activated(index);
+            emit textActivated(itemText(index));
+        }
+    }
+
+protected:
+    void paintEvent(QPaintEvent *event) override
+    {
+        QComboBox::paintEvent(event);
+        QStyleOptionComboBox option;
+        initStyleOption(&option);
+        const auto button = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxArrow, this);
+        const QPointF center = button.center();
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(option.palette.color(QPalette::ButtonText), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPolyline(QPolygonF{center + QPointF(-3.5, -1.5), center + QPointF(0, 2),
+                                       center + QPointF(3.5, -1.5)});
+    }
+};
 
 QToolButton *button(QWidget *parent, const char *name, bool checkable = false)
 {
@@ -210,19 +259,18 @@ void ViewerWindow::buildOverlays()
     settingsForm->setHorizontalSpacing(8);
     settingsForm->setVerticalSpacing(8);
     settingsForm->setColumnStretch(1, 1);
-    theme_ = new QComboBox;
-    locale_ = new QComboBox;
-    display_ = new QComboBox;
-    assumedUnit_ = new QComboBox;
-    resolutionControl_ = new QComboBox;
+    theme_ = new OverlayComboBox;
+    locale_ = new OverlayComboBox;
+    display_ = new OverlayComboBox;
+    assumedUnit_ = new OverlayComboBox;
+    resolutionControl_ = new OverlayComboBox;
     resolutionControl_->setObjectName(QStringLiteral("resolutionSetting"));
-    decimals_ = new QComboBox;
+    decimals_ = new OverlayComboBox;
     decimals_->setObjectName(QStringLiteral("decimalPlacesSetting"));
     const auto settingControls = std::array{theme_, locale_, display_, assumedUnit_, resolutionControl_, decimals_};
     for (std::size_t i = 0; i < settingControls.size(); ++i) {
         auto *control = settingControls[i];
-        control->setMinimumContentsLength(4);
-        control->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        control->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         settingLabels_[i] = new QLabel;
         settingLabels_[i]->setWordWrap(true);
         settingLabels_[i]->setBuddy(control);
@@ -637,6 +685,7 @@ void ViewerWindow::styleUi()
     stage_->setStyleSheet(QStringLiteral(R"(
         QWidget#compareDivider { background: %2; }
         QWidget[surface="true"] { background: %1; border: 1px solid %2; border-radius: 9px; }
+        QWidget[dropdown="true"] { color: %3; background: %1; border: 1px solid %2; border-radius: 9px; padding: 4px; }
         QLabel { border: none; background: transparent; color: %3; }
         QLabel[heading="true"] { font-weight: 600; }
         QLabel[secondary="true"] { color: %4; }
@@ -645,7 +694,7 @@ void ViewerWindow::styleUi()
         QLabel#notice { padding: 5px 10px; }
         QToolButton { color: %3; background: transparent; border: 1px solid transparent;
                       border-radius: 6px; padding: 3px 6px; }
-        QToolButton:hover, QComboBox:hover { background: %6; }
+        QToolButton:hover { background: %6; }
         QToolButton:checked, QTreeView::item:selected { background: %5; color: %3; }
         QToolButton[modelSelection="true"]:enabled { background: %5; }
         QToolButton[modelSelection="true"]:hover:enabled { border-color: %7; }
@@ -654,10 +703,12 @@ void ViewerWindow::styleUi()
         QTreeWidget:focus, QCheckBox:focus { border: 1px solid %7; }
         QToolButton:disabled { color: %4; }
         QWidget#displayTools QToolButton { padding: 2px; }
-        QComboBox { color: %3; border: 1px solid %2; border-radius: 5px; padding: 4px; background: %6; }
-        QMenu#exportFormats { color: %3; background: %1; border: 1px solid %2; border-radius: 10px; padding: 5px; }
-        QMenu#exportFormats::item { border-radius: 5px; padding: 6px 12px; }
-        QMenu#exportFormats::item:selected { background: %5; }
+        QComboBox { color: %3; border: 1px solid %2; border-radius: 7px; padding: 5px 25px 5px 8px; background: %6; }
+        QComboBox:hover, QComboBox:focus { border-color: %4; }
+        QComboBox::drop-down { subcontrol-origin: border; subcontrol-position: center right; width: 23px; border: none; }
+        QComboBox::down-arrow { image: none; }
+        QMenu[dropdown="true"]::item { border-radius: 5px; padding: 6px 24px 6px 10px; }
+        QMenu[dropdown="true"]::item:selected { background: %5; color: %3; }
         QCheckBox, QTreeView { color: %3; }
         QTreeView { border: 1px solid transparent; background: transparent; }
         QTreeView::item { min-height: 23px; }
@@ -1169,7 +1220,8 @@ void ViewerWindow::showUnits()
     auto &doc = documents_[side];
     if (!doc.scene || !doc.scene->unit.isEmpty())
         return;
-    QMenu menu(this);
+    QMenu menu(stage_);
+    ui::prepareDropdown(menu);
     auto *group = new QActionGroup(&menu);
     group->setExclusive(true);
     for (const auto &u : units) {

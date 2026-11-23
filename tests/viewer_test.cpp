@@ -678,7 +678,17 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     viewport.activate(1);
     check(viewport.display() == Display::Mesh && combos[2]->currentIndex() == int(Display::Mesh)
           && meshDisplay.isChecked(), "display mode follows both panels and syncs settings");
-    combos[2]->setCurrentIndex(int(Display::Solid));
+    bool styledDropdown = false;
+    QTimer::singleShot(0, &window, [&] {
+        if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+            styledDropdown = menu->property("dropdown").toBool() && menu->actions().size() == 3;
+            menu->setActiveAction(menu->actions().front());
+            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+            QApplication::sendEvent(menu, &enter);
+        }
+    });
+    combos[2]->showPopup();
+    check(styledDropdown, "display settings uses the shared styled dropdown");
     check(control<QToolButton>(window, "solidDisplay").isChecked(), "settings updates quick display toolbar");
     auto &decimals = control<QComboBox>(window, "decimalPlacesSetting");
     check(decimals.currentIndex() == 3, "three decimal places by default");
