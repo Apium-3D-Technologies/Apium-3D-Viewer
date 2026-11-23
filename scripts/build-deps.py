@@ -70,15 +70,18 @@ def main():
     presets = json.loads((root / "CMakePresets.json").read_text(encoding="utf-8"))
     preset = next(preset for preset in presets["configurePresets"] if preset["name"] == preset_name)
     triplet = preset["cacheVariables"]["VCPKG_TARGET_TRIPLET"]
+    host_triplet = preset["cacheVariables"]["VCPKG_HOST_TRIPLET"]
     exe = vcpkg / ("vcpkg.exe" if sys.platform == "win32" else "vcpkg")
     if not exe.is_file():
-        parser.error("Run cmake -P scripts/setup.cmake first to bootstrap vcpkg")
+        parser.error("Run task deps to bootstrap vcpkg and build the dependencies")
 
     monitor = Thread(target=report_progress, args=(buildtrees, stop, previous))
     monitor.start()
     try:
         return subprocess.run(
-            [str(exe), "install", f"--triplet={triplet}", "--overlay-triplets=cmake/triplets",
+            [str(exe), "install", f"--triplet={triplet}", f"--host-triplet={host_triplet}",
+             "--overlay-triplets=cmake/triplets",
+             "--overlay-ports=out/vcpkg-ports",
              "--x-install-root=out/vcpkg-installed", "--x-wait-for-lock"],
             cwd=root,
         ).returncode

@@ -14,6 +14,8 @@
       "installDir": "${sourceDir}/out/install/${presetName}",
       "toolchainFile": "${sourceDir}/out/vcpkg/scripts/buildsystems/vcpkg.cmake",
       "cacheVariables": {
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "VCPKG_OVERLAY_PORTS": "${sourceDir}/out/vcpkg-ports",
         "VCPKG_OVERLAY_TRIPLETS": "${sourceDir}/cmake/triplets",
         "VCPKG_INSTALLED_DIR": "${sourceDir}/out/vcpkg-installed"
       }
@@ -29,7 +31,8 @@
       },
       "cacheVariables": {
         "CMAKE_CXX_COMPILER": "cl.exe",
-        "VCPKG_TARGET_TRIPLET": "x64-windows"
+        "VCPKG_TARGET_TRIPLET": "x64-windows",
+        "VCPKG_HOST_TRIPLET": "x64-windows"
       }
     },
     {
@@ -43,6 +46,7 @@
       },
       "cacheVariables": {
         "VCPKG_TARGET_TRIPLET": "arm64-osx-dynamic",
+        "VCPKG_HOST_TRIPLET": "arm64-osx-dynamic",
         "CMAKE_OSX_ARCHITECTURES": "arm64",
         "CMAKE_OSX_DEPLOYMENT_TARGET": "13.0"
       }
@@ -57,7 +61,8 @@
         "rhs": "Linux"
       },
       "cacheVariables": {
-        "VCPKG_TARGET_TRIPLET": "x64-linux-dynamic"
+        "VCPKG_TARGET_TRIPLET": "x64-linux-dynamic",
+        "VCPKG_HOST_TRIPLET": "x64-linux-dynamic"
       }
     },
     {

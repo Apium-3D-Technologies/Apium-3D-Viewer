@@ -5,6 +5,21 @@ get_filename_component(root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(vcpkg "${root}/out/vcpkg")
 set(revision 9eec002df1cd109f8f104cd966a763daf9751489)
 file(MAKE_DIRECTORY "${root}/out")
+# Serialize inspection, publication and bootstrap. NO_REPLACE directory renames
+# can fail with EPERM on macOS even when a normal rename is permitted.
+file(LOCK "${root}/out/vcpkg-setup.lock" GUARD PROCESS TIMEOUT 120)
+
+function(rename_checkout source destination)
+    if(EXISTS "${destination}" OR IS_SYMLINK "${destination}")
+        message(FATAL_ERROR "Refusing to replace the existing checkout at ${destination}.")
+    endif()
+    file(RENAME "${source}" "${destination}" RESULT rename_status)
+    if(NOT rename_status STREQUAL "0")
+        message(FATAL_ERROR
+            "Could not move ${source} to ${destination}.\n${rename_status}\n"
+            "The checkout has been left at ${source}.")
+    endif()
+endfunction()
 
 set(preserve_reason "")
 if(EXISTS "${vcpkg}/.git")
@@ -31,10 +46,7 @@ endif()
 if(preserve_reason)
     string(RANDOM LENGTH 12 ALPHABET 0123456789abcdef suffix)
     set(backup "${vcpkg}-previous-${suffix}")
-    file(RENAME "${vcpkg}" "${backup}" NO_REPLACE RESULT rename_status)
-    if(NOT rename_status STREQUAL "0")
-        message(FATAL_ERROR "Could not preserve the previous vcpkg checkout at ${vcpkg}.\n${rename_status}")
-    endif()
+    rename_checkout("${vcpkg}" "${backup}")
     message(STATUS "Preserved ${preserve_reason} at ${backup}")
 endif()
 
@@ -51,8 +63,32 @@ if(NOT EXISTS "${vcpkg}")
     if(NOT actual STREQUAL revision)
         message(FATAL_ERROR "Expected pinned vcpkg revision ${revision} in ${checkout}.")
     endif()
-    file(RENAME "${checkout}" "${vcpkg}" NO_REPLACE)
+    rename_checkout("${checkout}" "${vcpkg}")
 endif()
+
+# Qt's base port already permits the Command Line Tools on macOS, but its
+# extension ports omit that option. Stage overlays from the same pinned tree
+# so their manifests and patches stay in sync with the baseline.
+set(overlay_ports "${root}/out/vcpkg-ports")
+file(MAKE_DIRECTORY "${overlay_ports}")
+set(qt_port_options [=[if(VCPKG_TARGET_IS_OSX)
+    list(APPEND VCPKG_CMAKE_CONFIGURE_OPTIONS -DQT_NO_XCODE_MIN_VERSION_CHECK:BOOL=ON)
+endif()
+]=])
+foreach(port IN ITEMS qtshadertools qtsvg qttools qttranslations)
+    file(COPY "${vcpkg}/ports/${port}" DESTINATION "${overlay_ports}"
+        PATTERN "portfile.cmake" EXCLUDE)
+    file(READ "${vcpkg}/ports/${port}/portfile.cmake" upstream_portfile)
+    set(portfile "${qt_port_options}\n${upstream_portfile}")
+    set(destination "${overlay_ports}/${port}/portfile.cmake")
+    set(previous_portfile "")
+    if(EXISTS "${destination}")
+        file(READ "${destination}" previous_portfile)
+    endif()
+    if(NOT portfile STREQUAL previous_portfile)
+        file(WRITE "${destination}" "${portfile}")
+    endif()
+endforeach()
 
 if(CMAKE_HOST_WIN32)
     if(NOT EXISTS "${vcpkg}/vcpkg.exe")
