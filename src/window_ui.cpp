@@ -8,6 +8,7 @@
 #include <QComboBox>
 #include <QEvent>
 #include <QFrame>
+#include <QGraphicsDropShadowEffect>
 #include <QGridLayout>
 #include <QHeaderView>
 #include <QImage>
@@ -25,6 +26,7 @@
 #include <QStyleOptionComboBox>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QVariantAnimation>
 #include <algorithm>
 #include <cmath>
 
@@ -444,8 +446,29 @@ void ViewerWindow::buildOverlays()
             statsGrid->addWidget(row.label, line, 0);
             statsGrid->addWidget(row.value, line, 1);
             statsGrid->addWidget(row.copy, line, 2, Qt::AlignVCenter);
-            connect(row.copy, &QToolButton::clicked, this, [value = row.value] {
+            auto *glow = new QGraphicsDropShadowEffect(row.copy);
+            glow->setOffset(0, 0);
+            glow->setBlurRadius(9);
+            glow->setColor(Qt::transparent);
+            glow->setEnabled(false);
+            row.copy->setGraphicsEffect(glow);
+            auto *pulse = new QVariantAnimation(row.copy);
+            pulse->setDuration(300);
+            pulse->setEasingCurve(QEasingCurve::InOutSine);
+            pulse->setStartValue(0.0);
+            pulse->setKeyValueAt(0.2, 1.0);
+            pulse->setEndValue(0.0);
+            connect(pulse, &QVariantAnimation::valueChanged, glow, [glow](const QVariant &strength) {
+                auto color = ui::accent;
+                color.setAlphaF(strength.toDouble());
+                glow->setColor(color);
+            });
+            connect(pulse, &QVariantAnimation::finished, glow, [glow] { glow->setEnabled(false); });
+            connect(row.copy, &QToolButton::clicked, this, [value = row.value, pulse, glow] {
                 QApplication::clipboard()->setText(value->text());
+                pulse->stop();
+                glow->setEnabled(true);
+                pulse->start();
             });
         }
         statsPage->addLayout(statsGrid);

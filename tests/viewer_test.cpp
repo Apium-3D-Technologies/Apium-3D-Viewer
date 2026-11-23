@@ -10,6 +10,7 @@
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFile>
+#include <QGraphicsEffect>
 #include <QLabel>
 #include <QKeyEvent>
 #include <QUrl>
@@ -467,8 +468,11 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
           && control<QLabel>(window, "statsDiagonal").text() == QStringLiteral("3.606"), "mesh counts and diagonal");
     auto &bounds = control<QLabel>(window, "statsBounds");
     check(bounds.text() == QStringLiteral("X 2.000\nY 3.000\nZ 0.000"), "complete mesh bounding box");
-    control<QToolButton>(window, "statsBoundsCopy").click();
+    auto &copyBounds = control<QToolButton>(window, "statsBoundsCopy");
+    copyBounds.click();
     check(QApplication::clipboard()->text() == bounds.text(), "bounding box copies directly to the clipboard");
+    check(copyBounds.graphicsEffect() && copyBounds.graphicsEffect()->isEnabled(), "copy briefly lights the icon");
+    waitFor([&] { return !copyBounds.graphicsEffect()->isEnabled(); }, "copy glow ends automatically");
     statsTool.click();
     if (native) {
         viewport.orient(0, {0,0,1});
