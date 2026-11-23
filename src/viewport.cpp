@@ -415,7 +415,7 @@ void Viewport::setScene(int side, std::shared_ptr<const Scene> scene, bool keepC
         constrainCamera(side);
     update();
 }
-void Viewport::setDisplay(int side, Display mode) { views_[side].display = mode; update(); }
+void Viewport::setDisplay(Display mode) { display_ = mode; update(); }
 
 void Viewport::setRenderScale(float scale)
 {
@@ -955,12 +955,12 @@ void Viewport::render(QRhiCommandBuffer *commands)
             if (!mesh.vertices || !mesh.triangles)
                 continue;
             visible[side] = true;
-            const bool xray = view.display == Display::Xray;
+            const bool xray = display_ == Display::Xray;
             const auto color = view.selection && visibleInstance(view.selection.get(), n) ? rgbVector(colors_.active) : QVector3D(-1, 0, 0);
             draws.push_back({&mesh, nullptr, xray ? xrayPass : solidPass, side, mesh.indices, 0, false,
                 uniforms(instance.transform, true, true, xray ? 0.25f : 1.0f, color)});
         }
-        if (view.display == Display::Mesh) {
+        if (display_ == Display::Mesh) {
             const auto ink = rgbVector(colors_.wire);
             for (std::size_t n = 0; n < view.scene->instances.size(); ++n) {
                 if (!visibleInstance(view.visibility.get(), n))

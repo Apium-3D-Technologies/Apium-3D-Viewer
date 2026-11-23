@@ -66,7 +66,6 @@ private:
         std::size_t visibleCount = 0;
         bool statsRunning = false, statsPending = false, statsAfterFrame = false;
         bool loading = false, preview = false;
-        Display display = Display::Solid;
         std::shared_ptr<const Scene> scene;
         std::shared_ptr<const Scene> refinement;
         Cancel cancel;
@@ -109,6 +108,7 @@ private:
 
     QWidget *stage_ = nullptr, *divider_ = nullptr;
     QFrame *toolbar_ = nullptr;
+    QFrame *displayTools_ = nullptr;
     QScrollArea *inspector_ = nullptr;
     std::array<QWidget *, 3> pages_{};
     ui::OrientationCube *cube_ = nullptr;
@@ -116,6 +116,7 @@ private:
     QLabel *notice_ = nullptr;
     QTimer noticeTimer_, overlayLayoutTimer_;
     std::array<QToolButton *, 7> tools_{};
+    std::array<QToolButton *, 3> displayModes_{};
     std::vector<QToolButton *> slicerTools_;
     std::vector<SlicerApplication> slicers_;
     std::array<QLabel *, 3> panelTitles_{};
@@ -186,6 +187,7 @@ private:
     void buildUi();
     void setLanguage(const QString &code);
     void setTheme(bool dark);
+    void setDisplay(Display mode);
     void chooseFile(int side);
     bool canUseModel(int side, ModelAction action) const;
     void requestModelAction(ModelAction action);

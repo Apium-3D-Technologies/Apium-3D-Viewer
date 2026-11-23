@@ -149,7 +149,7 @@ void checkLayout(ViewerWindow &window)
 {
     auto &stage = control<QWidget>(window, "stage");
     std::vector<const QWidget *> visible;
-    for (const auto *name : {"toolbar", "unitBadge", "orientationCube", "inspector", "statsInspectorA",
+    for (const auto *name : {"toolbar", "displayTools", "unitBadge", "orientationCube", "inspector", "statsInspectorA",
                              "statsInspectorB", "partsA", "partsB", "placeholderA", "placeholderB",
                              "selectModelA", "selectModelB"}) {
         const auto &widget = control<QWidget>(window, name);
@@ -479,7 +479,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
             return image.pixelColor((point * viewport.devicePixelRatioF()).toPoint());
         };
         const auto solid = sample(viewport.grabFramebuffer(), onFace);
-        viewport.setDisplay(0, Display::Xray);
+        control<QToolButton>(window, "xrayDisplay").click();
         const auto xray = viewport.grabFramebuffer();
         const auto translucent = sample(xray, onFace);
         check(translucent.red() > ui::dark.scene.red() && translucent.red() < solid.red(),
@@ -488,7 +488,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         for (int dy = -2; dy <= 2; ++dy)
             for (int dx = -2; dx <= 2; ++dx)
                 check(xray.pixelColor(pixel + QPoint(dx,dy)) == translucent, "X-ray omits triangle edges");
-        viewport.setDisplay(0, Display::Solid);
+        control<QToolButton>(window, "solidDisplay").click();
     }
     viewport.activate(1);
     drop(viewport, 1, {paths[1] + QStringLiteral(".stl")});
@@ -673,6 +673,13 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     auto &settings = control<QWidget>(window, "settingsPanel");
     const auto combos = settings.findChildren<QComboBox *>();
     check(combos.size() == 6, "settings controls");
+    auto &meshDisplay = control<QToolButton>(window, "meshDisplay");
+    meshDisplay.click();
+    viewport.activate(1);
+    check(viewport.display() == Display::Mesh && combos[2]->currentIndex() == int(Display::Mesh)
+          && meshDisplay.isChecked(), "display mode follows both panels and syncs settings");
+    combos[2]->setCurrentIndex(int(Display::Solid));
+    check(control<QToolButton>(window, "solidDisplay").isChecked(), "settings updates quick display toolbar");
     auto &decimals = control<QComboBox>(window, "decimalPlacesSetting");
     check(decimals.currentIndex() == 3, "three decimal places by default");
     decimals.setCurrentIndex(2);

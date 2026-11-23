@@ -99,6 +99,7 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
     resolution_ = Resolution(std::clamp(settings_.value(QStringLiteral("resolution"), 0).toInt(), 0, 2));
     decimalPlaces_ = std::clamp(settings_.value(QStringLiteral("decimalPlaces"), 3).toInt(), 0, maxDecimalPlaces);
     buildUi();
+    setDisplay(Display(std::clamp(settings_.value(QStringLiteral("displayMode"), 0).toInt(), 0, 2)));
     resolutionTimer_.setSingleShot(true);
     resolutionTimer_.setInterval(150);
     connect(&resolutionTimer_, &QTimer::timeout, this, [this] {

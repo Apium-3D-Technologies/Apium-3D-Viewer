@@ -50,6 +50,23 @@ void drawIcon(QPainter &p, Icon shape)
         rect(2,5,8,14);
         rect(14,5,8,14);
         break;
+    case Icon::SolidModel:
+        cube();
+        break;
+    case Icon::MeshModel:
+        cube();
+        line(3,17,12,12);
+        line(12,12,21,17);
+        line(12,2,12,12);
+        break;
+    case Icon::XrayModel:
+        cube();
+        p.save();
+        p.setPen(QPen(p.pen().color(), 1.15, Qt::DashLine, Qt::RoundCap));
+        poly({{12,2},{12,12},{3,17}});
+        line(12,12,21,17);
+        p.restore();
+        break;
     case Icon::Stats:
         rect(3,13,4,8);
         rect(10,8,4,13);

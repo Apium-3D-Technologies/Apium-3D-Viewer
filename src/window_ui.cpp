@@ -100,6 +100,22 @@ void ViewerWindow::buildOverlays()
     divider_->setObjectName(QStringLiteral("compareDivider"));
     divider_->setAttribute(Qt::WA_StyledBackground);
     divider_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    displayTools_ = new QFrame(stage_);
+    displayTools_->setObjectName(QStringLiteral("displayTools"));
+    surface(displayTools_);
+    auto *displayLayout = new QHBoxLayout(displayTools_);
+    displayLayout->setContentsMargins(3, 3, 3, 3);
+    displayLayout->setSpacing(1);
+    constexpr std::array displayNames{"solidDisplay", "meshDisplay", "xrayDisplay"};
+    for (std::size_t i = 0; i < displayModes_.size(); ++i) {
+        auto *tool = button(displayTools_, displayNames[i], true);
+        tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        tool->setIconSize(QSize(18, 18));
+        tool->setFixedSize(28, 28);
+        displayLayout->addWidget(tool);
+        displayModes_[i] = tool;
+        connect(tool, &QToolButton::clicked, this, [this, i] { setDisplay(Display(i)); });
+    }
     toolbar_ = new QFrame(stage_);
     toolbar_->setObjectName(QStringLiteral("toolbar"));
     surface(toolbar_);
@@ -243,11 +259,8 @@ void ViewerWindow::buildOverlays()
             setLanguage(languages[at]);
     });
     connect(display_, &QComboBox::currentIndexChanged, this, [this](int at) {
-        if (!syncingUi_ && at >= 0) {
-            const auto side = view_->activeSide();
-            documents_[side].display = Display(at);
-            view_->setDisplay(side, Display(at));
-        }
+        if (!syncingUi_ && at >= 0)
+            setDisplay(Display(at));
     });
     connect(assumedUnit_, &QComboBox::currentIndexChanged, this, [this](int at) {
         if (!syncingUi_ && at >= 0) {
@@ -560,6 +573,8 @@ void ViewerWindow::translateUi()
     display_->setItemText(0, tr("Solid"));
     display_->setItemText(1, tr("Mesh"));
     display_->setItemText(2, tr("X-ray"));
+    for (std::size_t i = 0; i < displayModes_.size(); ++i)
+        caption(displayModes_[i], display_->itemText(int(i)));
     resolutionControl_->setItemText(0, tr("Adaptive"));
     resolutionControl_->setItemText(1, tr("Medium"));
     resolutionControl_->setItemText(2, tr("High"));
@@ -638,6 +653,7 @@ void ViewerWindow::styleUi()
         QToolButton:focus { border-color: %2; }
         QTreeWidget:focus, QCheckBox:focus { border: 1px solid %7; }
         QToolButton:disabled { color: %4; }
+        QWidget#displayTools QToolButton { padding: 2px; }
         QComboBox { color: %3; border: 1px solid %2; border-radius: 5px; padding: 4px; background: %6; }
         QMenu#exportFormats { color: %3; background: %1; border: 1px solid %2; border-radius: 10px; padding: 5px; }
         QMenu#exportFormats::item { border-radius: 5px; padding: 6px 12px; }
@@ -660,6 +676,9 @@ void ViewerWindow::styleUi()
                                 ui::Icon::Measure, ui::Icon::Align, ui::Icon::Export};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         tools_[i]->setIcon(ui::icon(shapes[i], colors_));
+    constexpr std::array displayShapes{ui::Icon::SolidModel, ui::Icon::MeshModel, ui::Icon::XrayModel};
+    for (std::size_t i = 0; i < displayModes_.size(); ++i)
+        displayModes_[i]->setIcon(ui::icon(displayShapes[i], colors_));
     select_->setIcon(ui::icon(ui::Icon::Select, colors_));
     invert_->setIcon(ui::icon(ui::Icon::Invert, colors_));
     const auto clear = ui::icon(ui::Icon::Clear, colors_);
@@ -693,27 +712,36 @@ void ViewerWindow::layoutOverlays()
 
     const int unitWidth = std::max(44, unit_->fontMetrics().horizontalAdvance(unit_->text()) + 20);
     unit_->setGeometry(size.width() - margin - unitWidth, margin, unitWidth, 30);
+    displayTools_->adjustSize();
+    displayTools_->move(margin, margin);
+    const int toolbarLeft = displayTools_->geometry().right() + 1 + margin;
+    const int toolbarRight = unit_->x() - margin;
+    const int toolbarSpace = std::max(1, toolbarRight - toolbarLeft);
     const auto expandedWidth = [](const QToolButton *tool) {
         return std::max(tool->fontMetrics().horizontalAdvance(tool->text()) + 23, 58);
     };
-    int fullWidth = 12 + int(tools_.size() + slicerTools_.size() - 1) * 4;
+    const int toolCount = int(tools_.size() + slicerTools_.size());
+    const int toolbarMargins = 12 + (toolCount - 1) * 4;
+    int fullWidth = toolbarMargins;
     for (const auto *tool : tools_)
         fullWidth += expandedWidth(tool);
     for (const auto *tool : slicerTools_)
         fullWidth += expandedWidth(tool);
-    compact_ = size.width() - 2 * (unitWidth + 2 * margin) < fullWidth;
+    compact_ = toolbarSpace < fullWidth;
+    const int compactWidth = std::clamp((toolbarSpace - toolbarMargins) / toolCount, 22, 37);
     const auto style = compact_ ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextUnderIcon;
     const auto sizeTool = [&](QToolButton *tool) {
         if (tool->toolButtonStyle() != style)
             tool->setToolButtonStyle(style);
-        tool->setFixedSize(compact_ ? 37 : expandedWidth(tool), compact_ ? 36 : 52);
+        tool->setFixedSize(compact_ ? compactWidth : expandedWidth(tool), compact_ ? 36 : 52);
     };
     for (auto *tool : tools_)
         sizeTool(tool);
     for (auto *tool : slicerTools_)
         sizeTool(tool);
     toolbar_->adjustSize();
-    toolbar_->move((size.width() - toolbar_->width()) / 2, margin);
+    toolbar_->move(std::clamp((size.width() - toolbar_->width()) / 2,
+                              toolbarLeft, std::max(toolbarLeft, toolbarRight - toolbar_->width())), margin);
 
     const int panelTop = toolbar_->geometry().bottom() + margin;
     if (split_) {
@@ -864,6 +892,7 @@ void ViewerWindow::layoutOverlays()
     for (auto &stats : statsUi_)
         stats.inspector->raise();
     toolbar_->raise();
+    displayTools_->raise();
     unit_->raise();
     cube_->raise();
 }
@@ -889,7 +918,9 @@ void ViewerWindow::refreshUi()
     theme_->setCurrentIndex(dark_ ? 0 : 1);
     const auto locale = std::ranges::find(languages, language_);
     locale_->setCurrentIndex(locale != languages.end() ? int(locale - languages.begin()) : 0);
-    display_->setCurrentIndex(int(doc.display));
+    display_->setCurrentIndex(int(view_->display()));
+    for (std::size_t i = 0; i < displayModes_.size(); ++i)
+        displayModes_[i]->setChecked(i == std::size_t(view_->display()));
     assumedUnit_->setCurrentIndex(std::max(0, assumedUnit_->findData(defaultUnit_)));
     resolutionControl_->setCurrentIndex(int(resolution_));
     decimals_->setCurrentIndex(decimalPlaces_);
@@ -1055,6 +1086,13 @@ void ViewerWindow::setPanel(Panel panel)
     }
     refreshUi();
     refreshDimensions();
+}
+
+void ViewerWindow::setDisplay(Display mode)
+{
+    view_->setDisplay(mode);
+    settings_.setValue(QStringLiteral("displayMode"), int(mode));
+    refreshUi();
 }
 
 void ViewerWindow::showNotice(const QString &message)

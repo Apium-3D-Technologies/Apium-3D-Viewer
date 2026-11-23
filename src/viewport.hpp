@@ -23,7 +23,8 @@ public:
     ~Viewport() override;
 
     void setScene(int side, std::shared_ptr<const Scene> scene, bool keepCamera);
-    void setDisplay(int side, Display mode);
+    void setDisplay(Display mode);
+    Display display() const { return display_; }
     void setRenderScale(float scale);
     float renderScale() const { return renderScale_; }
     void setClip(int side, std::optional<Plane> clip);
@@ -83,7 +84,6 @@ private:
         QVector3D center;
         float radius = 1;
         Camera camera;
-        Display display = Display::Solid;
         std::optional<Plane> clip;
         std::shared_ptr<const InstanceMask> visibility, selection;
         std::vector<QVector3D> contour, hover, faceHover;
@@ -102,6 +102,7 @@ private:
     QElapsedTimer navigationClock_, motionClock_;
     QVector3D spaceTranslation_, spaceRotation_;
     ui::Colors colors_ = ui::dark;
+    Display display_ = Display::Solid;
     int active_ = 0;
     bool split_ = false;
     bool linked_ = true;
