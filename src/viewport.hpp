@@ -1,12 +1,14 @@
 #pragma once
 
 #include "model.hpp"
+#include "ui_colors.hpp"
 #include <QColor>
 #include <QElapsedTimer>
 #include <QQuaternion>
 #include <QStringList>
 #include <QVector2D>
-#include <QWindow>
+#include <QRhiWidget>
+#include <QVariantAnimation>
 #include <array>
 
 namespace apium {
@@ -15,26 +17,41 @@ enum class Display { Solid, Mesh, Xray };
 
 struct Ray { QVector3D origin, direction; };
 
-class Viewport final : public QWindow {
+class Viewport final : public QRhiWidget {
 public:
     explicit Viewport(bool diagnostics);
     ~Viewport() override;
 
     void setScene(int side, std::shared_ptr<const Scene> scene, bool keepCamera);
     void setDisplay(int side, Display mode);
+    void setRenderScale(float scale);
+    float renderScale() const { return renderScale_; }
     void setClip(int side, std::optional<Plane> clip);
     void setContour(int side, std::vector<QVector3D> points);
     void setHover(int side, std::vector<QVector3D> points);
-    void setPicking(bool enabled);
+    void setFaceHover(int side, std::vector<QVector3D> triangles, QColor color = ui::lightFaceHover);
+    void setPicking(bool enabled, int pane = -1, bool orbitWhilePicking = false);
     void setSplit(bool enabled);
     void setLinked(bool enabled);
-    void setBackground(QColor color);
+    void setColors(const ui::Colors &colors);
+    void setInstances(int side, std::shared_ptr<const InstanceMask> visibility,
+                      std::shared_ptr<const InstanceMask> selection);
+    void orient(int side, QVector3D towardViewer, bool animated = false);
+    void orbitFromCube(QPointF delta);
+    QQuaternion orientation(int side) const;
+    std::optional<Plane> clipPlane(int side) const { return views_[side].clip; }
+    void activate(int side);
+    QRect paneRect(int side) const { return rectangle(side, size()); }
+    int paneAt(QPointF point) const;
+    QPointF project(int side, QVector3D point) const;
+    float pickTolerance(int side) const;
     void fit(int side);
     void setSpaceMouseMotion(QVector3D translation, QVector3D rotation);
     bool isNavigating() const;
     int activeSide() const { return active_; }
 
     std::function<void(int)> activated;
+    std::function<void()> cameraUpdated;
     std::function<void(int, Ray, bool)> faceRequested;
     std::function<void(int)> hoverEnded;
     std::function<void(int, double, double, double, double)> presented;
@@ -43,10 +60,13 @@ public:
 
 protected:
     bool event(QEvent *event) override;
-    void exposeEvent(QExposeEvent *) override;
+    void initialize(QRhiCommandBuffer *) override;
+    void render(QRhiCommandBuffer *) override;
+    void releaseResources() override;
     void resizeEvent(QResizeEvent *) override;
     void mousePressEvent(QMouseEvent *) override;
     void mouseMoveEvent(QMouseEvent *) override;
+    void mouseReleaseEvent(QMouseEvent *) override;
     void wheelEvent(QWheelEvent *) override;
 
 private:
@@ -64,33 +84,45 @@ private:
         Camera camera;
         Display display = Display::Solid;
         std::optional<Plane> clip;
-        std::vector<QVector3D> contour, hover;
+        std::shared_ptr<const InstanceMask> visibility, selection;
+        std::vector<QVector3D> contour, hover, faceHover;
+        QColor faceHoverColor = ui::lightFaceHover;
         std::uint64_t lineRevision = 0;
     };
 
     struct Graphics;
     std::unique_ptr<Graphics> graphics_;
     std::array<View, 2> views_;
+    std::array<QVariantAnimation, 2> snapAnimations_;
+    std::array<QQuaternion, 2> snapFrom_, snapTo_;
     QPointF lastMouse_;
+    std::optional<QPointF> measurePress_;
     QElapsedTimer navigationClock_, motionClock_;
     QVector3D spaceTranslation_, spaceRotation_;
-    QColor background_{32, 32, 32};
+    ui::Colors colors_ = ui::dark;
     int active_ = 0;
     bool split_ = false;
     bool linked_ = true;
     bool picking_ = false;
+    bool orbitWhilePicking_ = false;
+    int pickPane_ = -1, hoverSide_ = -1, dragSide_ = 0;
     bool error_ = false;
-    bool fallbackPending_ = false;
     bool diagnostics_ = false;
+    bool frameReady_ = false;
+    std::array<bool, 2> submitted_{};
+    std::array<double, 2> uploadMs_{};
+    double submitMs_ = 0, gpuMs_ = 0;
+    float renderScale_ = 1.0f;
 
-    void render();
+    void reportFrame();
+    void resizeColorBuffer();
+    void clearPickHover();
     void advanceSpaceMouse();
     bool hasSpaceMouseMotion() const;
     void cameraChanged();
+    void stopSnapping();
     void constrainCamera(int side);
     void syncCamera(int side);
-    void activate(int side);
-    int sideAt(QPointF point) const;
     QRect rectangle(int side, QSize size) const;
     QMatrix4x4 viewProjection(int side, QRect rect) const;
     Ray rayAt(int side, QPointF point) const;

@@ -4,6 +4,82 @@
 <context>
     <name>apium::ViewerWindow</name>
     <message>
+        <source>Model Statistics</source>
+        <translation>Modellstatistik</translation>
+    </message>
+    <message>
+        <source>Decimal places</source>
+        <translation>Nachkommastellen</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>Länge</translation>
+    </message>
+    <message>
+        <source>3D Model Statistics</source>
+        <translation>3D-Modellstatistik</translation>
+    </message>
+    <message>
+        <source>Mesh Statistics</source>
+        <translation>Mesh-Statistik</translation>
+    </message>
+    <message>
+        <source>Resolution</source>
+        <translation>Auflösung</translation>
+    </message>
+    <message>
+        <source>Adaptive</source>
+        <translation>Adaptiv</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Mittel</translation>
+    </message>
+    <message>
+        <source>High</source>
+        <translation>Hoch</translation>
+    </message>
+    <message>
+        <source>Dimensions</source>
+        <translation>Abmessungen</translation>
+    </message>
+    <message>
+        <source>CAD structure</source>
+        <translation>CAD-Struktur</translation>
+    </message>
+    <message>
+        <source>Mesh geometry</source>
+        <translation>Mesh-Geometrie</translation>
+    </message>
+    <message>
+        <source>Mesh diagnostics</source>
+        <translation>Mesh-Diagnose</translation>
+    </message>
+    <message>
+        <source>Box diagonal</source>
+        <translation>Boxdiagonale</translation>
+    </message>
+    <message>
+        <source>Solids</source>
+        <translation>Körper</translation>
+    </message>
+    <message>
+        <source>Faces</source>
+        <translation>Flächen</translation>
+    </message>
+    <message>
+        <source>Mesh instances</source>
+        <translation>Mesh-Instanzen</translation>
+    </message>
+    <message>
+        <source>Unique meshes</source>
+        <translation>Eigenständige Meshes</translation>
+    </message>
+    <message>
+        <source>Vertices</source>
+        <translation>Mesh-Punkte</translation>
+    </message>
+    <message>
         <source>About Apium 3D Viewer</source>
         <translation>Über Apium 3D Viewer</translation>
     </message>
@@ -212,6 +288,257 @@ Lizenziert unter der GNU GPL Version 3.</translation>
     <message>
         <source>Could not read model data in %1.</source>
         <translation>Die Modelldaten in %1 konnten nicht gelesen werden.</translation>
+    </message>
+    <message>
+        <source>%1 · From file</source>
+        <translation>%1 · Aus Datei</translation>
+    </message>
+    <message>
+        <source>%1* · Assigned to document</source>
+        <translation>%1* · Dokument zugewiesen</translation>
+    </message>
+    <message>
+        <source>%1* · Assumed from settings</source>
+        <translation>%1* · Aus Einstellungen übernommen</translation>
+    </message>
+    <message>
+        <source>Align view</source>
+        <translation>Ansicht ausrichten</translation>
+    </message>
+    <message>
+        <source>Area</source>
+        <translation>Fläche</translation>
+    </message>
+    <message>
+        <source>Calculating…</source>
+        <translation>Wird berechnet …</translation>
+    </message>
+    <message>
+        <source>Choose a compatible feature.</source>
+        <translation>Passendes Element auswählen.</translation>
+    </message>
+    <message>
+        <source>Clear measurement</source>
+        <translation>Messung löschen</translation>
+    </message>
+    <message>
+        <source>Clear section</source>
+        <translation>Schnitt löschen</translation>
+    </message>
+    <message>
+        <source>Collapse parts</source>
+        <translation>Bauteile einklappen</translation>
+    </message>
+    <message>
+        <source>Could not start the graphics renderer.</source>
+        <translation>Der Renderer konnte nicht gestartet werden.</translation>
+    </message>
+    <message>
+        <source>Default unit</source>
+        <translation>Standardeinheit</translation>
+    </message>
+    <message>
+        <source>Drop a model here</source>
+        <translation>Modell hier ablegen</translation>
+    </message>
+    <message>
+        <source>Drop local model files.</source>
+        <translation>Lokale Modelldateien ablegen.</translation>
+    </message>
+    <message>
+        <source>Drop one model or two to compare.</source>
+        <translation>Ein Modell oder zwei Modelle zum Vergleichen ablegen.</translation>
+    </message>
+    <message>
+        <source>Expand parts</source>
+        <translation>Bauteile aufklappen</translation>
+    </message>
+    <message>
+        <source>File units converted to %1</source>
+        <translation>Dateieinheiten in %1 umgerechnet</translation>
+    </message>
+    <message>
+        <source>Finish</source>
+        <translation>Abschließen</translation>
+    </message>
+    <message>
+        <source>Hide part</source>
+        <translation>Bauteil ausblenden</translation>
+    </message>
+    <message>
+        <source>Invert</source>
+        <translation>Umkehren</translation>
+    </message>
+    <message>
+        <source>Link cameras</source>
+        <translation>Kameras koppeln</translation>
+    </message>
+    <message>
+        <source>Measure</source>
+        <translation>Messen</translation>
+    </message>
+    <message>
+        <source>Model units</source>
+        <translation>Modelleinheiten</translation>
+    </message>
+    <message>
+        <source>Offset</source>
+        <translation>Versatz</translation>
+    </message>
+    <message>
+        <source>Opening…</source>
+        <translation>Wird geöffnet …</translation>
+    </message>
+    <message>
+        <source>Part %1</source>
+        <translation>Bauteil %1</translation>
+    </message>
+    <message>
+        <source>Parts</source>
+        <translation>Bauteile</translation>
+    </message>
+    <message>
+        <source>Press Space to toggle visibility.</source>
+        <translation>Leertaste schaltet die Sichtbarkeit um.</translation>
+    </message>
+    <message>
+        <source>Second feature or Finish</source>
+        <translation>Zweites Element oder Abschließen</translation>
+    </message>
+    <message>
+        <source>Select</source>
+        <translation>Auswählen</translation>
+    </message>
+    <message>
+        <source>Select a feature</source>
+        <translation>Element auswählen</translation>
+    </message>
+    <message>
+        <source>Select second feature</source>
+        <translation>Zweites Element wählen</translation>
+    </message>
+    <message>
+        <source>Show part</source>
+        <translation>Bauteil anzeigen</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>Abmessungen</translation>
+    </message>
+    <message>
+        <source>Stats</source>
+        <translation>Statistik</translation>
+    </message>
+    <message>
+        <source>Unit</source>
+        <translation>Einheit</translation>
+    </message>
+    <message>
+        <source>Use default unit</source>
+        <translation>Standardeinheit verwenden</translation>
+    </message>
+    <message>
+        <source>Visible parts</source>
+        <translation>Sichtbare Bauteile</translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>Volumen</translation>
+    </message>
+    <message>
+        <source>X-ray</source>
+        <translation>Röntgen</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>OK</translation>
+    </message>
+    <message>
+        <source>Bounding box</source>
+        <translation>Begrenzungsrahmen</translation>
+    </message>
+    <message>
+        <source>Meshes</source>
+        <translation>Meshes</translation>
+    </message>
+    <message>
+        <source>Triangles</source>
+        <translation>Dreiecke</translation>
+    </message>
+    <message>
+        <source>Open meshes</source>
+        <translation>Offene Meshes</translation>
+    </message>
+    <message>
+        <source>Open edges</source>
+        <translation>Offene Kanten</translation>
+    </message>
+    <message>
+        <source>Meshes with errors</source>
+        <translation>Fehlerhafte Meshes</translation>
+    </message>
+    <message>
+        <source>Non-manifold edges</source>
+        <translation>Nicht-mannigfaltige Kanten</translation>
+    </message>
+    <message>
+        <source>Winding errors</source>
+        <translation>Ausrichtungsfehler</translation>
+    </message>
+    <message>
+        <source>Degenerate triangles</source>
+        <translation>Entartete Dreiecke</translation>
+    </message>
+    <message>
+        <source>Copy %1</source>
+        <translation>%1 kopieren</translation>
+    </message>
+    <message>
+        <source>Distance</source>
+        <translation>Abstand</translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation>Winkel</translation>
+    </message>
+</context>
+<context>
+    <name>apium::ui::OrientationCube</name>
+    <message>
+        <source>45° views</source>
+        <translation>45°-Ansichten</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>Hinten</translation>
+    </message>
+    <message>
+        <source>Bottom</source>
+        <translation>Unten</translation>
+    </message>
+    <message>
+        <source>Corner views</source>
+        <translation>Eckansichten</translation>
+    </message>
+    <message>
+        <source>Front</source>
+        <translation>Vorne</translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation>Links</translation>
+    </message>
+    <message>
+        <source>Orientation cube</source>
+        <translation>Ansichtswürfel</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation>Rechts</translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation>Oben</translation>
     </message>
 </context>
 </TS>

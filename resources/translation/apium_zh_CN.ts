@@ -4,6 +4,82 @@
 <context>
     <name>apium::ViewerWindow</name>
     <message>
+        <source>Model Statistics</source>
+        <translation>模型统计</translation>
+    </message>
+    <message>
+        <source>Decimal places</source>
+        <translation>小数位数</translation>
+    </message>
+    <message>
+        <source>Length</source>
+        <translation>长度</translation>
+    </message>
+    <message>
+        <source>3D Model Statistics</source>
+        <translation>3D 模型统计</translation>
+    </message>
+    <message>
+        <source>Mesh Statistics</source>
+        <translation>网格统计</translation>
+    </message>
+    <message>
+        <source>Resolution</source>
+        <translation>分辨率</translation>
+    </message>
+    <message>
+        <source>Adaptive</source>
+        <translation>自适应</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>中</translation>
+    </message>
+    <message>
+        <source>High</source>
+        <translation>高</translation>
+    </message>
+    <message>
+        <source>Dimensions</source>
+        <translation>尺寸</translation>
+    </message>
+    <message>
+        <source>CAD structure</source>
+        <translation>CAD 结构</translation>
+    </message>
+    <message>
+        <source>Mesh geometry</source>
+        <translation>网格几何</translation>
+    </message>
+    <message>
+        <source>Mesh diagnostics</source>
+        <translation>网格诊断</translation>
+    </message>
+    <message>
+        <source>Box diagonal</source>
+        <translation>包围盒对角线</translation>
+    </message>
+    <message>
+        <source>Solids</source>
+        <translation>实体</translation>
+    </message>
+    <message>
+        <source>Faces</source>
+        <translation>面</translation>
+    </message>
+    <message>
+        <source>Mesh instances</source>
+        <translation>网格实例</translation>
+    </message>
+    <message>
+        <source>Unique meshes</source>
+        <translation>独立网格</translation>
+    </message>
+    <message>
+        <source>Vertices</source>
+        <translation>顶点</translation>
+    </message>
+    <message>
         <source>About Apium 3D Viewer</source>
         <translation>关于 Apium 3D Viewer</translation>
     </message>
@@ -212,6 +288,257 @@ Licensed under GNU GPL version 3.</source>
     <message>
         <source>Could not read model data in %1.</source>
         <translation>无法读取 %1 中的模型数据。</translation>
+    </message>
+    <message>
+        <source>%1 · From file</source>
+        <translation>%1 · 来自文件</translation>
+    </message>
+    <message>
+        <source>%1* · Assigned to document</source>
+        <translation>%1* · 已分配给文档</translation>
+    </message>
+    <message>
+        <source>%1* · Assumed from settings</source>
+        <translation>%1* · 按设置推定</translation>
+    </message>
+    <message>
+        <source>Align view</source>
+        <translation>对齐视图</translation>
+    </message>
+    <message>
+        <source>Area</source>
+        <translation>面积</translation>
+    </message>
+    <message>
+        <source>Calculating…</source>
+        <translation>正在计算…</translation>
+    </message>
+    <message>
+        <source>Choose a compatible feature.</source>
+        <translation>请选择兼容的元素。</translation>
+    </message>
+    <message>
+        <source>Clear measurement</source>
+        <translation>清除测量</translation>
+    </message>
+    <message>
+        <source>Clear section</source>
+        <translation>清除剖切</translation>
+    </message>
+    <message>
+        <source>Collapse parts</source>
+        <translation>折叠零件</translation>
+    </message>
+    <message>
+        <source>Could not start the graphics renderer.</source>
+        <translation>无法启动图形渲染器。</translation>
+    </message>
+    <message>
+        <source>Default unit</source>
+        <translation>默认单位</translation>
+    </message>
+    <message>
+        <source>Drop a model here</source>
+        <translation>将模型拖到这里</translation>
+    </message>
+    <message>
+        <source>Drop local model files.</source>
+        <translation>请拖入本地模型文件。</translation>
+    </message>
+    <message>
+        <source>Drop one model or two to compare.</source>
+        <translation>拖入一个模型，或拖入两个模型进行对比。</translation>
+    </message>
+    <message>
+        <source>Expand parts</source>
+        <translation>展开零件</translation>
+    </message>
+    <message>
+        <source>File units converted to %1</source>
+        <translation>文件单位已转换为 %1</translation>
+    </message>
+    <message>
+        <source>Finish</source>
+        <translation>完成</translation>
+    </message>
+    <message>
+        <source>Hide part</source>
+        <translation>隐藏零件</translation>
+    </message>
+    <message>
+        <source>Invert</source>
+        <translation>反转</translation>
+    </message>
+    <message>
+        <source>Link cameras</source>
+        <translation>联动相机</translation>
+    </message>
+    <message>
+        <source>Measure</source>
+        <translation>测量</translation>
+    </message>
+    <message>
+        <source>Model units</source>
+        <translation>模型单位</translation>
+    </message>
+    <message>
+        <source>Offset</source>
+        <translation>偏移</translation>
+    </message>
+    <message>
+        <source>Opening…</source>
+        <translation>正在打开…</translation>
+    </message>
+    <message>
+        <source>Part %1</source>
+        <translation>零件 %1</translation>
+    </message>
+    <message>
+        <source>Parts</source>
+        <translation>零件</translation>
+    </message>
+    <message>
+        <source>Press Space to toggle visibility.</source>
+        <translation>按空格键切换可见性。</translation>
+    </message>
+    <message>
+        <source>Second feature or Finish</source>
+        <translation>选择第二个元素或完成</translation>
+    </message>
+    <message>
+        <source>Select</source>
+        <translation>选择</translation>
+    </message>
+    <message>
+        <source>Select a feature</source>
+        <translation>选择元素</translation>
+    </message>
+    <message>
+        <source>Select second feature</source>
+        <translation>选择第二个元素</translation>
+    </message>
+    <message>
+        <source>Show part</source>
+        <translation>显示零件</translation>
+    </message>
+    <message>
+        <source>Size</source>
+        <translation>尺寸</translation>
+    </message>
+    <message>
+        <source>Stats</source>
+        <translation>统计</translation>
+    </message>
+    <message>
+        <source>Unit</source>
+        <translation>单位</translation>
+    </message>
+    <message>
+        <source>Use default unit</source>
+        <translation>使用默认单位</translation>
+    </message>
+    <message>
+        <source>Visible parts</source>
+        <translation>可见零件</translation>
+    </message>
+    <message>
+        <source>Volume</source>
+        <translation>体积</translation>
+    </message>
+    <message>
+        <source>X-ray</source>
+        <translation>透视</translation>
+    </message>
+    <message>
+        <source>OK</source>
+        <translation>确定</translation>
+    </message>
+    <message>
+        <source>Bounding box</source>
+        <translation>包围盒</translation>
+    </message>
+    <message>
+        <source>Meshes</source>
+        <translation>网格</translation>
+    </message>
+    <message>
+        <source>Triangles</source>
+        <translation>三角形</translation>
+    </message>
+    <message>
+        <source>Open meshes</source>
+        <translation>开放网格</translation>
+    </message>
+    <message>
+        <source>Open edges</source>
+        <translation>开放边</translation>
+    </message>
+    <message>
+        <source>Meshes with errors</source>
+        <translation>有错误的网格</translation>
+    </message>
+    <message>
+        <source>Non-manifold edges</source>
+        <translation>非流形边</translation>
+    </message>
+    <message>
+        <source>Winding errors</source>
+        <translation>绕序错误</translation>
+    </message>
+    <message>
+        <source>Degenerate triangles</source>
+        <translation>退化三角形</translation>
+    </message>
+    <message>
+        <source>Copy %1</source>
+        <translation>复制%1</translation>
+    </message>
+    <message>
+        <source>Distance</source>
+        <translation>距离</translation>
+    </message>
+    <message>
+        <source>Angle</source>
+        <translation>角度</translation>
+    </message>
+</context>
+<context>
+    <name>apium::ui::OrientationCube</name>
+    <message>
+        <source>45° views</source>
+        <translation>45° 视图</translation>
+    </message>
+    <message>
+        <source>Back</source>
+        <translation>后</translation>
+    </message>
+    <message>
+        <source>Bottom</source>
+        <translation>下</translation>
+    </message>
+    <message>
+        <source>Corner views</source>
+        <translation>角视图</translation>
+    </message>
+    <message>
+        <source>Front</source>
+        <translation>前</translation>
+    </message>
+    <message>
+        <source>Left</source>
+        <translation>左</translation>
+    </message>
+    <message>
+        <source>Orientation cube</source>
+        <translation>方向立方体</translation>
+    </message>
+    <message>
+        <source>Right</source>
+        <translation>右</translation>
+    </message>
+    <message>
+        <source>Top</source>
+        <translation>上</translation>
     </message>
 </context>
 </TS>

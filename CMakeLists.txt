@@ -36,10 +36,12 @@ target_include_directories(apium_model PUBLIC src PRIVATE ${OpenCASCADE_INCLUDE_
 target_link_libraries(apium_model PUBLIC Qt6::Gui PRIVATE lib3mf::lib3mf fast-obj::fast-obj assimp::assimp
     TKDESTEP TKDESTL TKXCAF TKMesh TKGeomAlgo TKTopAlgo TKBRep TKBO TKGeomBase TKMath TKernel)
 
-qt_add_executable(apium-3d-viewer WIN32 MACOSX_BUNDLE
-    src/main.cpp src/window.cpp src/viewport.cpp src/spacemouse.cpp)
+add_library(apium_viewer STATIC
+    src/window.cpp src/window_ui.cpp src/overlays.cpp src/viewport.cpp src/spacemouse.cpp)
+target_link_libraries(apium_viewer PUBLIC apium_model Qt6::Widgets PRIVATE Qt6::GuiPrivate)
+qt_add_executable(apium-3d-viewer WIN32 MACOSX_BUNDLE src/main.cpp)
 target_compile_definitions(apium-3d-viewer PRIVATE A3DV_VERSION="${A3DV_VERSION}")
-target_link_libraries(apium-3d-viewer PRIVATE apium_model Qt6::Widgets Qt6::GuiPrivate Qt6::Svg)
+target_link_libraries(apium-3d-viewer PRIVATE apium_viewer Qt6::Svg)
 if(WIN32)
     configure_file(packaging/apium-3d-viewer.rc.in apium-3d-viewer.rc @ONLY)
     target_sources(apium-3d-viewer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/apium-3d-viewer.rc")
@@ -60,7 +62,7 @@ if(WIN32 AND TARGET Qt6::QWindowsIntegrationPlugin)
 endif()
 if(APPLE)
     find_package(hidapi CONFIG REQUIRED)
-    target_link_libraries(apium-3d-viewer PRIVATE hidapi::hidapi)
+    target_link_libraries(apium_viewer PRIVATE hidapi::hidapi)
     target_sources(apium-3d-viewer PRIVATE resources/icons/logo.icns)
     set_source_files_properties(resources/icons/logo.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     set_target_properties(apium-3d-viewer PROPERTIES
@@ -80,8 +82,8 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(X11 REQUIRED)
     find_path(SPNAV_INCLUDE_DIR spnav.h REQUIRED)
     find_library(SPNAV_LIBRARY spnav REQUIRED)
-    target_include_directories(apium-3d-viewer PRIVATE "${SPNAV_INCLUDE_DIR}")
-    target_link_libraries(apium-3d-viewer PRIVATE "${SPNAV_LIBRARY}" X11::X11)
+    target_include_directories(apium_viewer PRIVATE "${SPNAV_INCLUDE_DIR}")
+    target_link_libraries(apium_viewer PRIVATE "${SPNAV_LIBRARY}" X11::X11)
     set_target_properties(apium-3d-viewer PROPERTIES INSTALL_RPATH "$ORIGIN/../lib")
 endif()
 set(viewer_shader_options)
@@ -91,13 +93,13 @@ if(WIN32)
         list(APPEND viewer_shader_options PRECOMPILE)
     endif()
 endif()
-qt_add_shaders(apium-3d-viewer viewer_shaders ${viewer_shader_options}
+qt_add_shaders(apium_viewer viewer_shaders ${viewer_shader_options}
     PREFIX "/shaders" BASE "resources/shaders"
-    FILES resources/shaders/model.vert resources/shaders/model.frag)
+    FILES resources/shaders/model.vert resources/shaders/model.frag resources/shaders/highlight.vert)
 qt_add_resources(apium-3d-viewer viewer_icons
     PREFIX "/icons" BASE "resources/icons"
     FILES resources/icons/logo.svg)
-qt_add_translations(apium-3d-viewer
+qt_add_translations(apium_viewer
     TS_FILES resources/translation/apium_de.ts resources/translation/apium_zh_CN.ts
              resources/translation/apium_es.ts resources/translation/apium_fr.ts
     RESOURCE_PREFIX "/i18n")

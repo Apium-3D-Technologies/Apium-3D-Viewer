@@ -1,0 +1,64 @@
+#pragma once
+
+#include "ui_colors.hpp"
+#include <QIcon>
+#include <QPolygonF>
+#include <QQuaternion>
+#include <QWidget>
+#include <functional>
+#include <optional>
+#include <vector>
+
+namespace apium::ui {
+
+enum class Icon { Settings, Section, Compare, Stats, Measure, Align, Select, Invert, Eye, Hidden,
+                  Part, Left, Right, Open, Check, Clear, Copy, Export };
+
+QIcon icon(Icon shape, const Colors &colors);
+
+class OrientationCube final : public QWidget {
+    Q_OBJECT
+public:
+    explicit OrientationCube(QWidget *parent);
+    void setOrientation(QQuaternion value);
+    void setColors(const Colors &colors);
+    void setSectionPicking(bool enabled);
+    void retranslate();
+    std::function<void(QVector3D)> chosen;
+    std::function<void(QPointF)> dragged;
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+    void mouseMoveEvent(QMouseEvent *event) override;
+    void mousePressEvent(QMouseEvent *event) override;
+    void mouseReleaseEvent(QMouseEvent *event) override;
+    void keyPressEvent(QKeyEvent *event) override;
+    void leaveEvent(QEvent *) override;
+
+private:
+    struct Tile { QPolygonF polygon; QVector3D direction, normal; bool alternate; };
+    std::vector<Tile> tiles_;
+    QQuaternion orientation_;
+    Colors colors_ = dark;
+    std::optional<QPointF> hovered_;
+    std::optional<QVector3D> pressed_;
+    QPointF pressPosition_, lastPosition_;
+    bool moving_ = false, sectionPicking_ = false;
+    void hoverAt(QPointF position);
+    int tileAt(QPointF position) const;
+    void showViews(const QPoint &global);
+};
+
+class Dimension final : public QWidget {
+public:
+    explicit Dimension(QWidget *parent);
+    void setData(const Colors &colors, std::optional<QPointF> first, std::optional<QPointF> hover,
+                 std::optional<QPointF> end, const QString &label);
+protected:
+    void paintEvent(QPaintEvent *) override;
+private:
+    Colors colors_ = dark;
+    std::optional<QPointF> first_, hover_, end_;
+    QString label_;
+};
+}

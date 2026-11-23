@@ -1,0 +1,449 @@
+#include "overlays.hpp"
+
+#include <QApplication>
+#include <QKeyEvent>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QPainter>
+#include <QPainterPath>
+#include <QPixmap>
+#include <algorithm>
+#include <array>
+#include <cmath>
+
+namespace apium::ui {
+namespace {
+void drawIcon(QPainter &p, Icon shape)
+{
+    const auto line = [&](qreal x, qreal y, qreal u, qreal v) { p.drawLine(QPointF(x,y), QPointF(u,v)); };
+    const auto poly = [&](std::initializer_list<QPointF> points) { p.drawPolyline(QPolygonF(points)); };
+    const auto ellipse = [&](qreal x, qreal y, qreal width, qreal height) { p.drawEllipse(QRectF(x,y,width,height)); };
+    const auto rect = [&](qreal x, qreal y, qreal width, qreal height) {
+        p.drawRoundedRect(QRectF(x,y,width,height), 1.1, 1.1);
+    };
+    const auto cube = [&] {
+        poly({{12,2},{21,7},{21,17},{12,22},{3,17},{3,7},{12,2}});
+        poly({{3,7},{12,12},{21,7}});
+        line(12,12,12,22);
+    };
+    switch (shape) {
+    case Icon::Settings: {
+        QPolygonF cog;
+        for (int i = 0; i < 32; ++i) {
+            const double a = (i - 0.5) * 0.19634954;
+            const double r = (i % 4 == 1 || i % 4 == 2) ? 10 : 8;
+            cog << QPointF(12 + std::cos(a)*r, 12 + std::sin(a)*r);
+        }
+        p.drawPolygon(cog);
+        ellipse(8.5,8.5,7,7);
+        break;
+    }
+    case Icon::Section: {
+        cube();
+        p.save();
+        // A hatched cutting plane passing through the solid.
+        QColor fill = faceHighlight;
+        fill.setAlpha(180);
+        p.setBrush(fill);
+        p.setPen(QPen(accent, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        const QPolygonF plane{{1,13},{13,6},{23,12},{11,19}};
+        p.drawPolygon(plane);
+        QPainterPath clip;
+        clip.addPolygon(plane);
+        p.setClipPath(clip);
+        p.setPen(QPen(accent.lighter(140), 0.9));
+        for (int x = -12; x <= 28; x += 4)
+            line(x,22,x+14,2);
+        p.restore();
+        break;
+    }
+    case Icon::Compare:
+        rect(2,5,8,14);
+        rect(14,5,8,14);
+        break;
+    case Icon::Stats:
+        rect(3,13,4,8);
+        rect(10,8,4,13);
+        rect(17,3,4,18);
+        break;
+    case Icon::Measure:
+        rect(2,7,20,10);
+        for (int x = 5; x <= 20; x += 3)
+            line(x,7,x,x % 2 ? 11 : 9.5);
+        break;
+    case Icon::Align:
+        poly({{12,2},{12,14},{17,9}});
+        line(12,14,7,9);
+        poly({{7,13},{2,16},{12,21},{22,16},{17,13}});
+        break;
+    case Icon::Select: {
+        cube();
+        p.save();
+        const auto ink = p.pen().color();
+        QColor fill = accent;
+        fill.setAlpha(110);
+        p.setBrush(fill);
+        p.drawPolygon(QPolygonF{{12,12},{21,7},{21,17},{12,22}});
+        p.setBrush(Qt::NoBrush);
+        p.setPen(QPen(ink, 1.8, Qt::SolidLine, Qt::RoundCap));
+        line(14,15,19,15);
+        line(16.5,12.5,16.5,17.5);
+        p.restore();
+        break;
+    }
+    case Icon::Invert: {
+        p.save();
+        QColor fill = accent;
+        fill.setAlpha(110);
+        p.setBrush(fill);
+        p.drawPolygon(QPolygonF{{10,4},{14,2},{14,20},{10,22}});
+        p.restore();
+        poly({{21,5},{23,8},{21,11}});
+        line(16,8,23,8);
+        poly({{3,13},{1,16},{3,19}});
+        line(1,16,8,16);
+        break;
+    }
+    case Icon::Eye:
+    case Icon::Hidden: {
+        QPainterPath eye({2,12});
+        eye.quadTo({12,-0.5},{22,12});
+        eye.quadTo({12,24.5},{2,12});
+        p.drawPath(eye);
+        ellipse(9,9,6,6);
+        if (shape == Icon::Hidden)
+            line(4,4,20,20);
+        break;
+    }
+    case Icon::Part:
+        cube();
+        break;
+    case Icon::Left: poly({{15,5},{8,12},{15,19}}); break;
+    case Icon::Right: poly({{9,5},{16,12},{9,19}}); break;
+    case Icon::Open: poly({{2,20},{2,5},{9,5},{12,8},{21,8},{21,10}}); poly({{2,20},{6,11},{23,11},{19,20},{2,20}}); break;
+    case Icon::Check: poly({{4,12},{9,17},{20,6}}); break;
+    case Icon::Clear: line(5,5,19,19); line(19,5,5,19); break;
+    case Icon::Export:
+        poly({{3,12},{3,21},{21,21},{21,12}});
+        line(12,15,12,3);
+        poly({{7,8},{12,3},{17,8}});
+        break;
+    case Icon::Copy:
+        rect(8,7,12,14);
+        poly({{5,17},{4,17},{4,3},{16,3},{16,4}});
+        break;
+    }
+}
+
+struct Face {
+    QVector3D normal, u, v;
+};
+const std::array<Face, 6> faces{{
+    {{1,0,0},{0,1,0},{0,0,1}}, {{-1,0,0},{0,-1,0},{0,0,1}},
+    {{0,-1,0},{1,0,0},{0,0,1}}, {{0,1,0},{-1,0,0},{0,0,1}},
+    {{0,0,1},{1,0,0},{0,1,0}}, {{0,0,-1},{1,0,0},{0,-1,0}}
+}};
+}
+
+QIcon icon(Icon shape, const Colors &colors)
+{
+    QIcon result;
+    for (const int scale : {1, 2}) {
+        for (const auto mode : {QIcon::Normal, QIcon::Disabled, QIcon::Active}) {
+            for (const auto state : {QIcon::Off, QIcon::On}) {
+                QPixmap pixmap(24 * scale, 24 * scale);
+                pixmap.setDevicePixelRatio(scale);
+                pixmap.fill(Qt::transparent);
+                QPainter painter(&pixmap);
+                painter.setRenderHint(QPainter::Antialiasing);
+                painter.setPen(QPen(mode == QIcon::Disabled ? colors.secondary
+                    : state == QIcon::On ? colors.active : colors.text, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                drawIcon(painter, shape);
+                painter.end();
+                result.addPixmap(pixmap, mode, state);
+            }
+        }
+    }
+    return result;
+}
+
+OrientationCube::OrientationCube(QWidget *parent) : QWidget(parent)
+{
+    setObjectName(QStringLiteral("orientationCube"));
+    setFocusPolicy(Qt::StrongFocus);
+    setMouseTracking(true);
+    retranslate();
+}
+
+void OrientationCube::retranslate()
+{
+    setAccessibleName(tr("Orientation cube"));
+    setToolTip(tr("Orientation cube"));
+    update();
+}
+
+void OrientationCube::setOrientation(QQuaternion value)
+{
+    if (orientation_ != value) {
+        orientation_ = value;
+        update();
+    }
+}
+
+void OrientationCube::setColors(const Colors &colors)
+{
+    colors_ = colors;
+    update();
+}
+
+void OrientationCube::setSectionPicking(bool enabled)
+{
+    if (sectionPicking_ == enabled)
+        return;
+    sectionPicking_ = enabled;
+    pressed_.reset();
+    moving_ = false;
+    if (hovered_)
+        hoverAt(*hovered_);
+    update();
+}
+
+void OrientationCube::paintEvent(QPaintEvent *)
+{
+    const auto names = std::array{tr("Right"), tr("Left"), tr("Front"), tr("Back"), tr("Top"), tr("Bottom")};
+    const auto view = orientation_.conjugated();
+    const QPointF center(width() * 0.5, height() * 0.52);
+    const auto scale = std::min(width(), height()) * 0.216;
+    const auto project = [&](QVector3D p) {
+        const auto v = view.rotatedVector(p);
+        return center + QPointF(v.x(), -v.y()) * scale;
+    };
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    auto font = p.font();
+    font.setPixelSize(std::clamp(int(scale * 0.43), 9, 12));
+    font.setWeight(QFont::Normal);
+    p.setFont(font);
+    constexpr std::array<float, 4> stops{-1, -0.5f, 0.5f, 1};
+    tiles_.clear();
+    for (std::size_t i = 0; i < faces.size(); ++i) {
+        const auto &[normal, u, v] = faces[i];
+        if (view.rotatedVector(normal).z() <= 0.01f)
+            continue;
+        for (int y = 0; y < 3; ++y) {
+            for (int x = 0; x < 3; ++x) {
+                QPolygonF quad{project(normal + u*stops[x] + v*stops[y]),
+                    project(normal + u*stops[x+1] + v*stops[y]),
+                    project(normal + u*stops[x+1] + v*stops[y+1]),
+                    project(normal + u*stops[x] + v*stops[y+1])};
+                tiles_.push_back({quad, (normal + u*float(x-1) + v*float(y-1)).normalized(),
+                                  normal, (i + x + y) % 2 != 0});
+            }
+        }
+    }
+
+    p.setPen(QPen(cube.grid, 0.65));
+    for (const auto &tile : tiles_) {
+        p.setBrush(tile.alternate ? cube.alternateFace : cube.face);
+        p.drawPolygon(tile.polygon);
+    }
+    const int hoveredTile = hovered_ && !moving_ ? tileAt(*hovered_) : -1;
+    if (hoveredTile >= 0) {
+        p.setPen(Qt::NoPen);
+        p.setBrush(sectionPicking_ ? faceHighlight : cube.hover);
+        for (const auto &tile : tiles_)
+            if (sectionPicking_ ? tile.normal == tiles_[hoveredTile].normal
+                                : tile.direction == tiles_[hoveredTile].direction)
+                p.drawPolygon(tile.polygon);
+    }
+
+    for (std::size_t i = 0; i < faces.size(); ++i) {
+        const auto &[normal, u, v] = faces[i];
+        if (view.rotatedVector(normal).z() <= 0.12f)
+            continue;
+        const auto origin = project(normal);
+        const auto right = (project(normal + u) - origin) / scale;
+        const auto down = (project(normal - v) - origin) / scale;
+        auto faceFont = font;
+        const auto textWidth = p.fontMetrics().horizontalAdvance(names[i]);
+        if (textWidth > scale * 1.6)
+            faceFont.setPixelSize(std::max(7, int(font.pixelSize() * scale * 1.6 / textWidth)));
+        p.save();
+        // Map the glyphs onto the same plane as the face grid.
+        p.setTransform(QTransform(right.x(), right.y(), down.x(), down.y(), origin.x(), origin.y()), true);
+        p.setFont(faceFont);
+        p.setPen(cube.label);
+        p.drawText(QRectF(-scale,-scale,2*scale,2*scale), Qt::AlignCenter, names[i]);
+        p.restore();
+    }
+
+    const std::array axes{QVector3D(1,0,0), QVector3D(0,1,0), QVector3D(0,0,1)};
+    const QVector3D corner(-1, -1, -1);
+    const auto base = project(corner);
+    for (int i = 0; i < 3; ++i) {
+        const auto axis = axes[i];
+        const auto tip = project(corner + axis * 2.12f);
+        const QLineF shaft(base, tip);
+        if (shaft.length() < 3)
+            continue;
+        const auto direction = (tip - base) / shaft.length();
+        const QPointF cross(-direction.y(), direction.x());
+        auto ink = cube.axes[i];
+        if (view.rotatedVector(-axes[(i+1)%3]).z() <= 0 && view.rotatedVector(-axes[(i+2)%3]).z() <= 0)
+            ink.setAlphaF(0.55);
+        p.setPen(QPen(ink, 1.5));
+        p.drawLine(base, tip);
+        p.setBrush(ink);
+        p.drawPolygon(QPolygonF{tip, tip - 4*direction + 1.8*cross, tip - 4*direction - 1.8*cross});
+    }
+}
+
+int OrientationCube::tileAt(QPointF point) const
+{
+    for (std::size_t i = 0; i < tiles_.size(); ++i)
+        if (tiles_[i].polygon.containsPoint(point, Qt::OddEvenFill))
+            return int(i);
+    return -1;
+}
+
+void OrientationCube::hoverAt(QPointF position)
+{
+    hovered_ = position;
+    setCursor(tileAt(position) >= 0 ? (sectionPicking_ ? Qt::CrossCursor : Qt::OpenHandCursor) : Qt::ArrowCursor);
+    update();
+}
+
+void OrientationCube::mouseMoveEvent(QMouseEvent *event)
+{
+    const auto position = event->position();
+    if (!pressed_ || !event->buttons().testFlag(Qt::LeftButton)) {
+        pressed_.reset();
+        moving_ = false;
+        hoverAt(position);
+        return;
+    }
+    if (!moving_ && (position - pressPosition_).manhattanLength() < QApplication::startDragDistance())
+        return;
+    moving_ = true;
+    setCursor(Qt::ClosedHandCursor);
+    const auto delta = position - lastPosition_;
+    lastPosition_ = position;
+    if (dragged && !delta.isNull())
+        dragged(delta);
+}
+
+void OrientationCube::mousePressEvent(QMouseEvent *event)
+{
+    if (event->button() == Qt::RightButton) {
+        showViews(event->globalPosition().toPoint());
+        return;
+    }
+    const auto at = tileAt(event->position());
+    if (event->button() == Qt::LeftButton && at >= 0) {
+        pressed_ = sectionPicking_ ? tiles_[at].normal : tiles_[at].direction;
+        pressPosition_ = lastPosition_ = event->position();
+        moving_ = false;
+    }
+}
+
+void OrientationCube::mouseReleaseEvent(QMouseEvent *event)
+{
+    if (event->button() != Qt::LeftButton || !pressed_)
+        return;
+    const auto direction = *pressed_;
+    const bool snap = !moving_ && rect().contains(event->position().toPoint());
+    pressed_.reset();
+    moving_ = false;
+    hoverAt(event->position());
+    if (snap && chosen)
+        chosen(direction);
+}
+
+void OrientationCube::keyPressEvent(QKeyEvent *event)
+{
+    if (event->key() == Qt::Key_Space || event->key() == Qt::Key_Return)
+        showViews(mapToGlobal(rect().center()));
+    else
+        QWidget::keyPressEvent(event);
+}
+
+void OrientationCube::leaveEvent(QEvent *)
+{
+    hovered_.reset();
+    update();
+}
+
+void OrientationCube::showViews(const QPoint &global)
+{
+    QMenu menu(this);
+    const auto names = std::array{tr("Right"), tr("Left"), tr("Front"), tr("Back"), tr("Top"), tr("Bottom")};
+    const auto add = [&](QMenu &menu, const QString &text, QVector3D direction) {
+        menu.addAction(text, this, [this, direction] { if (chosen) chosen(direction); });
+    };
+    for (std::size_t i = 0; i < faces.size(); ++i)
+        add(menu, names[i], faces[i].normal);
+    auto *edges = menu.addMenu(tr("45° views"));
+    auto *corners = menu.addMenu(tr("Corner views"));
+    for (std::size_t i = 0; i < faces.size(); ++i) {
+        for (std::size_t j = i + 1; j < faces.size(); ++j) {
+            const auto a = faces[i].normal, b = faces[j].normal;
+            if (QVector3D::dotProduct(a, b) != 0)
+                continue;
+            const auto label = names[i] + QStringLiteral(" / ") + names[j];
+            add(*edges, label, a+b);
+            for (std::size_t k = j + 1; k < faces.size(); ++k) {
+                const auto c = faces[k].normal;
+                if (QVector3D::dotProduct(a, c) == 0 && QVector3D::dotProduct(b, c) == 0)
+                    add(*corners, label + QStringLiteral(" / ") + names[k], a+b+c);
+            }
+        }
+    }
+    menu.exec(global);
+}
+
+Dimension::Dimension(QWidget *parent) : QWidget(parent)
+{
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    hide();
+}
+
+void Dimension::setData(const Colors &colors, std::optional<QPointF> first, std::optional<QPointF> hover,
+                        std::optional<QPointF> end, const QString &label)
+{
+    colors_ = colors;
+    first_ = first;
+    hover_ = hover;
+    end_ = end;
+    label_ = label;
+    setVisible(first_ || hover_);
+    if (!isHidden())
+        update();
+}
+
+void Dimension::paintEvent(QPaintEvent *)
+{
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(QPen(accent, 2.5, Qt::SolidLine, Qt::RoundCap));
+    if (first_ && end_)
+        p.drawLine(*first_, *end_);
+    p.setBrush(colors_.panel);
+    for (const auto at : {first_, hover_, end_})
+        if (at)
+            p.drawEllipse(*at, 3.5, 3.5);
+    if (label_.isEmpty() || !first_)
+        return;
+    const auto at = end_ ? (*first_ + *end_) / 2 : *first_;
+    if (!rect().contains(at.toPoint()))
+        return;
+    const auto metrics = p.fontMetrics();
+    const int w = std::min(width(), metrics.horizontalAdvance(label_) + 18);
+    const int h = metrics.height() + 8;
+    const QRect box(std::clamp(qRound(at.x() - w/2.0), 0, std::max(0, width()-w)),
+                    std::clamp(qRound(at.y() - h-9), 0, std::max(0, height()-h)), w, h);
+    p.setPen(colors_.border);
+    p.drawRoundedRect(box, 6, 6);
+    p.setPen(colors_.text);
+    p.drawText(box, Qt::AlignCenter, label_);
+}
+}

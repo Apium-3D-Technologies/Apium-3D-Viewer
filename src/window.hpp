@@ -11,7 +11,19 @@
 #include <QTranslator>
 #include <array>
 
+class QCheckBox;
+class QComboBox;
+class QFrame;
+class QLabel;
+class QScrollArea;
+class QSlider;
+class QToolButton;
+class QTreeWidget;
+class QTreeWidgetItem;
+
 namespace apium {
+
+namespace ui { class OrientationCube; class Dimension; }
 
 class ViewerWindow final : public QMainWindow {
     Q_OBJECT
@@ -25,23 +37,43 @@ public:
 protected:
     void dragEnterEvent(QDragEnterEvent *) override;
     void dropEvent(QDropEvent *) override;
+    void changeEvent(QEvent *) override;
+    bool eventFilter(QObject *, QEvent *) override;
 
 private:
-    struct PickRequest { Ray ray; bool commit; std::uint64_t version; };
+    enum class Panel { None, Settings, Section, Measure, Stats };
+    enum class Pick { None, Section, Align, Measure };
+    enum class Resolution { Adaptive, Medium, High };
+    struct PickRequest {
+        Ray ray;
+        Pick tool;
+        float tolerance;
+        bool commit;
+        std::uint64_t version, hoverVersion;
+    };
 
     struct Document {
         QString path;
-        QString pendingPath;
+        QString pendingPath, error, unitOverride;
+        std::shared_ptr<const InstanceMask> visibility, selected;
+        std::optional<MeasureFeature> first, hoverFeature, measuredFeature;
+        std::optional<Measurement> measurement;
+        std::optional<Statistics> stats;
+        std::size_t visibleCount = 0;
+        bool statsRunning = false, statsPending = false, statsAfterFrame = false;
+        bool loading = false, preview = false;
+        Display display = Display::Solid;
         std::shared_ptr<const Scene> scene;
         std::shared_ptr<const Scene> refinement;
         Cancel cancel;
         std::optional<Plane> basePlane;
+        std::pair<float, float> cutRange{};
+        float cutPosition = 0.5f;
         std::optional<PickRequest> pendingPick;
         std::vector<double> frameTimes, gpuTimes;
         QElapsedTimer loadClock;
         QTimer contourTimer, pickTimer, refinementTimer;
-        std::uint64_t cutVersion = 0, pickVersion = 0;
-        int offset = 0;
+        std::uint64_t cutVersion = 0, pickVersion = 0, hoverVersion = 0, statsVersion = 0;
         bool flipped = false, firstFrame = false;
         bool pickRunning = false, pickCommitting = false, displayingLoad = false;
         bool cutRunning = false, cutPending = false;
@@ -54,11 +86,95 @@ private:
     QSettings settings_;
     QTranslator translator_, qtTranslator_;
     QThreadPool workers_;
-    QTimer reportTimer_;
+    QTimer reportTimer_, resolutionTimer_;
     std::array<Document, 2> documents_;
     SpaceMouse *mouse_ = nullptr;
     Viewport *view_ = nullptr;
-    bool split_ = false, picking_ = false, mouseStarted_ = false;
+    bool split_ = false, mouseStarted_ = false, dark_ = true, compact_ = false;
+    bool syncingUi_ = false;
+    Panel panel_ = Panel::None;
+    Pick pick_ = Pick::None;
+    Resolution resolution_ = Resolution::Adaptive;
+    static constexpr int maxDecimalPlaces = 6;
+    int decimalPlaces_ = 3;
+    int measureOwner_ = -1;
+    std::optional<std::pair<int, std::uint64_t>> measureCommit_;
+    ui::Colors colors_ = ui::dark;
+    QString language_ = QStringLiteral("en"), defaultUnit_;
+
+    QWidget *stage_ = nullptr, *divider_ = nullptr;
+    QFrame *toolbar_ = nullptr;
+    QScrollArea *inspector_ = nullptr;
+    std::array<QWidget *, 3> pages_{};
+    ui::OrientationCube *cube_ = nullptr;
+    QToolButton *unit_ = nullptr;
+    QLabel *notice_ = nullptr;
+    QTimer noticeTimer_, overlayLayoutTimer_;
+    std::array<QToolButton *, 6> tools_{};
+    std::array<QLabel *, 3> panelTitles_{};
+    std::array<QLabel *, 6> settingLabels_{};
+    QComboBox *theme_ = nullptr, *locale_ = nullptr, *display_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;
+    QComboBox *decimals_ = nullptr;
+    QCheckBox *linked_ = nullptr;
+    QToolButton *settingsOk_ = nullptr;
+    std::array<QToolButton *, 3> cutAxes_{};
+    QLabel *offsetLabel_ = nullptr;
+    QSlider *offset_ = nullptr;
+    QToolButton *select_ = nullptr, *invert_ = nullptr, *clearSection_ = nullptr;
+    QLabel *measureInfo_ = nullptr, *measureValue_ = nullptr;
+    enum Stat { BoxSize, BoxDiagonal, Area, Volume, Parts, CadSolids, CadFaces,
+                Meshes, UniqueMeshes, Vertices, Triangles, OpenMeshes, BoundaryEdges,
+                MeshesWithErrors, NonManifold, Winding, Degenerate, StatCount };
+    struct StatRow {
+        QLabel *label = nullptr, *value = nullptr;
+        QToolButton *copy = nullptr;
+    };
+    struct StatsUi {
+        QScrollArea *inspector = nullptr;
+        QLabel *title = nullptr, *status = nullptr;
+        std::array<StatRow, StatCount> rows;
+        std::array<QLabel *, 3> headings{};
+    };
+    std::array<StatsUi, 2> statsUi_;
+    QToolButton *finishMeasure_ = nullptr, *clearMeasure_ = nullptr;
+    struct PaneUi {
+        QFrame *parts = nullptr, *placeholder = nullptr;
+        QTreeWidget *tree = nullptr;
+        QToolButton *collapse = nullptr, *open = nullptr;
+        QLabel *partsTitle = nullptr, *status = nullptr;
+        ui::Dimension *dimension = nullptr;
+        bool collapsed = false;
+    };
+    std::array<PaneUi, 2> panes_;
+
+    void buildOverlays();
+    void translateUi();
+    void styleUi();
+    void layoutOverlays();
+    void refreshUi();
+    void refreshDimensions();
+    void refreshStats(int side);
+    void setPanel(Panel panel);
+    void showNotice(const QString &message);
+    void rebuildParts(int side);
+    void refreshParts(int side);
+    void setPartVisible(int side, const QTreeWidgetItem &item, bool visible);
+    void selectPart(int side, const QTreeWidgetItem *item);
+    void invalidateStats(int side, bool afterFrame = false);
+    void updateRenderResolution();
+    void computeStats(int side);
+    QString effectiveUnit(int side) const;
+    QString unitHint(int side) const;
+    QString measurementText(int side, const Measurement &measurement) const;
+    QString number(double value) const;
+    void showUnits();
+    void handleFiles(int side, const QStringList &files);
+    void setPick(Pick tool);
+    void invalidatePick(int side);
+    void completeMeasurement(int side, Measurement result, const MeasureFeature *second = nullptr);
+    void acceptMeasure(int side, MeasureFeature feature);
+    void updatePickTarget();
+    void updateMeasureLines(int side);
 
     void buildUi();
     void setLanguage(const QString &code);
@@ -70,10 +186,10 @@ private:
     void setSplit(bool value);
     void clearCut(int side);
     void axisCut(int axis);
+    void setCutPlane(int side, Plane plane);
     std::optional<Plane> currentPlane(int side) const;
     void updateCut(int side);
     void computeCut(int side);
-    void setPicking(bool value);
     void requestPick(int side, Ray ray, bool commit);
     void computePick(int side);
     void clearHover(int side);
