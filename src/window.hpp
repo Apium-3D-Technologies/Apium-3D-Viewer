@@ -39,7 +39,7 @@ private:
         std::optional<PickRequest> pendingPick;
         std::vector<double> frameTimes, gpuTimes;
         QElapsedTimer loadClock;
-        QTimer contourTimer, pickTimer;
+        QTimer contourTimer, pickTimer, refinementTimer;
         std::uint64_t cutVersion = 0, pickVersion = 0;
         int offset = 0;
         bool flipped = false, firstFrame = false;
@@ -66,6 +66,7 @@ private:
     void chooseFile(int side);
     void open(int side, const QString &path);
     void applyLoad(int side, const Cancel &token, LoadResult result);
+    void applyRefinement(int side);
     void setSplit(bool value);
     void clearCut(int side);
     void axisCut(int axis);

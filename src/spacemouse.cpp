@@ -37,8 +37,9 @@ QVector3D normalizedMotion(QVector3D axes)
 
 struct SpaceMouse::Input {
     QTimer frames, reconnect;
-    QElapsedTimer translationAge, rotationAge, frameClock;
+    QElapsedTimer translationAge, rotationAge;
     QVector3D translation, rotation;
+    QVector3D lastTranslation, lastRotation;
     unsigned buttons = 0;
 #ifdef Q_OS_LINUX
     std::unique_ptr<QSocketNotifier> socket;
@@ -109,10 +110,8 @@ void SpaceMouse::readAxes(QVector3D values, bool rotation)
     auto &target = rotation ? input_->rotation : input_->translation;
     target = focused() ? normalizedMotion(values) : QVector3D{};
     age.start();
-    if (!target.isNull() && !input_->frames.isActive()) {
-        input_->frameClock.start();
+    if (!target.isNull() && !input_->frames.isActive())
         input_->frames.start();
-    }
 }
 
 void SpaceMouse::readButtons(unsigned buttons)
@@ -229,10 +228,8 @@ void SpaceMouse::connectDevice()
         }
     }
     hid_free_enumeration(devices);
-    if (input_->device) {
-        input_->frameClock.start();
+    if (input_->device)
         input_->frames.start();
-    }
 #endif
 }
 
@@ -256,18 +253,22 @@ void SpaceMouse::tick()
         }
     }
 #endif
-    if (!focused() || (input_->translationAge.isValid() && input_->translationAge.elapsed() > 110))
+    const bool hasFocus = focused();
+    if (!hasFocus || (input_->translationAge.isValid() && input_->translationAge.elapsed() > 110))
         input_->translation = {};
-    if (!focused() || (input_->rotationAge.isValid() && input_->rotationAge.elapsed() > 110))
+    if (!hasFocus || (input_->rotationAge.isValid() && input_->rotationAge.elapsed() > 110))
         input_->rotation = {};
-    const auto duration = std::clamp(input_->frameClock.restart() / 1000.0f, 0.0f, 0.035f);
+    if (input_->translation != input_->lastTranslation || input_->rotation != input_->lastRotation) {
+        input_->lastTranslation = input_->translation;
+        input_->lastRotation = input_->rotation;
+        if (motion)
+            motion(input_->translation * 0.6f, input_->rotation * 48.0f);
+    }
     if (input_->translation.isNull() && input_->rotation.isNull()) {
 #ifdef Q_OS_MACOS
         if (!input_->device)
 #endif
             input_->frames.stop();
-    } else if (motion) {
-        motion(input_->translation * (0.6f * duration), input_->rotation * (48.0f * duration));
     }
 }
 

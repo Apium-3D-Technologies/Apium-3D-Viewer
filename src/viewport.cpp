@@ -18,6 +18,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstring>
 #include <numbers>
 
 namespace apium {
@@ -138,6 +139,7 @@ struct Viewport::Graphics {
     QShader vertexShader, fragmentShader;
     std::vector<GpuScene> cache;
     std::array<GpuLines, 2> lines;
+    std::vector<Draw> draws;
     int stride = 0;
     bool needsResize = true;
     double setupMs = 0;
@@ -521,8 +523,7 @@ void Viewport::mouseMoveEvent(QMouseEvent *event)
     } else {
         return;
     }
-    syncCamera(active_);
-    requestUpdate();
+    cameraChanged();
 }
 
 void Viewport::wheelEvent(QWheelEvent *event)
@@ -531,14 +532,51 @@ void Viewport::wheelEvent(QWheelEvent *event)
     auto &camera = views_[active_].camera;
     const float delta = event->angleDelta().y() ? event->angleDelta().y() : event->pixelDelta().y();
     camera.zoom *= std::exp(delta * 0.00125f);
+    cameraChanged();
+}
+
+bool Viewport::hasSpaceMouseMotion() const
+{
+    return !spaceTranslation_.isNull() || !spaceRotation_.isNull();
+}
+
+bool Viewport::isNavigating() const
+{
+    return (hasSpaceMouseMotion() && views_[active_].scene)
+        || (navigationClock_.isValid() && navigationClock_.elapsed() < 150);
+}
+
+void Viewport::cameraChanged()
+{
+    navigationClock_.start();
     syncCamera(active_);
     requestUpdate();
 }
 
-void Viewport::moveSpaceMouse(QVector3D translation, QVector3D rotation)
+void Viewport::setSpaceMouseMotion(QVector3D translation, QVector3D rotation)
 {
-    if (!views_[active_].scene)
+    const bool wasMoving = hasSpaceMouseMotion();
+    spaceTranslation_ = translation;
+    spaceRotation_ = rotation;
+    if (!hasSpaceMouseMotion()) {
+        motionClock_.invalidate();
         return;
+    }
+    if (!wasMoving)
+        motionClock_.start();
+    requestUpdate();
+}
+
+void Viewport::advanceSpaceMouse()
+{
+    if (!hasSpaceMouseMotion() || !views_[active_].scene)
+        return;
+    const float seconds = motionClock_.isValid()
+        ? std::min(float(motionClock_.nsecsElapsed()) * 1e-9f, 0.05f) : 0.0f;
+    motionClock_.start();
+    navigationClock_.start();
+    const auto translation = spaceTranslation_ * seconds;
+    const auto rotation = spaceRotation_ * seconds;
     auto &camera = views_[active_].camera;
     camera.pan -= translation.toVector2D() / camera.zoom;
     camera.zoom *= std::exp(translation.z());
@@ -548,7 +586,6 @@ void Viewport::moveSpaceMouse(QVector3D translation, QVector3D rotation)
         camera.rotation = (QQuaternion::fromAxisAndAngle(axis, -rotation.length()) * camera.rotation).normalized();
     }
     syncCamera(active_);
-    requestUpdate();
 }
 
 void Viewport::render()
@@ -600,15 +637,21 @@ void Viewport::render()
         requestUpdate();
         return;
     }
-    if (result != QRhi::FrameOpSuccess)
+    if (result != QRhi::FrameOpSuccess) {
+        if (hasSpaceMouseMotion())
+            requestUpdate();
         return;
+    }
+
+    advanceSpaceMouse();
 
     auto *updates = g.rhi->nextResourceUpdateBatch();
     std::erase_if(g.cache, [&](const auto &entry) {
         return entry.model != views_[0].scene && (!split_ || entry.model != views_[1].scene);
     });
     g.cache.reserve(2);
-    std::vector<Draw> draws;
+    auto &draws = g.draws;
+    draws.clear();
     std::array<bool, 2> visible{false,false};
     std::array<double, 2> uploadMs{};
     const auto size = g.swap->currentPixelSize();
@@ -619,18 +662,20 @@ void Viewport::render()
         auto &scene = g.scene(view.scene, *updates);
         uploadMs[side] = scene.uploadMs;
         const auto vp = g.rhi->clipSpaceCorrMatrix() * viewProjection(side, rectangle(side, size));
+        const auto light = view.camera.rotation.rotatedVector(defaultLight);
+        const auto direction = view.camera.rotation.rotatedVector(defaultView);
         const auto uniforms = [&](const QMatrix4x4 &world, bool lit, bool clippable, float opacity, QVector3D tint) {
             Uniform result{};
             const auto mvp = vp * world;
             std::copy_n(mvp.constData(), 16, result.mvp);
             std::copy_n(world.constData(), 16, result.world);
-            vector(result.light, view.camera.rotation.rotatedVector(defaultLight), 0);
-            vector(result.view, view.camera.rotation.rotatedVector(defaultView), 0);
+            vector(result.light, light, 0);
+            vector(result.view, direction, 0);
             if (clippable && view.clip)
                 vector(result.plane, view.clip->normal, -QVector3D::dotProduct(view.clip->normal, view.clip->point));
             vector(result.tint, tint, opacity);
             result.options[0] = lit ? 1.0f : 0.0f;
-            result.options[1] = radius(view.scene.get()) * 1e-6f;
+            result.options[1] = view.radius * 1e-6f;
             return result;
         };
         for (const auto &instance : view.scene->instances) {
@@ -680,9 +725,15 @@ void Viewport::render()
                 break;
             }
     }
-    if (ready) {
-        for (std::size_t i = 0; i < draws.size(); ++i)
-            updates->updateDynamicBuffer(g.uniforms.get(), quint32(i * g.stride), sizeof(Uniform), &draws[i].values);
+    if (ready && !draws.empty()) {
+        auto *data = g.uniforms->beginFullDynamicBufferUpdateForCurrentFrame();
+        if (data) {
+            for (std::size_t i = 0; i < draws.size(); ++i)
+                std::memcpy(data + i * g.stride, &draws[i].values, sizeof(Uniform));
+            g.uniforms->endFullDynamicBufferUpdateForCurrentFrame();
+        } else {
+            ready = false;
+        }
     }
     auto *commands = g.swap->currentFrameCommandBuffer();
     const double gpuMs = diagnostics_ ? commands->lastCompletedGpuTime() * 1000 : 0;
@@ -719,5 +770,7 @@ void Viewport::render()
         if (graphicsFailed)
             graphicsFailed();
     }
+    if (hasSpaceMouseMotion() && views_[active_].scene)
+        requestUpdate();
 }
 }

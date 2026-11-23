@@ -76,10 +76,15 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
     setTheme(settings_.value(QStringLiteral("theme"), QStringLiteral("dark")).toString() != QStringLiteral("light"));
     setLanguage(settings_.value(QStringLiteral("language"), QStringLiteral("en")).toString());
     mouse_ = new SpaceMouse(this);
-    mouse_->motion = [this](auto translation, auto rotation) { view_->moveSpaceMouse(translation, rotation); };
+    mouse_->motion = [this](auto translation, auto rotation) { view_->setSpaceMouseMotion(translation, rotation); };
     mouse_->button = [this](int button) { if (button == 0 || button == 1) view_->fit(view_->activeSide()); };
     reportTimer_.setSingleShot(true);
     connect(&reportTimer_, &QTimer::timeout, this, &ViewerWindow::writeReport);
+    for (int side = 0; side < 2; ++side) {
+        auto &timer = documents_[side].refinementTimer;
+        timer.setSingleShot(true);
+        connect(&timer, &QTimer::timeout, this, [this, side] { applyRefinement(side); });
+    }
 }
 
 ViewerWindow::~ViewerWindow()
@@ -202,6 +207,7 @@ void ViewerWindow::open(int side, const QString &path)
     doc.processFrameMs = 0;
     doc.frameTimes.clear();
     doc.gpuTimes.clear();
+    doc.refinementTimer.stop();
     doc.refinement.reset();
     doc.loadClock.start();
     workers_.start([this, side, token, path = doc.pendingPath] {
@@ -231,12 +237,13 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
         qWarning().noquote() << error;
         return;
     }
-    const bool sameLoad = doc.displayingLoad;
-    if (sameLoad && !result.preview && !doc.firstFrame && (split_ || side == 0)) {
+    const bool keepCamera = doc.displayingLoad && !result.preview;
+    if (keepCamera && (split_ || side == 0) && (!doc.firstFrame || view_->isNavigating())) {
         doc.refinement = std::move(result.scene);
+        if (doc.firstFrame)
+            doc.refinementTimer.start(150);
         return;
     }
-    const bool keepCamera = sameLoad && !result.preview;
     doc.scene = std::move(result.scene);
     doc.displayingLoad = true;
     doc.path = doc.pendingPath;
@@ -251,12 +258,19 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
         updateCut(side);
 }
 
+void ViewerWindow::applyRefinement(int side)
+{
+    auto &doc = documents_[side];
+    if (doc.refinement)
+        applyLoad(side, doc.cancel, {std::move(doc.refinement)});
+}
+
 void ViewerWindow::setSplit(bool value)
 {
     split_ = value;
     view_->setSplit(value);
-    if (!value && documents_[1].refinement)
-        applyLoad(1, documents_[1].cancel, {std::move(documents_[1].refinement)});
+    if (!value)
+        applyRefinement(1);
 }
 
 std::optional<Plane> ViewerWindow::currentPlane(int side) const
@@ -421,11 +435,7 @@ void ViewerWindow::presented(int side, double submitMs, double uploadMs, double 
         QTimer::singleShot(0, this, [this] { mouse_->start(winId()); });
     }
     if (doc.refinement)
-        QTimer::singleShot(0, this, [this, side] {
-            auto &doc = documents_[side];
-            if (doc.refinement)
-                applyLoad(side, doc.cancel, {std::move(doc.refinement)});
-        });
+        doc.refinementTimer.start(0);
 }
 
 void ViewerWindow::writeReport() const

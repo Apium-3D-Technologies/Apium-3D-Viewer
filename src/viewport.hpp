@@ -2,6 +2,7 @@
 
 #include "model.hpp"
 #include <QColor>
+#include <QElapsedTimer>
 #include <QQuaternion>
 #include <QStringList>
 #include <QVector2D>
@@ -29,7 +30,8 @@ public:
     void setLinked(bool enabled);
     void setBackground(QColor color);
     void fit(int side);
-    void moveSpaceMouse(QVector3D translation, QVector3D rotation);
+    void setSpaceMouseMotion(QVector3D translation, QVector3D rotation);
+    bool isNavigating() const;
     int activeSide() const { return active_; }
 
     std::function<void(int)> activated;
@@ -70,6 +72,8 @@ private:
     std::unique_ptr<Graphics> graphics_;
     std::array<View, 2> views_;
     QPointF lastMouse_;
+    QElapsedTimer navigationClock_, motionClock_;
+    QVector3D spaceTranslation_, spaceRotation_;
     QColor background_{32, 32, 32};
     int active_ = 0;
     bool split_ = false;
@@ -80,6 +84,9 @@ private:
     bool diagnostics_ = false;
 
     void render();
+    void advanceSpaceMouse();
+    bool hasSpaceMouseMotion() const;
+    void cameraChanged();
     void constrainCamera(int side);
     void syncCamera(int side);
     void activate(int side);
