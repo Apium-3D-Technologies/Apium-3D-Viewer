@@ -18,12 +18,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 
 namespace apium {
 namespace {
 
 const QVector3D defaultView = QVector3D(1, -1, 0.72f).normalized();
-constexpr float minZoom = 0.5f;
+const QVector3D worldUp(0, 0, 1);
+constexpr float minZoom = 0.25f;
 constexpr float maxZoom = 500.0f;
 
 struct ScreenAxes {
@@ -33,7 +35,7 @@ struct ScreenAxes {
 ScreenAxes screenAxes(const QQuaternion &rotation)
 {
     const auto direction = rotation.rotatedVector(defaultView);
-    const auto right = QVector3D::crossProduct(rotation.rotatedVector({0, 0, 1}), direction).normalized();
+    const auto right = QVector3D::crossProduct(rotation.rotatedVector(worldUp), direction).normalized();
     return {right, QVector3D::crossProduct(direction, right), direction};
 }
 
@@ -330,8 +332,11 @@ void Viewport::setScene(int side, std::shared_ptr<const Scene> scene, bool keepC
 {
     views_[side].scene = std::move(scene);
     if (!keepCamera) {
+        auto &view = views_[side];
+        view.center = view.scene ? view.scene->bounds.center() : QVector3D{};
+        view.radius = radius(view.scene.get());
         const auto &other = views_[1 - side];
-        views_[side].camera = split_ && linked_ && other.scene ? other.camera : Camera{};
+        view.camera = split_ && linked_ && other.scene ? other.camera : Camera{};
     }
     constrainCamera(side);
     requestUpdate();
@@ -381,15 +386,11 @@ void Viewport::constrainCamera(int side)
     if (!view.scene)
         return;
 
-    const auto axes = screenAxes(camera.rotation);
-    const auto halfBounds = (view.scene->bounds.high - view.scene->bounds.low) / (2 * radius(view.scene.get()));
-    const auto extent = [&halfBounds](QVector3D axis) {
-        return QVector3D::dotProduct(halfBounds, {std::abs(axis.x()), std::abs(axis.y()), std::abs(axis.z())});
-    };
     const auto frame = projectionHalfExtents(rectangle(side, size()), camera.zoom);
-    // Keep the smaller interval inside the larger on each screen axis.
-    const float x = std::abs(frame.x() - extent(axes.right));
-    const float y = std::abs(frame.y() - extent(axes.up));
+    // Leave room to inspect the model near the viewport edges at any angle.
+    // A rotating AABB must not pull the pan back toward the center.
+    const float x = frame.x() + 0.85f;
+    const float y = frame.y() + 0.85f;
     camera.pan = {std::clamp(camera.pan.x(), -x, x), std::clamp(camera.pan.y(), -y, y)};
 }
 
@@ -422,10 +423,9 @@ QRect Viewport::rectangle(int side, QSize size) const
 QMatrix4x4 Viewport::viewProjection(int side, QRect rect) const
 {
     const auto &v = views_[side];
-    const auto r = radius(v.scene.get());
+    const auto r = v.radius;
     const auto axes = screenAxes(v.camera.rotation);
-    const auto center = v.scene ? v.scene->bounds.center() : QVector3D();
-    const auto target = center + r * (axes.right * v.camera.pan.x() + axes.up * v.camera.pan.y());
+    const auto target = v.center + r * (axes.right * v.camera.pan.x() + axes.up * v.camera.pan.y());
     const auto half = r * projectionHalfExtents(rect, v.camera.zoom);
     QMatrix4x4 projection, view;
     projection.ortho(-half.x(), half.x(), -half.y(), half.y(), r * 0.001f, r * 8);
@@ -504,11 +504,15 @@ void Viewport::mouseMoveEvent(QMouseEvent *event)
     if (picking_ && event->buttons().testFlag(Qt::LeftButton))
         return;
     if (event->buttons().testFlag(Qt::LeftButton)) {
-        const auto axes = screenAxes(camera.rotation);
-        const auto orbitUp = camera.rotation.rotatedVector({0, 0, 1});
-        camera.rotation = (QQuaternion::fromAxisAndAngle(orbitUp, float(-delta.x() * 0.4))
-                           * QQuaternion::fromAxisAndAngle(axes.right, float(-delta.y() * 0.4))
-                           * camera.rotation).normalized();
+        const auto yaw = QQuaternion::fromAxisAndAngle(worldUp, float(-delta.x() * 0.4));
+        const auto turned = yaw * camera.rotation;
+        const auto axes = screenAxes(turned);
+        const auto horizontal = QVector3D::crossProduct(worldUp, axes.towardViewer);
+        const float elevation = std::atan2(axes.towardViewer.z(), horizontal.length())
+                                * 180.0f / std::numbers::pi_v<float>;
+        const float pitch = elevation - std::clamp(elevation + float(delta.y() * 0.4), -89.5f, 89.5f);
+        const auto right = horizontal.lengthSquared() > 1e-8f ? horizontal.normalized() : axes.right;
+        camera.rotation = (QQuaternion::fromAxisAndAngle(right, pitch) * turned).normalized();
     } else if (event->buttons().testFlag(Qt::MiddleButton) || event->buttons().testFlag(Qt::RightButton)) {
         const auto rect = rectangle(active_, size());
         const auto half = projectionHalfExtents(rect, camera.zoom);

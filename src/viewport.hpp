@@ -56,6 +56,9 @@ private:
 
     struct View {
         std::shared_ptr<const Scene> scene;
+        // The preview and refined STEP meshes share this camera frame.
+        QVector3D center;
+        float radius = 1;
         Camera camera;
         Display display = Display::Solid;
         std::optional<Plane> clip;
