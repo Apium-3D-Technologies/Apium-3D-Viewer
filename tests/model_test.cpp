@@ -7,6 +7,11 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
 #include <STEPControl_Writer.hxx>
+#include <STEPCAFControl_Writer.hxx>
+#include <TDataStd_Name.hxx>
+#include <TDocStd_Document.hxx>
+#include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_ShapeTool.hxx>
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -43,6 +48,24 @@ void geometryTests()
     const auto stats = meshStatistics(scene);
     check(close(stats.area, 1), "square area");
     check(!stats.volume, "open mesh must have no volume");
+    check(stats.mesh.meshes == 1 && stats.mesh.triangles == 2 && stats.mesh.openMeshes == 1
+          && stats.mesh.boundaryEdges == 4 && stats.mesh.meshesWithErrors == 0, "welded open mesh diagnostics");
+    auto repeated = scene;
+    repeated.instances.push_back(repeated.instances.front());
+    const auto instances = meshStatistics(repeated).mesh;
+    check(instances.meshes == 2 && instances.uniqueMeshes == 1
+          && instances.vertices == 2 * scene.meshes.front().vertices.size(), "mesh instances share one unique mesh");
+    check(close(stats.bounds.high.x() - stats.bounds.low.x(), 1), "mesh bounding-box dimensions");
+    auto broken = scene;
+    auto &brokenMesh = broken.meshes.front();
+    brokenMesh.triangles.insert(brokenMesh.triangles.end(), {0, 2, 1, 0, 0, 1});
+    finalize(broken);
+    const auto diagnostics = meshStatistics(broken).mesh;
+    check(diagnostics.nonManifoldEdges == 1 && diagnostics.degenerateTriangles == 1
+          && diagnostics.meshesWithErrors == 1, "mesh diagnostics identify non-manifold and degenerate triangles");
+    auto reversed = scene;
+    std::swap(reversed.meshes[0].triangles[4], reversed.meshes[0].triangles[5]);
+    check(meshStatistics(reversed).mesh.windingErrors == 1, "mesh diagnostics identify wrong winding");
     const auto picked = pickFace(scene, {0.75f,0.25f,1}, {0,0,-1}, {});
     check(picked && picked->triangles.size() == 2 && picked->outline.size() == 8,
           "coplanar triangles should form a four-edge face");
@@ -64,6 +87,17 @@ void geometryTests()
     const auto mass = meshStatistics(tetra);
     check(mass.volume && close(*mass.volume, 1.5), "instance transforms affect volume");
     check(tetra.triangles == 8 && close(tetra.bounds.high.z(), 9), "instance counts and bounds");
+    const auto zRange = planeRange(tetra, {{0,0,4}, {0,0,1}});
+    check(zRange && close(zRange->first, -4) && close(zRange->second, 5),
+          "section range covers translated and scaled instances");
+    const auto diagonal = QVector3D(1,1,1).normalized();
+    const auto obliqueRange = planeRange(tetra, {{}, diagonal});
+    check(obliqueRange && close(obliqueRange->first, 0)
+          && close(obliqueRange->second, 20 * diagonal.x()),
+          "oblique section range ends on model geometry rather than empty bounding-box corners");
+    const auto flatRange = planeRange(scene, {{}, {0,0,1}});
+    check(flatRange && close(flatRange->first, 0) && close(flatRange->second, 0)
+          && !planeRange(Scene{}, {{}, {1,0,0}}), "flat and empty section ranges");
 }
 
 LoadResult read(const QString &path, const QByteArray &contents, LoadResult *preview = nullptr)
@@ -136,7 +170,8 @@ void importerTests()
     model->QueryWriter("3mf")->WriteToBuffer(archive);
     auto mf = read(files.filePath(QStringLiteral("components.3mf")),
                    QByteArray(reinterpret_cast<const char *>(archive.data()), qsizetype(archive.size())));
-    check(mf.scene && mf.scene->unit == QStringLiteral("mm"), "3MF inches normalized to mm");
+    check(mf.scene && mf.scene->unit == QStringLiteral("mm") && mf.scene->fileUnit == QStringLiteral("in")
+          && close(mf.scene->millimetersPerUnit, 25.4), "3MF retains file units and normalizes geometry");
     check(mf.scene->meshes.size() == 1 && mf.scene->instances.size() == 2, "3MF instance reuse");
     check(std::abs(mf.scene->bounds.high.x() - 76.2) < 1e-3, "3MF transformed bounds");
     check(mf.scene->meshes[0].vertices[0].color == 0xffff0000, "3MF display color");
@@ -150,8 +185,8 @@ void importerTests()
     check(cad.scene && cad.scene->isCad && cad.scene->triangles >= 12, "STEP geometry and tessellation");
     const auto properties = statistics(*cad.scene);
     check(properties.volume && close(*properties.volume, 24) && close(properties.area, 52), "STEP exact properties");
+    check(properties.cad && properties.cad->solids == 1 && properties.cad->faces == 6, "STEP topology counts");
     check(!section(*cad.scene, {{1,0,0},{1,0,0}}).empty(), "STEP section curve");
-
     STEPControl_Writer roundStep;
     check(roundStep.Transfer(BRepPrimAPI_MakeCylinder(20, 40).Shape(), STEPControl_AsIs) == IFSelect_RetDone,
           "STEP cylinder fixture transfer");
@@ -174,6 +209,47 @@ void importerTests()
             maxChordError = std::max(maxChordError, 20.0f - midpoint.toVector2D().length());
     }
     check(maxChordError > 0 && maxChordError <= 0.02f, "STEP cylinder chord error is at most 0.02 mm");
+    occ::handle<TDocStd_Document> document = new TDocStd_Document(TCollection_ExtendedString("BinXCAF"));
+    const auto tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    const auto leaf = tool->AddShape(box, false);
+    const auto root = tool->NewShape();
+    const auto branch = tool->NewShape();
+    TDataStd_Name::Set(leaf, TCollection_ExtendedString("Housing"));
+    TDataStd_Name::Set(root, TCollection_ExtendedString("Root"));
+    TDataStd_Name::Set(branch, TCollection_ExtendedString("Module"));
+    tool->AddComponent(branch, leaf, {});
+    gp_Trsf move;
+    move.SetTranslation(gp_Vec(5, 0, 0));
+    tool->AddComponent(branch, leaf, TopLoc_Location(move));
+    tool->AddComponent(root, branch, {});
+    tool->UpdateAssemblies();
+    STEPCAFControl_Writer assemblyWriter;
+    check(assemblyWriter.Transfer(document), "nested STEP transfer");
+    std::ostringstream assemblyStream;
+    check(assemblyWriter.WriteStream(assemblyStream) == IFSelect_RetDone, "nested STEP write");
+    const auto nested = read(files.filePath(QStringLiteral("nested.step")),
+        QByteArray::fromStdString(assemblyStream.str()), &preview);
+    check(nested.scene && preview.scene && nested.scene->parts == preview.scene->parts,
+          "preview and refined STEP share topology IDs");
+    const auto &tree = *nested.scene->parts;
+    check(tree.size() == 1 && tree[0].name == QStringLiteral("Root") && tree[0].children.size() == 1
+          && tree[0].children[0].name == QStringLiteral("Module"), "named nested STEP assemblies");
+    const auto &children = tree[0].children[0].children;
+    check(children.size() == 2 && children[0].firstInstance == 0 && children[1].firstInstance == 1
+          && nested.scene->meshes.size() == 1, "stable repeated occurrence IDs");
+    const InstanceMask onlySecond{0, 1};
+    const auto bounds = visibleBounds(*nested.scene, &onlySecond);
+    const auto visible = statistics(*nested.scene, &onlySecond);
+    check(bounds.valid && close(bounds.low.x(), 5) && close(visible.area, 52)
+          && visible.volume && close(*visible.volume, 24) && visible.cad
+          && visible.cad->solids == 1 && visible.cad->faces == 6, "visibility filters bounds and exact stats");
+    check(!pickFace(*nested.scene, {1,1,5}, {0,0,-1}, {}, &onlySecond)
+          && pickFace(*nested.scene, {6,1,5}, {0,0,-1}, {}, &onlySecond), "visibility filters picking");
+    check(section(*nested.scene, {{1,0,0},{1,0,0}}, &onlySecond).empty()
+          && !section(*nested.scene, {{6,0,0},{1,0,0}}, &onlySecond).empty(),
+          "visibility filters exact sections");
+
+
 }
 }
 

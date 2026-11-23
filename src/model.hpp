@@ -3,18 +3,25 @@
 #include <QMatrix4x4>
 #include <QString>
 #include <QVector3D>
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <functional>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace apium {
 
-constexpr std::uint32_t fallbackColor = 0xff2019d7;
+constexpr std::uint32_t fallbackColor = 0xffc7bfb6;
 using Index = std::uint32_t;
+using InstanceMask = std::vector<std::uint8_t>;
+inline bool visibleInstance(const InstanceMask *mask, std::size_t index)
+{
+    return !mask || (index < mask->size() && (*mask)[index]);
+}
 
 struct Bounds {
     QVector3D low, high;
@@ -41,9 +48,9 @@ struct MeshAnalysis;
 struct Mesh {
     std::vector<Vertex> vertices;
     std::vector<Index> triangles;
-    // STEP triangles refer to a planar face or carry the invalid face index.
+    // STEP triangles refer to an analytic face. Only planar faces carry a plane.
     std::vector<Index> faces;
-    std::vector<Plane> planes;
+    std::vector<std::optional<Plane>> planes;
     Bounds bounds;
     std::shared_ptr<MeshAnalysis> analysis;
 };
@@ -55,12 +62,21 @@ struct Instance {
 
 struct CadGeometry;
 
+struct Part {
+    QString name;
+    // Occurrences in one subtree form a contiguous range in both STEP meshes.
+    std::size_t firstInstance, endInstance;
+    std::vector<Part> children;
+};
+
 struct Scene {
     std::vector<Mesh> meshes;
     std::vector<Instance> instances;
     std::shared_ptr<CadGeometry> cad;
+    std::shared_ptr<const std::vector<Part>> parts;
     Bounds bounds;
-    QString unit;
+    QString unit, fileUnit;
+    double millimetersPerUnit = 1;
     bool isCad = false;
     std::uint64_t triangles = 0;
     double importMs = 0;
@@ -76,16 +92,33 @@ struct LoadResult {
 
 using Cancel = std::shared_ptr<std::atomic_bool>;
 using LoadCallback = std::function<void(LoadResult)>;
-void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish);
+bool supportsModel(const QString &path);
+QString modelFilePatterns();
+void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewStep = true);
 void finalize(Scene &scene);
 bool validPoint(QVector3D point);
+
+struct MeshStatistics {
+    std::uint64_t meshes = 0, uniqueMeshes = 0, vertices = 0, triangles = 0;
+    std::uint64_t openMeshes = 0, meshesWithErrors = 0;
+    std::uint64_t boundaryEdges = 0, nonManifoldEdges = 0, windingErrors = 0, degenerateTriangles = 0;
+};
+
+struct CadStatistics {
+    std::uint64_t solids = 0, faces = 0;
+};
 
 struct Statistics {
     double area = 0;
     std::optional<double> volume;
+    Bounds bounds;
+    MeshStatistics mesh;
+    std::optional<CadStatistics> cad;
 };
-Statistics meshStatistics(const Scene &scene);
-Statistics statistics(const Scene &scene);
+Statistics meshStatistics(const Scene &scene, const InstanceMask *visibility = nullptr);
+Statistics statistics(const Scene &scene, const InstanceMask *visibility = nullptr);
+Bounds visibleBounds(const Scene &scene, const InstanceMask *visibility);
+std::optional<std::pair<float, float>> planeRange(const Scene &scene, const Plane &plane);
 
 struct FaceSelection {
     Plane plane;
@@ -94,7 +127,21 @@ struct FaceSelection {
     std::vector<Index> triangles;
 };
 std::optional<FaceSelection> pickFace(const Scene &scene, QVector3D rayStart,
-                                      QVector3D direction, const std::optional<Plane> &clip);
-std::vector<QVector3D> meshSection(const Scene &scene, const Plane &plane);
-std::vector<QVector3D> section(const Scene &scene, const Plane &plane);
+                                      QVector3D direction, const std::optional<Plane> &clip,
+                                      const InstanceMask *visibility = nullptr);
+std::vector<QVector3D> meshSection(const Scene &scene, const Plane &plane,
+                                   const InstanceMask *visibility = nullptr);
+std::vector<QVector3D> section(const Scene &scene, const Plane &plane,
+                               const InstanceMask *visibility = nullptr);
+
+struct SurfaceHit {
+    std::size_t instance;
+    Index triangle;
+    QVector3D point;
+};
+std::optional<SurfaceHit> pickSurface(const Scene &scene, QVector3D origin, QVector3D direction,
+                                      const std::optional<Plane> &clip, const InstanceMask *visibility);
+std::optional<FaceSelection> faceAt(const Scene &scene, const SurfaceHit &hit, QVector3D direction,
+                                     bool featureEdgesOnly = false);
+
 }

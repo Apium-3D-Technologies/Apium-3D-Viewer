@@ -38,6 +38,22 @@ bool validPoint(QVector3D p)
     return std::isfinite(p.x()) && std::isfinite(p.y()) && std::isfinite(p.z());
 }
 
+std::optional<std::pair<float, float>> planeRange(const Scene &scene, const Plane &plane)
+{
+    float low = std::numeric_limits<float>::infinity(), high = -low;
+    for (const auto &instance : scene.instances) {
+        const auto &mesh = scene.meshes[instance.mesh];
+        for (const auto index : mesh.triangles) {
+            const float distance = plane.distance(instance.transform.map(mesh.vertices[index].point()));
+            low = std::min(low, distance);
+            high = std::max(high, distance);
+        }
+    }
+    if (!std::isfinite(low))
+        return {};
+    return std::pair{low, high};
+}
+
 void finalize(Scene &scene)
 {
     for (auto &mesh : scene.meshes) {
@@ -45,16 +61,28 @@ void finalize(Scene &scene)
         for (const auto &vertex : mesh.vertices)
             mesh.bounds.add(vertex.point());
     }
-    for (const auto &instance : scene.instances) {
-        const auto &mesh = scene.meshes[instance.mesh];
-        if (!mesh.bounds.valid)
+    scene.bounds = visibleBounds(scene, nullptr);
+    scene.triangles = 0;
+    for (const auto &instance : scene.instances)
+        scene.triangles += scene.meshes[instance.mesh].triangles.size() / 3;
+}
+
+Bounds visibleBounds(const Scene &scene, const InstanceMask *visibility)
+{
+    Bounds result;
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        if (!visibleInstance(visibility, i))
             continue;
-        const auto &[low, high, valid] = mesh.bounds;
+        const auto &instance = scene.instances[i];
+        const auto &bounds = scene.meshes[instance.mesh].bounds;
+        if (!bounds.valid)
+            continue;
+        const auto &[low, high, valid] = bounds;
         for (unsigned mask = 0; mask < 8; ++mask)
-            scene.bounds.add(instance.transform.map(QVector3D(mask & 1 ? high.x() : low.x(),
+            result.add(instance.transform.map(QVector3D(mask & 1 ? high.x() : low.x(),
                 mask & 2 ? high.y() : low.y(), mask & 4 ? high.z() : low.z())));
-        scene.triangles += mesh.triangles.size() / 3;
     }
+    return result;
 }
 
 namespace {
@@ -188,57 +216,92 @@ QVector3D transformedNormal(const QMatrix4x4 &transform, QVector3D normal)
 
 }
 
-Statistics meshStatistics(const Scene &scene)
+Statistics meshStatistics(const Scene &scene, const InstanceMask *visibility)
 {
     Statistics result;
-    bool closed = !scene.instances.empty();
+    bool closed = true;
     double volume = 0;
-    std::vector<std::optional<bool>> watertight(scene.meshes.size());
-    for (const auto &instance : scene.instances) {
+    struct Topology {
+        std::uint64_t boundary = 0, nonManifold = 0, winding = 0, degenerate = 0;
+        bool hasErrors() const { return nonManifold || winding || degenerate; }
+    };
+    std::vector<std::optional<Topology>> topologies(scene.meshes.size());
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        if (!visibleInstance(visibility, i))
+            continue;
+        const auto &instance = scene.instances[i];
         const auto &mesh = scene.meshes[instance.mesh];
-        auto &known = watertight[instance.mesh];
-        if (!known.has_value()) {
+        if (mesh.triangles.empty())
+            continue;
+        auto &counts = result.mesh;
+        auto &topology = topologies[instance.mesh];
+        if (!topology) {
+            ++counts.uniqueMeshes;
+            topology.emplace();
             struct Incidence { int count = 0; int balance = 0; };
             std::unordered_map<Edge, Incidence> edges;
             const auto ids = weld(mesh);
-            for (std::size_t i = 0; i < mesh.triangles.size(); i += 3) {
+            for (std::size_t at = 0; at < mesh.triangles.size(); at += 3) {
+                const auto p = triangle(mesh, at);
+                const auto cross = QVector3D::crossProduct(p[1] - p[0], p[2] - p[0]);
+                if (cross.isNull()) {
+                    ++topology->degenerate;
+                    continue;
+                }
                 for (int j = 0; j < 3; ++j) {
-                    const Index a = ids[mesh.triangles[i + j]];
-                    const Index b = ids[mesh.triangles[i + (j + 1) % 3]];
+                    const Index a = ids[mesh.triangles[at + j]];
+                    const Index b = ids[mesh.triangles[at + (j + 1) % 3]];
                     auto &entry = edges[edge(a, b)];
                     ++entry.count;
                     entry.balance += a < b ? 1 : -1;
                 }
             }
-            known = !edges.empty() && std::ranges::all_of(edges, [](const auto &e) {
-                return e.second.count == 2 && e.second.balance == 0;
-            });
+            for (const auto &[key, incidence] : edges) {
+                topology->boundary += incidence.count == 1;
+                topology->nonManifold += incidence.count > 2;
+                topology->winding += incidence.count == 2 && incidence.balance != 0;
+            }
         }
-        closed = closed && *known;
+        ++counts.meshes;
+        counts.vertices += mesh.vertices.size();
+        counts.triangles += mesh.triangles.size() / 3;
+        counts.openMeshes += topology->boundary != 0;
+        counts.meshesWithErrors += topology->hasErrors();
+        counts.boundaryEdges += topology->boundary;
+        counts.nonManifoldEdges += topology->nonManifold;
+        counts.windingErrors += topology->winding;
+        counts.degenerateTriangles += topology->degenerate;
+        const bool watertight = !topology->boundary && !topology->hasErrors();
+        closed &= watertight;
         const auto origin = instance.transform.map(mesh.bounds.center());
         double partVolume = 0;
         for (std::size_t i = 0; i < mesh.triangles.size(); i += 3) {
             auto p = triangle(mesh, i);
-            for (auto &point : p)
-                point = instance.transform.map(point) - origin;
+            for (auto &point : p) {
+                const auto world = instance.transform.map(point);
+                result.bounds.add(world);
+                point = world - origin;
+            }
             result.area += 0.5 * QVector3D::crossProduct(p[1] - p[0], p[2] - p[0]).length();
-            if (*known)
+            if (watertight)
                 partVolume += QVector3D::dotProduct(p[0], QVector3D::crossProduct(p[1], p[2])) / 6.0;
         }
         volume += std::abs(partVolume);
     }
-    if (closed)
+    if (closed && result.mesh.meshes)
         result.volume = volume;
     return result;
 }
 
-std::optional<FaceSelection> pickFace(const Scene &scene, QVector3D start, QVector3D ray,
-                                      const std::optional<Plane> &clip)
+std::optional<SurfaceHit> pickSurface(const Scene &scene, QVector3D start, QVector3D ray,
+                                      const std::optional<Plane> &clip, const InstanceMask *visibility)
 {
     float nearest = std::numeric_limits<float>::infinity();
     std::size_t hit = 0;
     Index seed = 0;
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        if (!visibleInstance(visibility, i))
+            continue;
         const auto &instance = scene.instances[i];
         const auto &mesh = scene.meshes[instance.mesh];
         bool invertible = false;
@@ -274,6 +337,20 @@ std::optional<FaceSelection> pickFace(const Scene &scene, QVector3D start, QVect
     }
     if (!std::isfinite(nearest))
         return {};
+    return SurfaceHit{hit, seed, start + nearest * ray};
+}
+
+std::optional<FaceSelection> pickFace(const Scene &scene, QVector3D start, QVector3D ray,
+                                     const std::optional<Plane> &clip, const InstanceMask *visibility)
+{
+    const auto hit = pickSurface(scene, start, ray, clip, visibility);
+    return hit ? faceAt(scene, *hit, ray) : std::nullopt;
+}
+
+std::optional<FaceSelection> faceAt(const Scene &scene, const SurfaceHit &surface, QVector3D ray, bool featureEdgesOnly)
+{
+    const auto hit = surface.instance;
+    const auto seed = surface.triangle;
     const auto &instance = scene.instances[hit];
     const auto &mesh = scene.meshes[instance.mesh];
     const auto p = triangle(mesh, std::size_t(seed) * 3);
@@ -281,15 +358,15 @@ std::optional<FaceSelection> pickFace(const Scene &scene, QVector3D start, QVect
     Index cadFace = std::numeric_limits<Index>::max();
     if (scene.isCad) {
         cadFace = mesh.faces[seed];
-        if (cadFace >= mesh.planes.size())
+        if (cadFace >= mesh.planes.size() || !mesh.planes[cadFace])
             return {};
-        local = mesh.planes[cadFace];
+        local = *mesh.planes[cadFace];
     }
     auto normal = transformedNormal(instance.transform, local.normal);
     if (QVector3D::dotProduct(normal, ray) > 0)
         normal = -normal;
     const auto worldPoint = instance.transform.map(local.point);
-    const auto picked = start + nearest * ray;
+    const auto picked = surface.point;
     FaceSelection result{{picked - normal * QVector3D::dotProduct(normal, picked - worldPoint), normal},
                          {}, hit, {}};
 
@@ -313,17 +390,25 @@ std::optional<FaceSelection> pickFace(const Scene &scene, QVector3D start, QVect
             const auto key = edge(ids[mesh.triangles[j + k]], ids[mesh.triangles[j + (k + 1) % 3]]);
             const auto neighbors = std::ranges::equal_range(adjacency.edges, key, {}, &MeshAnalysis::Adjacency::edge);
             bool interior = false;
+            bool featureEdge = std::ranges::distance(neighbors) != 2;
             for (const auto &neighbor : neighbors) {
                 const auto id = neighbor.triangle;
-                if (id == queue[q] || (!seen[id] && !coplanar(id)))
+                if (id == queue[q])
                     continue;
+                if (!seen[id] && !coplanar(id)) {
+                    const auto t = triangle(mesh, std::size_t(id) * 3);
+                    const auto current = triangle(mesh, j);
+                    featureEdge |= std::abs(QVector3D::dotProduct(QVector3D::normal(t[0], t[1], t[2]),
+                        QVector3D::normal(current[0], current[1], current[2]))) < 0.9781476f;
+                    continue;
+                }
                 interior = true;
                 if (!seen[id]) {
                     seen[id] = true;
                     queue.push_back(id);
                 }
             }
-            if (!interior) {
+            if (!interior && (!featureEdgesOnly || featureEdge)) {
                 result.outline.push_back(instance.transform.map(mesh.vertices[mesh.triangles[j + k]].point()));
                 result.outline.push_back(instance.transform.map(mesh.vertices[mesh.triangles[j + (k + 1) % 3]].point()));
             }
@@ -333,11 +418,14 @@ std::optional<FaceSelection> pickFace(const Scene &scene, QVector3D start, QVect
     return result;
 }
 
-std::vector<QVector3D> meshSection(const Scene &scene, const Plane &plane)
+std::vector<QVector3D> meshSection(const Scene &scene, const Plane &plane, const InstanceMask *visibility)
 {
     std::vector<QVector3D> lines;
     const float epsilon = std::max(scene.bounds.radius() * 1e-7f, 1e-9f);
-    for (const auto &instance : scene.instances) {
+    for (std::size_t n = 0; n < scene.instances.size(); ++n) {
+        if (!visibleInstance(visibility, n))
+            continue;
+        const auto &instance = scene.instances[n];
         const auto &mesh = scene.meshes[instance.mesh];
         for (std::size_t i = 0; i < mesh.triangles.size(); i += 3) {
             auto p = triangle(mesh, i);

@@ -23,12 +23,14 @@
 #include <RWStl.hxx>
 #include <STEPCAFControl_Reader.hxx>
 #include <TDF_Tool.hxx>
+#include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
 #include <TopExp_Explorer.hxx>
 #include <TopoDS.hxx>
 #include <TopoDS_Compound.hxx>
 #include <TopoDS_Edge.hxx>
 #include <TopoDS_Face.hxx>
+#include <TopoDS_Iterator.hxx>
 #include <XCAFDoc_ColorTool.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
@@ -51,12 +53,30 @@ namespace apium {
 struct CadGeometry {
     std::mutex mutex;
     TopoDS_Compound shape;
+    std::vector<TopoDS_Shape> occurrences;
+    std::vector<std::vector<TopoDS_Face>> faces;
 };
 
 namespace {
 
 using Clock = QElapsedTimer;
-constexpr auto invalidFace = std::numeric_limits<Index>::max();
+
+enum class ModelFormat { Obj, Stl, ThreeMf, Step, Unsupported };
+
+constexpr std::array formats{
+    std::pair{QLatin1StringView("obj"), ModelFormat::Obj},
+    std::pair{QLatin1StringView("stl"), ModelFormat::Stl},
+    std::pair{QLatin1StringView("3mf"), ModelFormat::ThreeMf},
+    std::pair{QLatin1StringView("stp"), ModelFormat::Step},
+    std::pair{QLatin1StringView("step"), ModelFormat::Step},
+};
+
+ModelFormat formatOf(const QString &path)
+{
+    const auto suffix = QFileInfo(path).suffix().toLower();
+    const auto entry = std::ranges::find_if(formats, [&](const auto &format) { return format.first == suffix; });
+    return entry == formats.end() ? ModelFormat::Unsupported : entry->second;
+}
 
 class ImportProgress final : public Message_ProgressIndicator {
 public:
@@ -267,10 +287,15 @@ void read3mf(const QString &path, Scene &scene, const Cancel &cancel)
     const auto model = wrapper->CreateModel();
     model->QueryReader("3mf")->ReadFromBuffer({bytes, size_t(file.size())});
     file.unmap(bytes);
-    constexpr std::array scales{0.001f, 1.0f, 10.0f, 25.4f, 304.8f, 1000.0f};
+    constexpr std::array scales{0.001, 1.0, 10.0, 25.4, 304.8, 1000.0};
+    const std::array names{QStringLiteral("µm"), QStringLiteral("mm"), QStringLiteral("cm"),
+                           QStringLiteral("in"), QStringLiteral("ft"), QStringLiteral("m")};
+    const auto unit = std::size_t(model->GetUnit());
     QMatrix4x4 scale;
-    scale.scale(scales.at(std::size_t(model->GetUnit())));
+    scale.scale(scales.at(unit));
     scene.unit = QStringLiteral("mm");
+    scene.fileUnit = names.at(unit);
+    scene.millimetersPerUnit = scales.at(unit);
 
     std::unordered_map<std::uint64_t, std::uint32_t> colors;
     const auto rgb = [&](Lib3MF_uint32 resource, Lib3MF_uint32 property) {
@@ -367,9 +392,23 @@ struct CadPart {
 
 struct CadAssembly {
     std::vector<CadPart> parts;
+    QString fileUnit;
+    double millimetersPerUnit = 1;
     std::vector<Instance> instances;
+    std::shared_ptr<std::vector<Part>> tree = std::make_shared<std::vector<Part>>();
     std::shared_ptr<CadGeometry> geometry = std::make_shared<CadGeometry>();
 };
+
+QString partName(const TDF_Label &label)
+{
+    occ::handle<TDataStd_Name> name;
+    if (!label.FindAttribute(TDataStd_Name::GetID(), name))
+        return {};
+    const auto &value = name->Get();
+    QByteArray utf8(value.LengthOfCString() + 1, '\0');
+    auto *data = utf8.data();
+    return QString::fromUtf8(data, value.ToUTF8CString(data));
+}
 
 CadAssembly cadAssembly(const occ::handle<XCAFDoc_ShapeTool> &shapes,
                         const occ::handle<XCAFDoc_ColorTool> &colors, const Cancel &cancel)
@@ -380,55 +419,118 @@ CadAssembly cadAssembly(const occ::handle<XCAFDoc_ShapeTool> &shapes,
     NCollection_Sequence<TDF_Label> roots;
     shapes->GetFreeShapes(roots);
     std::map<std::pair<std::string, std::uint32_t>, std::size_t> ids;
-    const auto visit = [&](auto &&self, const TDF_Label &entry,
-                           const TopLoc_Location &parent, std::uint32_t inherited) -> void {
+    const auto add = [&](const TopoDS_Shape &shape, const TDF_Label &label, const std::string &key,
+                         const TopLoc_Location &location, std::uint32_t color) {
+        auto [at, inserted] = ids.try_emplace(std::pair(key, color), assembly.parts.size());
+        if (inserted) {
+            assembly.parts.push_back({shape, label, color});
+            auto &faces = assembly.geometry->faces.emplace_back();
+            for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next())
+                faces.push_back(TopoDS::Face(ex.Current()));
+        }
+        assembly.instances.push_back({at->second, matrix(location.Transformation())});
+        const auto occurrence = shape.Moved(location);
+        assembly.geometry->occurrences.push_back(occurrence);
+        builder.Add(assembly.geometry->shape, occurrence);
+    };
+    const auto visit = [&](auto &&self, const TDF_Label &entry, const TopLoc_Location &parent,
+                           std::uint32_t inherited, std::vector<Part> &tree) -> void {
         if (*cancel)
             return;
         TDF_Label label = entry;
         if (shapes->IsReference(entry) && !shapes->GetReferredShape(entry, label))
             return;
+        auto name = partName(entry);
+        if (name.isEmpty() || (entry != label && name.startsWith(QStringLiteral("=>["))))
+            name = partName(label);
+        Part node{std::move(name), assembly.instances.size(), 0, {}};
         const auto location = parent * shapes->GetLocation(entry);
         const auto color = cadColor(colors, entry, cadColor(colors, label, inherited));
         if (shapes->IsAssembly(label)) {
             NCollection_Sequence<TDF_Label> components;
             shapes->GetComponents(label, components);
             for (const auto &component : components)
-                self(self, component, location, color);
-            return;
+                self(self, component, location, color, node.children);
+        } else {
+            auto shape = shapes->GetShape(label);
+            if (shape.IsNull())
+                return;
+            shape.Location(TopLoc_Location());
+            TCollection_AsciiString key;
+            TDF_Tool::Entry(label, key);
+            const auto body = [&](auto &&walk, const TopoDS_Shape &current, const std::string &id,
+                                  Part &part) -> void {
+                if (*cancel)
+                    return;
+                std::vector<TopoDS_Shape> bodies;
+                if (current.ShapeType() == TopAbs_COMPOUND || current.ShapeType() == TopAbs_COMPSOLID)
+                    for (TopoDS_Iterator it(current); it.More(); it.Next())
+                        bodies.push_back(it.Value());
+                const bool separate = bodies.size() > 1 && std::ranges::all_of(bodies, [](const auto &child) {
+                    const auto type = child.ShapeType();
+                    return type == TopAbs_SOLID || type == TopAbs_SHELL
+                        || type == TopAbs_COMPOUND || type == TopAbs_COMPSOLID;
+                });
+                if (!separate) {
+                    add(current, label, id, location, color);
+                    return;
+                }
+                for (std::size_t i = 0; i < bodies.size(); ++i) {
+                    TDF_Label sublabel;
+                    shapes->FindSubShape(label, bodies[i], sublabel);
+                    Part child{sublabel.IsNull() ? QString{} : partName(sublabel), assembly.instances.size(), 0, {}};
+                    walk(walk, bodies[i], id + "/" + std::to_string(i), child);
+                    child.endInstance = assembly.instances.size();
+                    if (child.firstInstance != child.endInstance)
+                        part.children.push_back(std::move(child));
+                }
+            };
+            body(body, shape, key.ToCString(), node);
         }
-        auto shape = shapes->GetShape(label);
-        if (shape.IsNull())
-            return;
-        shape.Location(TopLoc_Location());
-        TCollection_AsciiString key;
-        TDF_Tool::Entry(label, key);
-        auto [at, inserted] = ids.try_emplace(std::pair(key.ToCString(), color), assembly.parts.size());
-        if (inserted)
-            assembly.parts.push_back({shape, label, color});
-        assembly.instances.push_back({at->second, matrix(location.Transformation())});
-        builder.Add(assembly.geometry->shape, shape.Moved(location));
+        node.endInstance = assembly.instances.size();
+        if (node.firstInstance != node.endInstance)
+            tree.push_back(std::move(node));
     };
     for (const auto &root : roots)
-        visit(visit, root, {}, fallbackColor);
+        visit(visit, root, {}, fallbackColor, *assembly.tree);
     return assembly;
+}
+
+TopoDS_Shape visibleShape(const CadGeometry &cad, const InstanceMask *visibility)
+{
+    if (!visibility || (visibility->size() == cad.occurrences.size()
+        && std::ranges::all_of(*visibility, [](auto shown) { return shown != 0; })))
+        return cad.shape;
+    TopoDS_Compound shape;
+    BRep_Builder builder;
+    builder.MakeCompound(shape);
+    for (std::size_t i = 0; i < cad.occurrences.size(); ++i)
+        if (visibleInstance(visibility, i))
+            builder.Add(shape, cad.occurrences[i]);
+    return shape;
 }
 
 std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
                                  const occ::handle<XCAFDoc_ShapeTool> &shapes,
                                  const occ::handle<XCAFDoc_ColorTool> &colors,
-                                 double importMs, bool coarse, const Cancel &cancel)
+                                 double importMs, bool medium, const Cancel &cancel)
 {
     Clock timer;
     timer.start();
     auto scene = std::make_shared<Scene>();
     scene->cad = assembly.geometry;
     scene->instances = assembly.instances;
+    scene->parts = assembly.tree;
     scene->isCad = true;
     scene->unit = QStringLiteral("mm");
+    scene->fileUnit = assembly.fileUnit;
+    scene->millimetersPerUnit = assembly.millimetersPerUnit;
     scene->importMs = importMs;
     {
         const std::lock_guard guard(assembly.geometry->mutex);
-        for (const auto &part : assembly.parts) {
+        for (std::size_t i = 0; i < assembly.parts.size(); ++i) {
+            const auto &part = assembly.parts[i];
+            const auto &faces = assembly.geometry->faces[i];
             if (*cancel)
                 return {};
             auto &mesh = scene->meshes.emplace_back();
@@ -436,13 +538,14 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
             BRepBndLib::Add(part.shape, bounds, false);
             const double size = bounds.IsVoid() ? 1.0 : std::sqrt(bounds.SquareExtent());
             IMeshTools_Parameters parameters;
-            parameters.Deflection = std::max(size * (coarse ? 0.005 : 0.0002), 1e-6);
-            parameters.Angle = coarse ? 0.45 : 0.10;
+            parameters.Deflection = std::max(size * (medium ? 0.0015 : 0.0002), 1e-6);
+            parameters.Angle = medium ? 0.24 : 0.10;
             parameters.InParallel = true;
             occ::handle<ImportProgress> progress = new ImportProgress(cancel);
             BRepMesh_IncrementalMesh mesher(part.shape, parameters, progress->Start());
-            for (TopExp_Explorer ex(part.shape, TopAbs_FACE); ex.More() && !*cancel; ex.Next()) {
-                const auto face = TopoDS::Face(ex.Current());
+            mesh.planes.resize(faces.size());
+            for (std::size_t id = 0; id < faces.size() && !*cancel; ++id) {
+                const auto &face = faces[id];
                 TopLoc_Location location;
                 const auto poly = BRep_Tool::Triangulation(face, location);
                 if (poly.IsNull())
@@ -451,14 +554,12 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
                 shapes->FindSubShape(part.label, face, label);
                 const auto color = cadColor(colors, label, part.color);
                 const BRepAdaptor_Surface surface(face);
-                Index plane = invalidFace;
                 if (surface.GetType() == GeomAbs_Plane) {
                     const auto p = surface.Plane();
                     const auto n = p.Axis().Direction();
-                    plane = Index(mesh.planes.size());
-                    mesh.planes.push_back({point(p.Location()), {float(n.X()),float(n.Y()),float(n.Z())}});
+                    mesh.planes[id] = Plane{point(p.Location()), {float(n.X()),float(n.Y()),float(n.Z())}};
                 }
-                appendPoly(mesh, *poly, location.Transformation(), face.Orientation() == TopAbs_REVERSED, color, plane);
+                appendPoly(mesh, *poly, location.Transformation(), face.Orientation() == TopAbs_REVERSED, color, Index(id));
             }
         }
     }
@@ -468,11 +569,27 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
 }
 }
 
-void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish)
+bool supportsModel(const QString &path)
+{
+    return formatOf(path) != ModelFormat::Unsupported;
+}
+
+QString modelFilePatterns()
+{
+    QString patterns;
+    for (const auto &format : formats) {
+        if (!patterns.isEmpty())
+            patterns += QLatin1Char(' ');
+        patterns += QStringLiteral("*.") + format.first;
+    }
+    return patterns;
+}
+
+void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewStep)
 {
     Clock timer;
     timer.start();
-    const auto extension = QFileInfo(path).suffix().toLower();
+    const auto format = formatOf(path);
     QFile probe(path);
     if (!probe.open(QIODevice::ReadOnly)) {
         publish({{}, Error::Unreadable});
@@ -480,28 +597,52 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
     }
     probe.close();
     try {
-        if (extension == QStringLiteral("step") || extension == QStringLiteral("stp")) {
+        if (format == ModelFormat::Step) {
             occ::handle<TDocStd_Document> doc = new TDocStd_Document(TCollection_ExtendedString("BinXCAF"));
             STEPCAFControl_Reader reader;
             std::ifstream stream(std::filesystem::path(path.toStdU16String()), std::ios::binary);
             occ::handle<ImportProgress> progress = new ImportProgress(cancel);
+            XCAFDoc_DocumentTool::SetLengthUnit(doc, 1, UnitsMethods_LengthUnit_Millimeter);
             if (reader.ReadStream(path.toUtf8().constData(), stream) != IFSelect_RetDone
                 || *cancel || !reader.Transfer(doc, progress->Start()))
                 throw std::runtime_error("STEP transfer failed");
             const auto shapes = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
             const auto colors = XCAFDoc_DocumentTool::ColorTool(doc->Main());
             auto assembly = cadAssembly(shapes, colors, cancel);
+            NCollection_Sequence<TCollection_AsciiString> lengths, angles, solidAngles;
+            reader.ChangeReader().FileUnits(lengths, angles, solidAngles);
+            if (lengths.Length() == 1) {
+                const auto name = QString::fromLatin1(lengths.First().ToCString()).trimmed().toLower();
+                const auto unit = [&](const QString &symbol, double scale) {
+                    assembly.fileUnit = symbol;
+                    assembly.millimetersPerUnit = scale;
+                };
+                if (name == QStringLiteral("inch") || name == QStringLiteral("in"))
+                    unit(QStringLiteral("in"), 25.4);
+                else if (name == QStringLiteral("foot") || name == QStringLiteral("feet"))
+                    unit(QStringLiteral("ft"), 304.8);
+                else if (name == QStringLiteral("micrometre") || name == QStringLiteral("micrometer"))
+                    unit(QStringLiteral("µm"), 0.001);
+                else if (name == QStringLiteral("millimetre") || name == QStringLiteral("millimeter"))
+                    unit(QStringLiteral("mm"), 1);
+                else if (name == QStringLiteral("centimetre") || name == QStringLiteral("centimeter"))
+                    unit(QStringLiteral("cm"), 10);
+                else if (name == QStringLiteral("metre") || name == QStringLiteral("meter"))
+                    unit(QStringLiteral("m"), 1000);
+            }
             const double importMs = milliseconds(timer);
-            const auto coarse = tessellate(assembly, shapes, colors, importMs, true, cancel);
-            if (!*cancel && coarse && coarse->triangles) {
-                publish({coarse, Error::None, true});
-                try {
-                    const auto fine = tessellate(assembly, shapes, colors, importMs, false, cancel);
-                    if (!*cancel)
-                        publish({fine && fine->triangles ? fine : coarse});
-                } catch (...) {
-                    if (!*cancel)
-                        publish({coarse});
+            const auto initial = tessellate(assembly, shapes, colors, importMs, previewStep, cancel);
+            if (!*cancel && initial && initial->triangles) {
+                publish({initial, Error::None, previewStep});
+                if (previewStep) {
+                    try {
+                        const auto fine = tessellate(assembly, shapes, colors, importMs, false, cancel);
+                        if (!*cancel)
+                            publish({fine && fine->triangles ? fine : initial});
+                    } catch (...) {
+                        if (!*cancel)
+                            publish({initial});
+                    }
                 }
             } else if (!*cancel) {
                 publish({{}, Error::Empty});
@@ -509,9 +650,9 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
             return;
         }
         auto scene = std::make_shared<Scene>();
-        if (extension == QStringLiteral("obj"))
+        if (format == ModelFormat::Obj)
             readObj(path, *scene, cancel);
-        else if (extension == QStringLiteral("stl")) {
+        else if (format == ModelFormat::Stl) {
             std::ifstream stream(std::filesystem::path(path.toStdU16String()), std::ios::binary);
             occ::handle<ImportProgress> progress = new ImportProgress(cancel);
             const auto poly = RWStl::ReadStream(stream, std::numbers::pi / 2, progress->Start());
@@ -519,7 +660,7 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
                 throw std::runtime_error("STL reader failed");
             appendPoly(scene->meshes.emplace_back(), *poly, {}, false, fallbackColor);
             scene->instances.push_back({0, {}});
-        } else if (extension == QStringLiteral("3mf"))
+        } else if (format == ModelFormat::ThreeMf)
             read3mf(path, *scene, cancel);
         else {
             publish({{}, Error::Unsupported});
@@ -536,35 +677,55 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
     }
 }
 
-Statistics statistics(const Scene &scene)
+Statistics statistics(const Scene &scene, const InstanceMask *visibility)
 {
     if (!scene.cad)
-        return meshStatistics(scene);
+        return meshStatistics(scene, visibility);
     const std::lock_guard guard(scene.cad->mutex);
     try {
+        const auto shape = visibleShape(*scene.cad, visibility);
         GProp_GProps surface, volume;
-        BRepGProp::SurfaceProperties(scene.cad->shape, surface);
-        BRepGProp::VolumeProperties(scene.cad->shape, volume, true);
-        const bool hasSolid = TopExp_Explorer(scene.cad->shape, TopAbs_SOLID).More();
-        const bool hasFreeFaces = TopExp_Explorer(scene.cad->shape, TopAbs_FACE, TopAbs_SOLID).More();
-        return {surface.Mass(), hasSolid && !hasFreeFaces ? std::optional(std::abs(volume.Mass())) : std::nullopt};
+        BRepGProp::SurfaceProperties(shape, surface);
+        BRepGProp::VolumeProperties(shape, volume, true);
+        CadStatistics counts;
+        for (TopExp_Explorer solids(shape, TopAbs_SOLID); solids.More(); solids.Next())
+            ++counts.solids;
+        for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next())
+            ++counts.faces;
+        const bool hasFreeFaces = TopExp_Explorer(shape, TopAbs_FACE, TopAbs_SOLID).More();
+        Bnd_Box box;
+        BRepBndLib::AddOptimal(shape, box, false, false);
+        Bounds bounds;
+        if (!box.IsVoid() && !box.IsOpen()) {
+            double x0, y0, z0, x1, y1, z1;
+            box.Get(x0, y0, z0, x1, y1, z1);
+            bounds.add(QVector3D(float(x0), float(y0), float(z0)));
+            bounds.add(QVector3D(float(x1), float(y1), float(z1)));
+        }
+        Statistics result;
+        result.area = surface.Mass();
+        if (counts.solids && !hasFreeFaces)
+            result.volume = std::abs(volume.Mass());
+        result.bounds = bounds;
+        result.cad = counts;
+        return result;
     } catch (...) {
-        return meshStatistics(scene);
+        return meshStatistics(scene, visibility);
     }
 }
 
-std::vector<QVector3D> section(const Scene &scene, const Plane &plane)
+std::vector<QVector3D> section(const Scene &scene, const Plane &plane, const InstanceMask *visibility)
 {
     if (!scene.cad)
-        return meshSection(scene, plane);
+        return meshSection(scene, plane, visibility);
     const std::lock_guard guard(scene.cad->mutex);
     try {
         const auto p = plane.point;
         const auto n = plane.normal;
-        BRepAlgoAPI_Section operation(scene.cad->shape, gp_Pln(gp_Pnt(p.x(),p.y(),p.z()), gp_Dir(n.x(),n.y(),n.z())));
+        BRepAlgoAPI_Section operation(visibleShape(*scene.cad, visibility), gp_Pln(gp_Pnt(p.x(),p.y(),p.z()), gp_Dir(n.x(),n.y(),n.z())));
         std::vector<QVector3D> lines;
         if (!operation.IsDone())
-            return meshSection(scene, plane);
+            return meshSection(scene, plane, visibility);
         for (TopExp_Explorer ex(operation.Shape(), TopAbs_EDGE); ex.More(); ex.Next()) {
             const BRepAdaptor_Curve curve(TopoDS::Edge(ex.Current()));
             const GCPnts_QuasiUniformDeflection points(curve, std::max(scene.bounds.radius() * 0.0002, 1e-6));
@@ -577,7 +738,7 @@ std::vector<QVector3D> section(const Scene &scene, const Plane &plane)
         }
         return lines;
     } catch (...) {
-        return meshSection(scene, plane);
+        return meshSection(scene, plane, visibility);
     }
 }
 }
