@@ -166,7 +166,10 @@ void ViewerWindow::buildUi()
         });
     }
     new QShortcut(QKeySequence(Qt::Key_Escape), this, [this] {
-        if (measureOwner_ >= 0 || measureCommit_) {
+        if (pendingModelAction_) {
+            pendingModelAction_.reset();
+            refreshUi();
+        } else if (measureOwner_ >= 0 || measureCommit_) {
             setPick(Pick::None);
             setPick(Pick::Measure);
         } else if (pick_ == Pick::Section || pick_ == Pick::Align) {
@@ -248,15 +251,54 @@ void ViewerWindow::chooseFile(int side)
         open(side, path);
 }
 
-void ViewerWindow::chooseExport()
+bool ViewerWindow::canUseModel(int side, ModelAction action) const
 {
-    const int side = view_->activeSide();
     const auto &doc = documents_[side];
-    if (exporting_ || doc.loading || (doc.preview && !doc.refinement))
+    if (!doc.scene || doc.loading)
+        return false;
+    if (action.slicer)
+        return !doc.path.isEmpty();
+    return !exporting_ && (!doc.preview || doc.refinement);
+}
+
+void ViewerWindow::requestModelAction(ModelAction action)
+{
+    if (!split_) {
+        useModel(0, action);
         return;
+    }
+    if (pendingModelAction_ && pendingModelAction_->slicer == action.slicer)
+        pendingModelAction_.reset();
+    else
+        pendingModelAction_ = action;
+    refreshUi();
+    if (pendingModelAction_) {
+        const int active = view_->activeSide();
+        const int side = canUseModel(active, action) ? active : 1 - active;
+        panes_[side].selectModel->setFocus(Qt::OtherFocusReason);
+    }
+}
+
+void ViewerWindow::useModel(int side, ModelAction action)
+{
+    if (!canUseModel(side, action))
+        return;
+    pendingModelAction_.reset();
+    refreshUi();
+    if (!action.slicer) {
+        chooseExport(side);
+        return;
+    }
+    const auto &path = documents_[side].path;
+    const auto &app = slicers_[*action.slicer];
+    if (!app.open(path))
+        showNotice(tr("Could not open %1 in %2.").arg(QFileInfo(path).fileName(), app.name));
+}
+
+void ViewerWindow::chooseExport(int side)
+{
+    const auto &doc = documents_[side];
     const auto scene = doc.refinement ? doc.refinement : doc.scene;
-    if (!scene)
-        return;
 
     const auto visibility = doc.visibility;
     const auto scale = exportUnitScale(effectiveUnit(side));
@@ -481,6 +523,7 @@ void ViewerWindow::setSplit(bool value)
 {
     if (split_ == value)
         return;
+    pendingModelAction_.reset();
     split_ = value;
     if (!value && measureOwner_ == 1) {
         setPick(Pick::None);

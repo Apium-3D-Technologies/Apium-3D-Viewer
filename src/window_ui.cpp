@@ -7,7 +7,6 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QEvent>
-#include <QFileInfo>
 #include <QFrame>
 #include <QGridLayout>
 #include <QHeaderView>
@@ -44,7 +43,7 @@ QToolButton *button(QWidget *parent, const char *name, bool checkable = false)
 {
     auto *control = new QToolButton(parent);
     control->setObjectName(QString::fromLatin1(name));
-    control->setFocusPolicy(Qt::StrongFocus);
+    control->setFocusPolicy(Qt::TabFocus);
     control->setCheckable(checkable);
     control->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     control->setIconSize(QSize(20, 20));
@@ -126,7 +125,7 @@ void ViewerWindow::buildOverlays()
         setPick(next);
     });
 
-    connect(tools_[6], &QToolButton::clicked, this, &ViewerWindow::chooseExport);
+    connect(tools_[6], &QToolButton::clicked, this, [this] { requestModelAction({}); });
     slicers_ = installedSlicers();
     for (std::size_t i = 0; i < slicers_.size(); ++i) {
         const auto &app = slicers_[i];
@@ -137,12 +136,7 @@ void ViewerWindow::buildOverlays()
         tool->setIcon(toolbarLogo(app.icon));
         toolsLayout->addWidget(tool);
         slicerTools_.push_back(tool);
-        connect(tool, &QToolButton::clicked, this, [this, i] {
-            const auto &path = documents_[view_->activeSide()].path;
-            const auto &app = slicers_[i];
-            if (!path.isEmpty() && !app.open(path))
-                showNotice(tr("Could not open %1 in %2.").arg(QFileInfo(path).fileName(), app.name));
-        });
+        connect(tool, &QToolButton::clicked, this, [this, i] { requestModelAction({i}); });
     }
 
     unit_ = button(stage_, "unitBadge");
@@ -334,9 +328,8 @@ void ViewerWindow::buildOverlays()
         updateCut(side);
     });
     connect(clearSection_, &QToolButton::clicked, this, [this] {
-        setPick(Pick::None);
         clearCut(view_->activeSide());
-        refreshUi();
+        setPanel(Panel::None);
     });
 
     for (int side = 0; side < 2; ++side) {
@@ -360,7 +353,6 @@ void ViewerWindow::buildOverlays()
         statsGrid->setHorizontalSpacing(7);
         statsGrid->setVerticalSpacing(3);
         statsGrid->setColumnStretch(0, 1);
-        statsGrid->setColumnMinimumWidth(1, 56);
         constexpr std::array statNames{"statsBounds", "statsDiagonal", "statsArea", "statsVolume",
             "statsVisibleParts", "statsSolids", "statsFaces", "statsMeshes", "statsUniqueMeshes", "statsVertices",
             "statsTriangles", "statsOpenMeshes", "statsBoundaryEdges", "statsMeshesWithErrors",
@@ -440,6 +432,16 @@ void ViewerWindow::buildOverlays()
     for (int side = 0; side < 2; ++side) {
         auto &pane = panes_[side];
         const auto id = QString(QChar('A' + side));
+        pane.selectModel = button(stage_, "selectModel");
+        pane.selectModel->setObjectName(QStringLiteral("selectModel") + id);
+        pane.selectModel->setToolButtonStyle(Qt::ToolButtonTextOnly);
+        pane.selectModel->setProperty("modelSelection", true);
+        surface(pane.selectModel);
+        pane.selectModel->hide();
+        connect(pane.selectModel, &QToolButton::clicked, this, [this, side] {
+            if (pendingModelAction_)
+                useModel(side, *pendingModelAction_);
+        });
         pane.parts = new QFrame(stage_);
         pane.parts->setObjectName(QStringLiteral("parts") + id);
         surface(pane.parts);
@@ -503,8 +505,6 @@ void ViewerWindow::buildOverlays()
         placeholderLayout->setSpacing(5);
         pane.open = button(pane.placeholder, "openModel");
         pane.open->setObjectName(QStringLiteral("openModel") + id);
-        pane.open->setFocusPolicy(Qt::TabFocus);
-        pane.open->setProperty("openControl", true);
         pane.status = new QLabel(pane.placeholder);
         pane.status->setObjectName(QStringLiteral("loadStatus") + id);
         pane.status->setWordWrap(true);
@@ -585,11 +585,12 @@ void ViewerWindow::translateUi()
     offset_->setAccessibleName(offsetLabel_->text());
     caption(select_, tr("Select"));
     caption(invert_, tr("Invert"));
-    caption(clearSection_, tr("Clear section"));
+    caption(clearSection_, tr("Close section"));
     caption(finishMeasure_, tr("Finish"));
     caption(clearMeasure_, tr("Clear measurement"));
     cube_->retranslate();
     for (auto &pane : panes_) {
+        caption(pane.selectModel, tr("Select"));
         pane.partsTitle->setText(tr("Parts"));
         pane.tree->setAccessibleName(tr("Parts"));
         pane.tree->setAccessibleDescription(tr("Press Space to toggle visibility."));
@@ -631,8 +632,11 @@ void ViewerWindow::styleUi()
                       border-radius: 6px; padding: 3px 6px; }
         QToolButton:hover, QComboBox:hover { background: %6; }
         QToolButton:checked, QTreeView::item:selected { background: %5; color: %3; }
-        QToolButton:focus, QComboBox:focus, QTreeWidget:focus, QCheckBox:focus { border: 1px solid %7; }
-        QToolButton[openControl="true"]:focus { border-color: %2; }
+        QToolButton[modelSelection="true"]:enabled { background: %5; }
+        QToolButton[modelSelection="true"]:hover:enabled { border-color: %7; }
+        QToolButton#compareTool:checked, QToolButton#compareTool:checked:hover { background: transparent; }
+        QToolButton:focus { border-color: %2; }
+        QTreeWidget:focus, QCheckBox:focus { border: 1px solid %7; }
         QToolButton:disabled { color: %4; }
         QComboBox { color: %3; border: 1px solid %2; border-radius: 5px; padding: 4px; background: %6; }
         QMenu#exportFormats { color: %3; background: %1; border: 1px solid %2; border-radius: 10px; padding: 5px; }
@@ -644,7 +648,8 @@ void ViewerWindow::styleUi()
         QTreeView::item:hover { background: %6; }
         QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: %2; }
         QSlider::sub-page:horizontal { background: %8; border-radius: 2px; }
-        QSlider::handle:horizontal { width: 12px; margin: -4px 0; background: %3; border: 1px solid %8; border-radius: 6px; }
+        QSlider::handle:horizontal { width: 12px; margin: -4px 0; background: %8; border: none; border-radius: 6px; }
+        QSlider::handle:horizontal:disabled { background: %2; }
         QScrollBar:vertical { width: 7px; background: transparent; margin: 3px 1px; }
         QScrollBar::handle:vertical { background: %2; min-height: 18px; border-radius: 2px; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
@@ -722,65 +727,92 @@ void ViewerWindow::layoutOverlays()
     const int cubeSize = size.height() < 480 ? 100 : 122;
     cube_->setGeometry(size.width() - cubeSize - margin, size.height() - cubeSize - margin, cubeSize, cubeSize);
     const int paneCount = split_ ? 2 : 1;
+    std::array<int, 2> paneTop{};
     std::array<QRect, 2> emptyCards;
     for (int side = 0; side < paneCount; ++side) {
         const auto &pane = panes_[side];
+        const auto rect = view_->paneRect(side);
+        auto &top = paneTop[side];
+        top = std::max(rect.top() + margin, panelTop);
+        if (!pane.selectModel->isHidden()) {
+            const auto size = pane.selectModel->sizeHint().expandedTo(QSize(76, 30));
+            pane.selectModel->setGeometry(rect.x() + (rect.width() - size.width()) / 2,
+                                          top, size.width(), size.height());
+            top += size.height() + margin;
+        }
         if (documents_[side].scene || pane.placeholder->isHidden())
             continue;
-        const auto rect = view_->paneRect(side);
-        const int top = std::max(rect.top() + margin, panelTop);
         const int bottom = rect.y() + rect.height() - margin;
-        const int width = std::min(260, rect.width() - 2 * margin);
-        const int height = std::min(pane.placeholder->sizeHint().height(), std::max(1, bottom - top));
+        const int width = std::clamp(pane.placeholder->sizeHint().width(), 1, rect.width() - 2 * margin);
+        const int height = std::min(pane.placeholder->layout()->totalHeightForWidth(width), std::max(1, bottom - top));
         emptyCards[side] = QRect(rect.x() + (rect.width() - width) / 2,
             std::clamp(rect.y() + (rect.height() - height) / 2, top, std::max(top, bottom - height)),
             width, height);
     }
-    const auto placeInspector = [&](QScrollArea *scroll, const QRect &bounds, int panelWidth) {
+    const auto paneWidth = [&](int side) {
+        const int available = view_->paneRect(side).width() - 2 * margin;
+        return panes_[side].parts->isHidden() ? available : available - explorerWidth - margin;
+    };
+    std::array<QRect, 4> obstacles{emptyCards[0], emptyCards[1]};
+    for (int side = 0; side < paneCount; ++side)
+        if (!panes_[side].selectModel->isHidden())
+            obstacles[side + 2] = panes_[side].selectModel->geometry();
+    std::ranges::sort(obstacles, {}, &QRect::top);
+    const auto placeInspector = [&](QScrollArea *scroll, const QRect &bounds, int maxWidth, int top) {
         const auto *page = scroll->widget();
-        const int top = std::max(bounds.top() + margin, panelTop);
-        const int panelLeft = bounds.right() + 1 - panelWidth - margin;
-        int panelBottom = bounds.bottom() + 1 - margin;
-        if (cube_->geometry().intersects(QRect(panelLeft, top, panelWidth, panelBottom - top)))
-            panelBottom = std::max(top, cube_->y() - margin);
-        const int widthForContent = panelWidth - 2 * scroll->frameWidth();
         page->layout()->activate();
+        const int frame = 2 * scroll->frameWidth();
+        const int naturalWidth = std::min(page->sizeHint().width() + frame, maxWidth);
         const int preferredHeight = std::max(page->minimumSizeHint().height(),
-            page->layout()->hasHeightForWidth() ? page->layout()->totalHeightForWidth(widthForContent)
-                                                : page->sizeHint().height()) + 2 * scroll->frameWidth();
-        int nextTop = top, bestTop = top, bestHeight = 0;
-        const auto consider = [&](int end) {
-            const int height = std::clamp(end - nextTop, 0, preferredHeight);
-            if (height > bestHeight) {
-                bestHeight = height;
-                bestTop = nextTop;
+            page->layout()->hasHeightForWidth() ? page->layout()->totalHeightForWidth(naturalWidth - frame)
+                                                : page->sizeHint().height()) + frame;
+        const auto position = [&](int width) {
+            const int left = bounds.right() + 1 - width - margin;
+            int bottom = bounds.bottom() + 1 - margin;
+            if (cube_->geometry().intersects(QRect(left, top, width, bottom - top)))
+                bottom = std::max(top, cube_->y() - margin);
+            int nextTop = top;
+            QRect best(left, top, width, 0);
+            const auto consider = [&](int end) {
+                const int height = std::clamp(end - nextTop, 0, preferredHeight);
+                if (height > best.height())
+                    best = QRect(left, nextTop, width, height);
+            };
+            for (const auto &obstacle : obstacles) {
+                if (obstacle.isEmpty() || !obstacle.intersects(bounds) || obstacle.right() + margin < left)
+                    continue;
+                consider(std::min(bottom, obstacle.top() - margin));
+                nextTop = std::max(nextTop, obstacle.bottom() + 1 + margin);
             }
+            consider(bottom);
+            return best;
         };
-        for (const auto &card : emptyCards) {
-            if (card.isEmpty() || !card.intersects(bounds) || card.right() + margin < panelLeft)
-                continue;
-            consider(std::min(panelBottom, card.top() - margin));
-            nextTop = std::max(nextTop, card.y() + card.height() + margin);
+        auto geometry = position(naturalWidth);
+        const bool needsScroll = geometry.height() < preferredHeight;
+        if (needsScroll) {
+            const int scrollBar = scroll->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, scroll);
+            geometry = position(std::min(naturalWidth + scrollBar, maxWidth));
         }
-        consider(panelBottom);
-        scroll->setGeometry(panelLeft, bestTop, panelWidth, std::max(1, bestHeight));
+        scroll->setVerticalScrollBarPolicy(needsScroll ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
+        geometry.setHeight(std::max(1, geometry.height()));
+        scroll->setGeometry(geometry);
     };
     if (panel_ == Panel::Stats) {
-        for (int side = 0; side < paneCount; ++side) {
-            const auto rect = view_->paneRect(side);
-            int width = std::min(std::clamp(size.width() / 3, 320, 358), rect.width() - 2 * margin);
-            if (!panes_[side].parts->isHidden())
-                width = std::min(width, rect.width() - explorerWidth - 3 * margin);
-            placeInspector(statsUi_[side].inspector, rect, width);
-        }
-    } else if (panel_ != Panel::None) {
-        const auto *page = inspector_->widget();
-        int width = std::clamp(std::max(size.width() / 4, page->minimumSizeHint().width() + 16), 218, 278);
+        for (int side = 0; side < paneCount; ++side)
+            placeInspector(statsUi_[side].inspector, view_->paneRect(side), paneWidth(side), paneTop[side]);
+    } else if (panel_ == Panel::Section || panel_ == Panel::Measure) {
+        const int side = panel_ == Panel::Measure && measureOwner_ >= 0 ? measureOwner_ : view_->activeSide();
+        placeInspector(inspector_, view_->paneRect(side), paneWidth(side), paneTop[side]);
+    } else if (panel_ == Panel::Settings) {
+        int width = size.width() - 2 * margin;
+        if (!panes_[0].parts->isHidden())
+            width -= explorerWidth + margin;
         if (split_ && view_->paneRect(1).left() > 0 && !panes_[1].parts->isHidden())
             width = std::min(width, view_->paneRect(1).width() - explorerWidth - 3 * margin);
-        placeInspector(inspector_, stage_->rect(), width);
+        placeInspector(inspector_, stage_->rect(), width, paneTop[0]);
     }
-    const int noticeWidth = std::min(320, size.width() - 3 * margin - cubeSize);
+    const int noticeWidth = std::clamp(notice_->sizeHint().width(), 1,
+                                       std::max(1, size.width() - 4 * margin - 2 * cubeSize));
     const int noticeHeight = std::max(31, notice_->heightForWidth(noticeWidth));
     notice_->setGeometry((size.width() - noticeWidth) / 2, size.height() - margin - noticeHeight,
                          noticeWidth, noticeHeight);
@@ -790,7 +822,7 @@ void ViewerWindow::layoutOverlays()
         pane.dimension->setGeometry(rect);
         pane.dimension->raise();
         const int left = rect.left() + margin;
-        const int top = std::max(rect.top() + margin, panelTop);
+        const int top = paneTop[side];
         const int bottom = rect.bottom() - margin + 1;
         const int right = rect.right() - margin + 1;
 
@@ -805,8 +837,8 @@ void ViewerWindow::layoutOverlays()
         } else if (!pane.placeholder->isHidden()) {
             const int placeholderRight = std::min(usableRight,
                 cube_->geometry().intersects(rect) ? cube_->x() - margin : right);
-            const int width = std::min(260, std::max(1, placeholderRight - left));
-            const int height = std::min(pane.placeholder->sizeHint().height(), std::max(1, bottom - top - 8));
+            const int width = std::clamp(pane.placeholder->sizeHint().width(), 1, std::max(1, placeholderRight - left));
+            const int height = std::min(pane.placeholder->layout()->totalHeightForWidth(width), std::max(1, bottom - top - 8));
             int y = bottom - height;
             if (!notice_->isHidden() && notice_->geometry().intersects(QRect(left, y, width, height))) {
                 if (notice_->y() - margin - height >= top + 38)
@@ -825,6 +857,7 @@ void ViewerWindow::layoutOverlays()
         partsHeight = pane.collapsed ? 32 : std::min(partsHeight, 34 + rows * 24);
         pane.parts->setGeometry(left, top, explorerWidth, partsHeight);
         pane.parts->raise();
+        pane.selectModel->raise();
     }
     notice_->raise();
     inspector_->raise();
@@ -843,18 +876,15 @@ void ViewerWindow::refreshUi()
     const auto &doc = documents_[side];
     const int measureSide = measureOwner_ >= 0 ? measureOwner_ : side;
     const auto &measurementDoc = documents_[measureSide];
-    const auto target = [](const QString &title, int side, bool split) {
-        return split ? title + QStringLiteral(" · ") + QChar('A' + side) : title;
-    };
     syncingUi_ = true;
     const std::array checked{panel_ == Panel::Settings, panel_ == Panel::Section, split_, panel_ == Panel::Stats,
                              panel_ == Panel::Measure, pick_ == Pick::Align, false};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         tools_[i]->setChecked(checked[i]);
     tools_[5]->setEnabled(doc.scene || (split_ && documents_[1-side].scene));
-    tools_[6]->setEnabled(doc.scene && !doc.loading && (!doc.preview || doc.refinement) && !exporting_);
-    for (auto *tool : slicerTools_)
-        tool->setEnabled(doc.scene && !doc.path.isEmpty() && !doc.loading);
+    tools_[6]->setEnabled(canUseModel(0, {}) || (split_ && canUseModel(1, {})));
+    for (std::size_t i = 0; i < slicerTools_.size(); ++i)
+        slicerTools_[i]->setEnabled(canUseModel(0, {i}) || (split_ && canUseModel(1, {i})));
     divider_->setVisible(split_);
     theme_->setCurrentIndex(dark_ ? 0 : 1);
     const auto locale = std::ranges::find(languages, language_);
@@ -864,14 +894,13 @@ void ViewerWindow::refreshUi()
     resolutionControl_->setCurrentIndex(int(resolution_));
     decimals_->setCurrentIndex(decimalPlaces_);
     linked_->setChecked(settings_.value(QStringLiteral("linkedCameras"), true).toBool());
-    panelTitles_[1]->setText(target(tr("Section"), side, split_));
-    panelTitles_[2]->setText(target(tr("Measure"), measureSide, split_));
+    panelTitles_[1]->setText(tr("Section"));
+    panelTitles_[2]->setText(tr("Measure"));
     select_->setChecked(pick_ == Pick::Section);
     select_->setEnabled(doc.scene || (split_ && documents_[1-side].scene));
     invert_->setChecked(doc.flipped);
     offset_->setValue(qRound(doc.cutPosition * 1000));
-    for (auto *control : {invert_, clearSection_})
-        control->setEnabled(doc.basePlane.has_value());
+    invert_->setEnabled(doc.basePlane.has_value());
     offset_->setEnabled(doc.basePlane.has_value() && doc.cutRange.second > doc.cutRange.first);
     for (int i = 0; i < 3; ++i) {
         cutAxes_[i]->setEnabled(doc.scene != nullptr);
@@ -925,6 +954,12 @@ void ViewerWindow::refreshUi()
         auto &pane = panes_[i];
         const auto &model = documents_[i];
         const bool show = split_ || i == 0;
+        pane.selectModel->setVisible(split_ && pendingModelAction_.has_value());
+        if (pendingModelAction_) {
+            pane.selectModel->setEnabled(canUseModel(i, *pendingModelAction_));
+            const auto slicer = pendingModelAction_->slicer;
+            pane.selectModel->setToolTip(slicer ? tr("Open in %1").arg(slicers_[*slicer].name) : tr("Export model"));
+        }
         if (show && panel_ == Panel::Stats)
             refreshStats(i);
         statsUi_[i].inspector->setVisible(show && panel_ == Panel::Stats);
@@ -1005,6 +1040,7 @@ void ViewerWindow::refreshStats(int side)
 
 void ViewerWindow::setPanel(Panel panel)
 {
+    pendingModelAction_.reset();
     const auto next = panel_ == panel ? Panel::None : panel;
     if (next != panel_) {
         panel_ = next;

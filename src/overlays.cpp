@@ -38,25 +38,14 @@ void drawIcon(QPainter &p, Icon shape)
         ellipse(8.5,8.5,7,7);
         break;
     }
-    case Icon::Section: {
-        cube();
-        p.save();
-        // A hatched cutting plane passing through the solid.
-        QColor fill = faceHighlight;
-        fill.setAlpha(180);
-        p.setBrush(fill);
-        p.setPen(QPen(accent, 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        const QPolygonF plane{{1,13},{13,6},{23,12},{11,19}};
-        p.drawPolygon(plane);
-        QPainterPath clip;
-        clip.addPolygon(plane);
-        p.setClipPath(clip);
-        p.setPen(QPen(accent.lighter(140), 0.9));
-        for (int x = -12; x <= 28; x += 4)
-            line(x,22,x+14,2);
-        p.restore();
+    case Icon::Section:
+        poly({{12,2},{21,6},{12,10},{3,6},{12,2}});
+        poly({{3,6},{3,10},{1,11},{12,16},{23,11},{21,10},{21,6}});
+        line(12,10,12,16);
+        poly({{3,15},{3,18},{12,22},{21,18},{21,15}});
+        poly({{3,15},{12,19},{21,15}});
+        line(12,19,12,22);
         break;
-    }
     case Icon::Compare:
         rect(2,5,8,14);
         rect(14,5,8,14);
@@ -80,7 +69,7 @@ void drawIcon(QPainter &p, Icon shape)
         cube();
         p.save();
         const auto ink = p.pen().color();
-        QColor fill = accent;
+        QColor fill = ink;
         fill.setAlpha(110);
         p.setBrush(fill);
         p.drawPolygon(QPolygonF{{12,12},{21,7},{21,17},{12,22}});
@@ -93,7 +82,7 @@ void drawIcon(QPainter &p, Icon shape)
     }
     case Icon::Invert: {
         p.save();
-        QColor fill = accent;
+        QColor fill = p.pen().color();
         fill.setAlpha(110);
         p.setBrush(fill);
         p.drawPolygon(QPolygonF{{10,4},{14,2},{14,20},{10,22}});
@@ -157,7 +146,8 @@ QIcon icon(Icon shape, const Colors &colors)
                 QPainter painter(&pixmap);
                 painter.setRenderHint(QPainter::Antialiasing);
                 painter.setPen(QPen(mode == QIcon::Disabled ? colors.secondary
-                    : state == QIcon::On ? colors.active : colors.text, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                    : shape == Icon::Compare && state == QIcon::On ? accent : colors.text,
+                    1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
                 drawIcon(painter, shape);
                 painter.end();
                 result.addPixmap(pixmap, mode, state);

@@ -45,6 +45,9 @@ private:
     enum class Panel { None, Settings, Section, Measure, Stats };
     enum class Pick { None, Section, Align, Measure };
     enum class Resolution { Adaptive, Medium, High };
+    struct ModelAction {
+        std::optional<std::size_t> slicer;
+    };
     struct PickRequest {
         Ray ray;
         Pick tool;
@@ -100,6 +103,7 @@ private:
     int decimalPlaces_ = 3;
     int measureOwner_ = -1;
     std::optional<std::pair<int, std::uint64_t>> measureCommit_;
+    std::optional<ModelAction> pendingModelAction_;
     ui::Colors colors_ = ui::dark;
     QString language_ = QStringLiteral("en"), defaultUnit_;
 
@@ -143,7 +147,7 @@ private:
     struct PaneUi {
         QFrame *parts = nullptr, *placeholder = nullptr;
         QTreeWidget *tree = nullptr;
-        QToolButton *collapse = nullptr, *open = nullptr;
+        QToolButton *collapse = nullptr, *open = nullptr, *selectModel = nullptr;
         QLabel *partsTitle = nullptr, *status = nullptr;
         ui::Dimension *dimension = nullptr;
         bool collapsed = false;
@@ -183,7 +187,10 @@ private:
     void setLanguage(const QString &code);
     void setTheme(bool dark);
     void chooseFile(int side);
-    void chooseExport();
+    bool canUseModel(int side, ModelAction action) const;
+    void requestModelAction(ModelAction action);
+    void useModel(int side, ModelAction action);
+    void chooseExport(int side);
     void open(int side, const QString &path);
     void applyLoad(int side, const Cancel &token, LoadResult result);
     void applyRefinement(int side);

@@ -150,7 +150,8 @@ void checkLayout(ViewerWindow &window)
     auto &stage = control<QWidget>(window, "stage");
     std::vector<const QWidget *> visible;
     for (const auto *name : {"toolbar", "unitBadge", "orientationCube", "inspector", "statsInspectorA",
-                             "statsInspectorB", "partsA", "partsB", "placeholderA", "placeholderB"}) {
+                             "statsInspectorB", "partsA", "partsB", "placeholderA", "placeholderB",
+                             "selectModelA", "selectModelB"}) {
         const auto &widget = control<QWidget>(window, name);
         if (!widget.isVisible())
             continue;
@@ -188,7 +189,28 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         if (native)
             check(!tool->icon().isNull(), "installed slicer shows its logo");
     }
-    const auto exportMenu = [&] {
+    auto &selectFirstModel = control<QToolButton>(window, "selectModelA");
+    auto &selectSecondModel = control<QToolButton>(window, "selectModelB");
+    const auto checkModelSelection = [&] {
+        const std::array buttons{&selectFirstModel, &selectSecondModel};
+        for (int side : {0, 1}) {
+            const auto *button = buttons[side];
+            const auto pane = viewport.paneRect(side);
+            check(button->isVisible() && button->text() == QStringLiteral("Select")
+                      && pane.contains(button->geometry())
+                      && std::abs(button->geometry().center().x() - pane.center().x()) <= 1,
+                  "model selectors are centered inside their panes");
+        }
+        checkLayout(window);
+    };
+    const auto exportMenu = [&](int side = -1) {
+        if (side >= 0) {
+            exportTool.click();
+            checkModelSelection();
+            check(QApplication::activePopupWidget() == nullptr, "compare waits for model selection before choosing the format");
+            waitFor([&] { return (side == 0 ? selectFirstModel : selectSecondModel).isEnabled(); },
+                    "selected model becomes ready for export");
+        }
         QStringList options;
         QTimer probe;
         probe.setSingleShot(true);
@@ -206,7 +228,11 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
             }
         });
         probe.start(0);
-        exportTool.click();
+        if (side < 0)
+            exportTool.click();
+        else
+            (side == 0 ? selectFirstModel : selectSecondModel).click();
+        check(!selectFirstModel.isVisible() && !selectSecondModel.isVisible(), "selection hides after choosing a model");
         return options;
     };
     auto &settingsTool = control<QToolButton>(window, "settingsTool");
@@ -335,6 +361,9 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     QApplication::processEvents();
     check(finish.isVisible() && finish.isEnabled() && measureInspector.verticalScrollBar()->maximum() == 0,
           "measurement shows Finish in a compact panel");
+    check(viewport.paneRect(0).contains(measureInspector.geometry())
+          && measurePanel.findChild<QLabel *>(QString(), Qt::FindDirectChildrenOnly)->text() == QStringLiteral("Measure"),
+          "measurement uses its position to identify the pane");
     click(finish, finish.rect().center());
     check(target.text() == QStringLiteral("Select a feature") && !dimensionA.isVisible(),
           "Finish ends an incomplete measurement and releases its pane");
@@ -513,9 +542,12 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(invert.isChecked() && offset.value() == 200, "section state follows B");
 
     control<QToolButton>(window, "clearSection").click();
+    check(!sectionTool.isChecked() && !control<QWidget>(window, "sectionPanel").isVisible()
+          && !selectSection.isChecked() && !viewport.clipPlane(1),
+          "Section X closes the tool and clears the active cut");
+    sectionTool.click();
     viewport.orient(1, {1,-1,1});
     auto &cube = control<QWidget>(window, "orientationCube");
-    selectSection.click();
     settle();
     const auto cubePoint = [&](QVector3D point) {
         const auto view = viewport.orientation(1).conjugated().rotatedVector(point);
@@ -540,7 +572,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     viewport.orient(1, {0,1,1});
     const auto otherCamera = viewport.orientation(1);
     viewport.activate(0);
-    selectSection.click();
+    sectionTool.click();
     const auto faceCenter = viewport.project(0, {1,1.5f,0});
     mouse(viewport, QEvent::MouseMove, faceCenter);
     if (native) {
@@ -691,13 +723,28 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     drop(viewport, 0, {paths[0], paths[1]});
     waitFor([&] { return partsA.isVisible() && control<QWidget>(window, "placeholderB").isHidden()
                       && exportTool.isEnabled(); }, "STEP and STL ready in compare");
-    const auto cadTargets = exportMenu();
+    viewport.activate(1);
+    const auto cadTargets = exportMenu(0);
     check(cadTargets.contains(QStringLiteral("STL (*.stl)"))
           && cadTargets.contains(QStringLiteral("STEP (*.step *.stp)")), "CAD toolbar export offers STEP and STL");
-    viewport.activate(1);
-    const auto meshTargets = exportMenu();
+    viewport.activate(0);
+    const auto meshTargets = exportMenu(1);
     check(meshTargets.contains(QStringLiteral("STL (*.stl)"))
           && !meshTargets.contains(QStringLiteral("STEP (*.step *.stp)")), "mesh toolbar export omits STEP");
+    window.resize(600, 450);
+    if (!slicerButtons.empty()) {
+        slicerButtons.front()->click();
+        checkModelSelection();
+        check(selectSecondModel.toolTip() == slicerButtons.front()->toolTip(), "selection belongs to the chosen slicer");
+        window.activateWindow();
+        QApplication::processEvents();
+        escape(selectFirstModel);
+        check(!selectSecondModel.isVisible(), "Escape cancels the model selection");
+    }
+    exportTool.click();
+    checkModelSelection();
+    exportTool.click();
+    check(!selectFirstModel.isVisible(), "clicking the same action cancels selection");
     statsTool.click();
     waitFor([&] { return control<QLabel>(window, "statsDiagonalB").text() == QStringLiteral("3.61 mm"); },
         "stats use the configured precision");
@@ -706,6 +753,9 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
           && !statsB.isVisible(), "single model CAD statistics title");
     statsTool.click();
     viewport.activate(0);
+    const auto singleTargets = exportMenu();
+    check(singleTargets.contains(QStringLiteral("STEP (*.step *.stp)")), "single model export opens the formats directly");
+
     window.activateWindow();
     viewport.setFocus();
     QApplication::processEvents();

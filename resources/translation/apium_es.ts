@@ -330,8 +330,8 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
         <translation>Borrar medición</translation>
     </message>
     <message>
-        <source>Clear section</source>
-        <translation>Quitar sección</translation>
+        <source>Close section</source>
+        <translation>Cerrar sección</translation>
     </message>
     <message>
         <source>Collapse parts</source>

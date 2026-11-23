@@ -330,8 +330,8 @@ Licensed under GNU GPL version 3.</source>
         <translation>清除测量</translation>
     </message>
     <message>
-        <source>Clear section</source>
-        <translation>清除剖切</translation>
+        <source>Close section</source>
+        <translation>关闭剖面</translation>
     </message>
     <message>
         <source>Collapse parts</source>
