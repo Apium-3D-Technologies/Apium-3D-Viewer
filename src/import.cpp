@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include "export.hpp"
 
 #include <QDir>
 #include <QElapsedTimer>
@@ -33,6 +34,7 @@
 #include <Quantity_Color.hxx>
 #include <RWStl.hxx>
 #include <STEPCAFControl_Reader.hxx>
+#include <STEPCAFControl_Writer.hxx>
 #include <TDF_Tool.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
@@ -64,6 +66,7 @@ namespace apium {
 
 struct CadGeometry {
     std::mutex mutex;
+    occ::handle<TDocStd_Document> document;
     TopoDS_Compound shape;
     std::vector<TopoDS_Shape> occurrences;
     std::vector<TopLoc_Location> transforms;
@@ -803,6 +806,7 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
             const auto shapes = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
             const auto colors = XCAFDoc_DocumentTool::ColorTool(doc->Main());
             auto assembly = cadAssembly(shapes, colors, cancel);
+            assembly.geometry->document = doc;
             NCollection_Sequence<TCollection_AsciiString> lengths, angles, solidAngles;
             reader.ChangeReader().FileUnits(lengths, angles, solidAngles);
             if (lengths.Length() == 1) {
@@ -874,6 +878,17 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
         if (!*cancel)
             publish({{}, Error::Invalid});
     }
+}
+
+bool writeCadStep(const Scene &scene, std::ostream &stream)
+{
+    if (!scene.cad || scene.cad->document.IsNull())
+        return false;
+    const std::lock_guard guard(scene.cad->mutex);
+    STEPCAFControl_Writer writer;
+    const DESTEP_Parameters parameters;
+    return writer.Transfer(scene.cad->document, parameters)
+        && writer.WriteStream(stream) == IFSelect_RetDone && stream.good();
 }
 
 Statistics statistics(const Scene &scene, const InstanceMask *visibility)

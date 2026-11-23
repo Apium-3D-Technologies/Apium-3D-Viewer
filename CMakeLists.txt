@@ -31,7 +31,7 @@ find_package(lib3mf CONFIG REQUIRED)
 find_package(fast-obj CONFIG REQUIRED)
 find_package(assimp CONFIG REQUIRED)
 qt_standard_project_setup()
-add_library(apium_model STATIC src/model.cpp src/import.cpp src/measure.cpp)
+add_library(apium_model STATIC src/model.cpp src/import.cpp src/measure.cpp src/export.cpp)
 target_include_directories(apium_model PUBLIC src PRIVATE ${OpenCASCADE_INCLUDE_DIR})
 target_link_libraries(apium_model PUBLIC Qt6::Gui PRIVATE lib3mf::lib3mf fast-obj::fast-obj assimp::assimp
     TKDESTEP TKDESTL TKXCAF TKMesh TKGeomAlgo TKTopAlgo TKBRep TKBO TKGeomBase TKMath TKernel)

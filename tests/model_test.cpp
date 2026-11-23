@@ -1,9 +1,11 @@
 #include "model.hpp"
+#include "export.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
 #include <QtEndian>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 #include <lib3mf_implicit.hpp>
 #include <BRepPrimAPI_MakeBox.hxx>
@@ -423,6 +425,64 @@ void importerTests()
           && !section(*nested.scene, {{6,0,0},{1,0,0}}, &onlySecond).empty(),
           "visibility filters exact sections");
 
+    const auto combined = exportTargets(*nested.scene, &onlySecond);
+    const auto includes = [](const auto &targets, ExportFormat format) {
+        return std::ranges::any_of(targets, [format](const auto &target) { return target.format == format; });
+    };
+    check(includes(combined, ExportFormat::Stl) && includes(combined, ExportFormat::Step),
+          "CAD export offers mesh formats and exact STEP");
+    check(!includes(exportTargets(*stl.scene, nullptr), ExportFormat::Step),
+          "STL export never offers STEP");
+    const InstanceMask none{0, 0};
+    const auto hidden = exportTargets(*nested.scene, &none);
+    check(hidden.size() == 1 && hidden[0].format == ExportFormat::Step,
+          "fully hidden CAD only offers STEP");
+
+    const auto reload = [](const QString &path) {
+        LoadResult result;
+        loadModel(path, std::make_shared<std::atomic_bool>(false), [&](LoadResult loaded) {
+            if (!loaded.preview)
+                result = std::move(loaded);
+        });
+        return result.scene;
+    };
+
+    const auto stlPath = files.filePath(QStringLiteral("Bauteil 部品.stl"));
+    check(exportModel(*nested.scene, &onlySecond, ExportFormat::Stl, stlPath) == ExportResult::Success,
+          "export STEP to STL");
+    const auto selectedMesh = reload(stlPath);
+    check(selectedMesh && selectedMesh->bounds.low == QVector3D(5,0,0)
+          && selectedMesh->bounds.high == QVector3D(7,3,4)
+          && selectedMesh->triangles == 12, "CAD mesh export only includes visible occurrences");
+    const auto exactPath = files.filePath(QStringLiteral("Exact.STP"));
+    check(exportModel(*nested.scene, &none, ExportFormat::Step, exactPath) == ExportResult::Success,
+          "export whole exact STEP with all mesh parts hidden");
+    const auto exact = reload(exactPath);
+    check(exact && exact->cad && exact->instances.size() == 2 && exact->parts
+          && exact->parts->front().name == QStringLiteral("Root"), "STEP export preserves CAD assembly");
+    check(exportModel(*selectedMesh, nullptr, ExportFormat::Step, exactPath) == ExportResult::Unsupported
+          && reload(exactPath)->cad, "mesh-to-STEP rejection leaves the destination intact");
+    check(exportModel(*nested.scene, &none, ExportFormat::Stl, stlPath) == ExportResult::Unsupported
+          && reload(stlPath)->triangles == 12, "empty mesh export leaves the destination intact");
+    check(exportModel(*selectedMesh, nullptr, ExportFormat::Obj, stlPath) == ExportResult::Unsupported,
+          "export rejects mismatched extension");
+
+    auto repeated = *selectedMesh;
+    QMatrix4x4 offset;
+    offset.translate(-5, 0, 0);
+    repeated.instances.push_back({0, offset});
+    finalize(repeated);
+    for (const auto &target : exportTargets(repeated, nullptr)) {
+        const auto path = files.filePath(QStringLiteral("converted.") + target.extensions.front());
+        if (exportModel(repeated, nullptr, target.format, path, exportUnitScale(u"cm")) != ExportResult::Success)
+            throw std::runtime_error("write export format " + target.name.toStdString());
+        const auto saved = reload(path);
+        if (!saved || saved->triangles != 24 || saved->bounds.low.length() >= 1e-3
+            || (saved->bounds.high - QVector3D(70,30,40)).length() >= 1e-3)
+            throw std::runtime_error("round-trip bounds and units in " + target.name.toStdString());
+    }
+    check(!QFileInfo::exists(files.filePath(QStringLiteral("converted.bin"))),
+          "glTF export embeds its geometry buffer");
 
 }
 }
