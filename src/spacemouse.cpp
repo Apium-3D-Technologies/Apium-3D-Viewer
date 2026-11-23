@@ -12,7 +12,7 @@
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
 #elif defined(Q_OS_MACOS)
-#include <hidapi/hidapi.h>
+#include <hidapi.h>
 #elif defined(Q_OS_LINUX)
 #include <spnav.h>
 #include <poll.h>

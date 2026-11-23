@@ -19,6 +19,12 @@ if(MSVC)
 endif()
 include(CTest)
 include(GNUInstallDirs)
+if(APPLE)
+    # Prefer the native SDK frameworks over optional XQuartz libraries.
+    set(CMAKE_FIND_FRAMEWORK FIRST)
+    # macdeployqt deploys the libraries and Qt plugins together.
+    set(VCPKG_APPLOCAL_DEPS OFF)
+endif()
 find_package(Qt6 6.11.2 EXACT REQUIRED COMPONENTS Core Gui GuiPrivate Widgets Svg ShaderTools LinguistTools)
 find_package(OpenCASCADE CONFIG REQUIRED)
 find_package(lib3mf CONFIG REQUIRED)
@@ -62,7 +68,13 @@ if(APPLE)
         MACOSX_BUNDLE_GUI_IDENTIFIER org.apium.Viewer
         MACOSX_BUNDLE_BUNDLE_NAME "Apium 3D Viewer"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+        BUILD_RPATH "@executable_path/../Frameworks")
+    add_custom_command(TARGET apium-3d-viewer POST_BUILD
+        COMMAND Qt6::macdeployqt "$<TARGET_BUNDLE_DIR:apium-3d-viewer>"
+            -no-strip -always-overwrite
+        COMMENT "Deploying Qt frameworks and plugins into the macOS app"
+        VERBATIM)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(X11 REQUIRED)
     find_path(SPNAV_INCLUDE_DIR spnav.h REQUIRED)
