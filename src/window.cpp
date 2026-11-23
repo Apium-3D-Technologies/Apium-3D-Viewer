@@ -150,6 +150,21 @@ void ViewerWindow::buildUi()
 
     new QShortcut(QKeySequence::Open, this, [this] { chooseFile(view_->activeSide()); });
     new QShortcut(QKeySequence(Qt::Key_F), this, [this] { view_->fit(view_->activeSide()); });
+    const std::array views{
+        QVector3D{}, QVector3D{0,-1,0}, QVector3D{0,1,0}, QVector3D{-1,0,0}, QVector3D{1,0,0},
+        QVector3D{0,0,1}, QVector3D{0,0,-1}, QVector3D{1,-1,1}, QVector3D{-1,1,1}, QVector3D{1,1,1}
+    };
+    for (std::size_t i = 0; i < views.size(); ++i) {
+        const auto key = Qt::Key(Qt::Key_0 + i);
+        auto *shortcut = new QShortcut(this);
+        shortcut->setKeys({QKeySequence(key), QKeySequence(QKeyCombination(Qt::KeypadModifier, key))});
+        connect(shortcut, &QShortcut::activated, this, [this, direction = views[i]] {
+            if (direction.isNull())
+                view_->fit(view_->activeSide());
+            else
+                view_->orientActive(direction);
+        });
+    }
     new QShortcut(QKeySequence(Qt::Key_Escape), this, [this] {
         if (measureOwner_ >= 0 || measureCommit_) {
             setPick(Pick::None);

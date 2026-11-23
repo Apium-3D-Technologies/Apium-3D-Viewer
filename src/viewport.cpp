@@ -24,7 +24,7 @@
 namespace apium {
 namespace {
 
-const QVector3D defaultView = QVector3D(1, -1, 0.72f).normalized();
+const QVector3D defaultView = QVector3D(-1, -1, 1).normalized();
 const QVector3D worldUp(0, 0, 1);
 constexpr float minZoom = 0.25f;
 constexpr float maxZoom = 500.0f;
@@ -548,6 +548,13 @@ void Viewport::orbitFromCube(QPointF delta)
     if (cameraUpdated)
         cameraUpdated();
     update();
+}
+
+void Viewport::orientActive(QVector3D towardViewer)
+{
+    orient(active_, towardViewer, true);
+    if (split_ && linked_)
+        orient(1 - active_, towardViewer, true);
 }
 
 void Viewport::fit(int side)

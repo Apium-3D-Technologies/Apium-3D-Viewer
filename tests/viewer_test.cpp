@@ -25,6 +25,7 @@
 #include <QThread>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QWheelEvent>
 #include <iostream>
 #include <cmath>
 #include <sstream>
@@ -705,6 +706,29 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
           && !statsB.isVisible(), "single model CAD statistics title");
     statsTool.click();
     viewport.activate(0);
+    window.activateWindow();
+    viewport.setFocus();
+    QApplication::processEvents();
+    const auto pressNumber = [&](Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        QKeyEvent event(QEvent::KeyPress, key, modifiers);
+        QApplication::sendEvent(&viewport, &event);
+    };
+    viewport.fit(0);
+    const auto center = QVector3D(1, 1.5f, 2);
+    const auto fitted = viewport.project(0, {2,3,4});
+    pressNumber(Qt::Key_5, Qt::KeypadModifier);
+    waitFor([&] { return viewport.orientation(0).rotatedVector({0,0,1}).z() > 0.99999f; },
+            "keypad 5 selects the top view");
+    const QPointF middle = viewport.paneRect(0).center();
+    dragModel(middle, middle + QPointF(72, 35), Qt::RightButton);
+    QWheelEvent wheel(middle, viewport.mapToGlobal(middle), {}, {0, 360}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+    QApplication::sendEvent(&viewport, &wheel);
+    pressNumber(Qt::Key_0);
+    const auto defaultDirection = QVector3D(-1,-1,1).normalized();
+    check(QVector3D::dotProduct(viewport.orientation(0).rotatedVector({0,0,1}), defaultDirection) > 0.99999f,
+          "0 restores the default orientation");
+    check((viewport.project(0, center) - middle).manhattanLength() <= 2, "0 centers the model");
+    check((viewport.project(0, {2,3,4}) - fitted).manhattanLength() < 0.1, "0 restores the fitted zoom");
 }
 }
 

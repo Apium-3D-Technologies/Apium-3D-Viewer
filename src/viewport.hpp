@@ -37,6 +37,7 @@ public:
     void setInstances(int side, std::shared_ptr<const InstanceMask> visibility,
                       std::shared_ptr<const InstanceMask> selection);
     void orient(int side, QVector3D towardViewer, bool animated = false);
+    void orientActive(QVector3D towardViewer);
     void orbitFromCube(QPointF delta);
     QQuaternion orientation(int side) const;
     std::optional<Plane> clipPlane(int side) const { return views_[side].clip; }
