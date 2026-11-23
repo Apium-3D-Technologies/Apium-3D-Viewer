@@ -1,0 +1,720 @@
+#include "viewport.hpp"
+#include "window.hpp"
+
+#include <BRepPrimAPI_MakeBox.hxx>
+#include <STEPControl_Writer.hxx>
+#include <lib3mf_implicit.hpp>
+#include <QApplication>
+#include <QComboBox>
+#include <QClipboard>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QFile>
+#include <QLabel>
+#include <QKeyEvent>
+#include <QUrl>
+#include <QMenu>
+#include <QMimeData>
+#include <QMouseEvent>
+#include <QSettings>
+#include <QScrollArea>
+#include <QScrollBar>
+#include <QSlider>
+#include <QStyleFactory>
+#include <QTemporaryDir>
+#include <QThread>
+#include <QToolButton>
+#include <QTreeWidget>
+#include <iostream>
+#include <cmath>
+#include <sstream>
+#include <stdexcept>
+
+using namespace apium;
+namespace {
+void check(bool condition, const char *description)
+{
+    if (!condition)
+        throw std::runtime_error(description);
+}
+
+void waitFor(const std::function<bool()> &predicate, const char *description)
+{
+    QElapsedTimer clock;
+    clock.start();
+    while (!predicate() && clock.elapsed() < 5000) {
+        QApplication::processEvents();
+        QThread::msleep(3);
+    }
+    check(predicate(), description);
+}
+
+void settle()
+{
+    QElapsedTimer clock;
+    clock.start();
+    waitFor([&] { return clock.elapsed() >= 120; }, "settle input");
+}
+
+template<class T>
+T &control(QWidget &window, const char *name)
+{
+    auto *widget = window.findChild<T *>(QString::fromLatin1(name));
+    check(widget != nullptr, name);
+    return *widget;
+}
+
+void drop(Viewport &viewport, int side, const QStringList &paths)
+{
+    const auto position = QPoint(viewport.paneRect(side).center());
+    QMimeData mime;
+    QList<QUrl> urls;
+    for (const auto &path : paths)
+        urls.push_back(QUrl::fromLocalFile(path));
+    mime.setUrls(urls);
+    QDragEnterEvent enter(position, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&viewport, &enter);
+    QDropEvent event(position, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&viewport, &event);
+    check(event.isAccepted(), "local drag event routed to the viewport");
+}
+
+void mouse(QWidget &widget, QEvent::Type type, QPointF position, Qt::MouseButton trigger = Qt::NoButton,
+           Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+{
+    QMouseEvent event(type, position, widget.mapToGlobal(position), trigger, trigger, modifiers);
+    QApplication::sendEvent(&widget, &event);
+}
+
+void click(QWidget &widget, QPointF position)
+{
+    mouse(widget, QEvent::MouseButtonPress, position, Qt::LeftButton);
+    mouse(widget, QEvent::MouseButtonRelease, position, Qt::LeftButton);
+}
+
+void escape(QWidget &widget)
+{
+    QKeyEvent key(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+    QApplication::sendEvent(&widget, &key);
+}
+
+void write(const QString &path, const QByteArray &contents)
+{
+    QFile file(path);
+    check(file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size(), "write fixture");
+}
+
+QStringList fixtures(QTemporaryDir &dir)
+{
+    const auto stl = dir.filePath(QStringLiteral("plate.stl"));
+    const auto obj = dir.filePath(QStringLiteral("plate.obj"));
+    const auto step = dir.filePath(QStringLiteral("box.step"));
+    const auto mf = dir.filePath(QStringLiteral("tetra.3mf"));
+    write(stl, "solid plate\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 2 0 0\nvertex 2 3 0\n"
+          "endloop\nendfacet\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 2 3 0\nvertex 0 3 0\n"
+          "endloop\nendfacet\nendsolid plate\n");
+    write(dir.filePath(QStringLiteral("plate.mtl")), "newmtl red\nKd 0.83137 0.01569 0.04314\n");
+    write(obj, "mtllib plate.mtl\nusemtl red\nv 0 0 0\nv 2 0 0\nv 2 3 0\nv 0 3 0\nf 1 2 3 4\n");
+    STEPControl_Writer writer;
+    check(writer.Transfer(BRepPrimAPI_MakeBox(2, 3, 4).Shape(), STEPControl_AsIs) == IFSelect_RetDone,
+          "transfer test STEP");
+    std::ostringstream stream;
+    check(writer.WriteStream(stream) == IFSelect_RetDone, "write STEP fixture");
+    write(step, QByteArray::fromStdString(stream.str()));
+    const auto library = Lib3MF::CWrapper::loadLibrary();
+    const auto model = library->CreateModel();
+    model->SetUnit(Lib3MF::eModelUnit::Inch);
+    const auto mesh = model->AddMeshObject();
+    const std::vector<Lib3MF::sPosition> points{{{0,0,0}},{{1,0,0}},{{0,1,0}},{{0,0,1}}};
+    const std::vector<Lib3MF::sTriangle> faces{{{0,2,1}},{{0,1,3}},{{0,3,2}},{{1,2,3}}};
+    mesh->SetGeometry(points, faces);
+    model->AddBuildItem(mesh.get(), library->GetIdentityTransform());
+    std::vector<Lib3MF_uint8> archive;
+    model->QueryWriter("3mf")->WriteToBuffer(archive);
+    write(mf, QByteArray(reinterpret_cast<const char *>(archive.data()), qsizetype(archive.size())));
+    const auto gltf = dir.filePath(QStringLiteral("asset.gltf"));
+    write(gltf, R"({
+        "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],
+        "nodes":[{"mesh":0}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}],
+        "buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"}],
+        "bufferViews":[{"buffer":0,"byteLength":36}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
+                     "min":[0,0,0],"max":[1,1,0]}]
+    })");
+    return {step, stl, obj, mf, gltf};
+}
+
+void checkLayout(ViewerWindow &window)
+{
+    auto &stage = control<QWidget>(window, "stage");
+    std::vector<const QWidget *> visible;
+    for (const auto *name : {"toolbar", "unitBadge", "orientationCube", "inspector", "statsInspectorA",
+                             "statsInspectorB", "partsA", "partsB", "placeholderA", "placeholderB"}) {
+        const auto &widget = control<QWidget>(window, name);
+        if (!widget.isVisible())
+            continue;
+        check(stage.rect().contains(widget.geometry()), "layout keeps overlays inside the stage");
+        for (const auto *other : visible)
+            if (widget.geometry().intersects(other->geometry()))
+                throw std::runtime_error(QStringLiteral("%1 at %2 width %3 overlaps %4 at %5 width %6 in stage %7")
+                    .arg(widget.objectName()).arg(widget.x()).arg(widget.width())
+                    .arg(other->objectName()).arg(other->x()).arg(other->width()).arg(stage.width()).toStdString());
+        visible.push_back(&widget);
+    }
+    const auto &unit = control<QWidget>(window, "unitBadge");
+    const auto &cube = control<QWidget>(window, "orientationCube");
+    const auto &divider = control<QWidget>(window, "compareDivider");
+    const auto &toolbar = control<QWidget>(window, "toolbar");
+    check(unit.x() > stage.width() / 2 && unit.y() <= 12, "unit is top-right");
+    check(cube.x() > stage.width() / 2 && cube.y() > stage.height() / 2, "cube is bottom-right");
+    if (divider.isVisible() && stage.width() >= 960)
+        check(divider.width() == 1 && divider.y() == toolbar.geometry().bottom() + 10,
+              "vertical compare divider starts below toolbar with a gap");
+}
+
+void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths, bool native)
+{
+    auto &compare = control<QToolButton>(window, "compareTool");
+    auto &exportTool = control<QToolButton>(window, "exportTool");
+    check(!exportTool.isEnabled(), "export requires an active model");
+    std::vector<QToolButton *> slicerButtons;
+    for (const auto &slicer : installedSlicers()) {
+        auto *tool = window.findChild<QToolButton *>(QStringLiteral("slicerTool") + slicer.id);
+        check(tool && tool->iconSize() == exportTool.iconSize() && !tool->isEnabled(),
+              "installed slicer matches the toolbar icon size and needs an active file");
+        check(tool->text() == slicer.name && tool->toolTip().contains(slicer.name), "installed slicer displays its name");
+        slicerButtons.push_back(tool);
+        if (native)
+            check(!tool->icon().isNull(), "installed slicer shows its logo");
+    }
+    const auto exportMenu = [&] {
+        QStringList options;
+        QTimer probe;
+        probe.setSingleShot(true);
+        QObject::connect(&probe, &QTimer::timeout, &window, [&] {
+            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                const auto &toolbar = control<QWidget>(window, "toolbar");
+                const auto belowToolbar = toolbar.mapToGlobal(QPoint(0, toolbar.height() + 4));
+                if (menu->objectName() != QStringLiteral("exportFormats") || menu->y() != belowToolbar.y()) {
+                    menu->close();
+                    return;
+                }
+                for (const auto *action : menu->actions())
+                    options.push_back(action->text());
+                menu->close();
+            }
+        });
+        probe.start(0);
+        exportTool.click();
+        return options;
+    };
+    auto &settingsTool = control<QToolButton>(window, "settingsTool");
+    auto &settingsOk = control<QToolButton>(window, "settingsOk");
+    auto &emptyCard = control<QWidget>(window, "placeholderA");
+    check(control<QToolButton>(window, "openModelA").focusPolicy() == Qt::TabFocus, "open model uses keyboard focus");
+    for (const auto size : {QSize(1080, 730), QSize(600, 390)}) {
+        window.resize(size);
+        QApplication::processEvents();
+        for (const auto *tool : slicerButtons) {
+            check(tool->toolButtonStyle() == exportTool.toolButtonStyle() && tool->height() == exportTool.height(),
+                  "slicer labels follow the responsive toolbar layout");
+            if (size.width() == 600)
+                check(tool->toolButtonStyle() == Qt::ToolButtonIconOnly, "narrow toolbar shows slicer icons");
+        }
+        const auto center = emptyCard.geometry().center();
+        check((center - viewport.paneRect(0).center()).manhattanLength() <= 2, "empty pane card is centered");
+        settingsTool.click();
+        check(emptyCard.geometry().center() == center, "Settings leaves the empty card centered");
+        checkLayout(window);
+        settingsOk.click();
+        check(!settingsTool.isChecked(), "OK closes Settings");
+    }
+    check(!window.findChild<QToolButton *>(QStringLiteral("paneA"))
+          && !window.findChild<QToolButton *>(QStringLiteral("paneB")), "compare uses no pane badges");
+    auto &measureTool = control<QToolButton>(window, "measureTool");
+    auto &measurePanel = control<QWidget>(window, "measurePanel");
+    auto &target = control<QLabel>(window, "measurementTarget");
+    auto &value = control<QLabel>(window, "measurementValue");
+    auto &partsA = control<QWidget>(window, "partsA");
+    auto &partsB = control<QWidget>(window, "partsB");
+    auto &notice = control<QLabel>(window, "notice");
+    auto &unit = control<QToolButton>(window, "unitBadge");
+    auto &dimensionA = control<QWidget>(window, "dimensionA");
+    auto &dimensionB = control<QWidget>(window, "dimensionB");
+
+    compare.click();
+    check(control<QWidget>(window, "openModelB").isVisible(), "manual compare has an empty B slot");
+    window.resize(600, 390);
+    settle();
+    checkLayout(window);
+    const auto emptyB = control<QWidget>(window, "placeholderB").geometry();
+    const auto emptyA = emptyCard.geometry();
+    settingsTool.click();
+    checkLayout(window);
+    check(control<QWidget>(window, "placeholderB").geometry() == emptyB && emptyCard.geometry() == emptyA,
+          "Settings leaves both stacked drop cards in place");
+    settingsOk.click();
+    drop(viewport, 1, {paths[0], paths[1]});
+    waitFor([&] { return partsA.isVisible() && control<QWidget>(window, "placeholderB").isHidden(); }, "STEP + STL loaded");
+    check(compare.isChecked() && !partsB.isVisible() && unit.text() == QStringLiteral("mm"),
+          "drop order and format-specific explorer");
+    waitFor([&] { return exportTool.isEnabled(); }, "loaded CAD enables export after tessellation");
+    const auto expanded = partsA.size();
+    auto *collapse = partsA.findChild<QToolButton *>(QStringLiteral("collapseParts"));
+    check(collapse != nullptr, "parts collapse control");
+    collapse->click();
+    check(partsA.width() == expanded.width() && partsA.height() < expanded.height(), "parts collapse vertically");
+    collapse->click();
+    check(partsA.size() == expanded, "parts restore expanded height");
+    auto &statsTool = control<QToolButton>(window, "statsTool");
+    auto &statistics = control<QLabel>(window, "statsVisibleParts");
+    auto &tree = control<QTreeWidget>(window, "partTreeA");
+    statsTool.click();
+    waitFor([&] { return statistics.isVisible() && statistics.text() == QStringLiteral("1"); }, "one visible STEP part");
+    check(control<QLabel>(window, "statsSolids").text() == QStringLiteral("1")
+          && control<QLabel>(window, "statsFaces").text() == QStringLiteral("6"), "STEP solids and faces");
+    auto &statsA = control<QScrollArea>(window, "statsInspectorA");
+    auto &statsB = control<QScrollArea>(window, "statsInspectorB");
+    check(statsA.isVisible() && statsB.isVisible() && viewport.paneRect(0).contains(statsA.geometry())
+          && viewport.paneRect(1).contains(statsB.geometry()), "stacked comparison shows stats in both panes");
+    check(control<QLabel>(window, "statisticsTitle").text() == QStringLiteral("Model Statistics")
+          && control<QLabel>(window, "statisticsTitleB").text() == QStringLiteral("Model Statistics"), "shared compare stats title");
+    waitFor([&] { return control<QLabel>(window, "statsMeshesB").text() == QStringLiteral("1"); }, "compare B mesh stats");
+    checkLayout(window);
+    tree.setCurrentItem(tree.topLevelItem(0));
+    const auto toggle = [&] {
+        QKeyEvent key(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+        QApplication::sendEvent(&tree, &key);
+    };
+    toggle();
+    waitFor([&] { return statistics.isVisible() && statistics.text() == QStringLiteral("0"); }, "hidden part leaves stats");
+    toggle();
+    waitFor([&] { return statistics.isVisible() && statistics.text() == QStringLiteral("1"); }, "part restored to stats");
+    statsTool.click();
+    drop(viewport, 0, {paths[0], paths[1], paths[2]});
+    check(notice.isVisible() && partsA.isVisible(), "three-file drop gives feedback without replacement");
+    checkLayout(window);
+    drop(viewport, 1, {paths[2] + QStringLiteral(".txt")});
+    check(notice.text().contains(QStringLiteral(".txt")) && partsA.isVisible(), "unsupported-file feedback");
+
+    window.resize(1080, 730);
+    settle();
+    check(viewport.paneRect(1).top() == 0, "wide comparison is horizontal");
+    statsTool.click();
+    check(viewport.paneRect(0).contains(statsA.geometry()) && viewport.paneRect(1).contains(statsB.geometry()),
+          "horizontal comparison keeps stats in both panes");
+    waitFor([&] { return control<QLabel>(window, "statisticsTitle").height() <= 40; },
+            "CAD statistics title stays compact");
+    checkLayout(window);
+    statsTool.click();
+    viewport.orient(0, {0,0,1});
+    viewport.orient(1, {0,0,1});
+    measureTool.click();
+    check(measurePanel.isVisible(), "measurement tool opens inspector");
+    const auto dragModel = [&](QPointF from, QPointF to, Qt::MouseButton button, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+        mouse(viewport, QEvent::MouseButtonPress, from, button, modifiers);
+        mouse(viewport, QEvent::MouseMove, to, button, modifiers);
+        mouse(viewport, QEvent::MouseButtonRelease, to, button, modifiers);
+    };
+    const auto modelCenter = viewport.project(0, {1,1.5f,4});
+    const auto beforeOrbit = viewport.orientation(0);
+    dragModel(modelCenter, modelCenter + QPointF(42, 22), Qt::LeftButton);
+    check(viewport.orientation(0) != beforeOrbit && target.text() == QStringLiteral("Select a feature"),
+          "drag rotates without selecting during measurement");
+    viewport.orient(0, {0,0,1});
+    click(viewport, viewport.project(0, {1,1.5f,4}));
+    waitFor([&] { return target.text() == QStringLiteral("Select second feature") && dimensionA.isVisible(); },
+            "first STEP contact locks A");
+    const auto beforePan = viewport.project(0, {1,1.5f,4});
+    dragModel(beforePan, beforePan + QPointF(28, -24), Qt::LeftButton, Qt::ShiftModifier);
+    check(viewport.project(0, {1,1.5f,4}) != beforePan && target.text() == QStringLiteral("Select second feature"),
+          "shift drag pans and preserves the selected feature");
+    auto &finish = control<QToolButton>(window, "finishMeasurement");
+    auto &measureInspector = control<QScrollArea>(window, "inspector");
+    QApplication::processEvents();
+    check(finish.isVisible() && finish.isEnabled() && measureInspector.verticalScrollBar()->maximum() == 0,
+          "measurement shows Finish in a compact panel");
+    click(finish, finish.rect().center());
+    check(target.text() == QStringLiteral("Select a feature") && !dimensionA.isVisible(),
+          "Finish ends an incomplete measurement and releases its pane");
+    viewport.fit(0);
+    viewport.orient(0, {0,0,1});
+    click(viewport, viewport.project(0, {1,1.5f,4}));
+    waitFor([&] { return target.text() == QStringLiteral("Select second feature"); }, "select A again");
+    auto b = viewport.project(1, {1,1.5f,0});
+    mouse(viewport, QEvent::MouseMove, b);
+    click(viewport, b);
+    settle();
+    check(viewport.cursor().shape() == Qt::ArrowCursor && viewport.activeSide() == 0 && !dimensionB.isVisible(),
+          "locked A ignores B cursor, hover and click");
+    window.resize(935, 550);
+    settle();
+    check(viewport.paneRect(1).left() == 0 && viewport.paneRect(1).top() > 0, "narrow comparison stacks");
+    b = viewport.project(1, {1,1.5f,0});
+    mouse(viewport, QEvent::MouseMove, b);
+    click(viewport, b);
+    check(viewport.activeSide() == 0 && target.text() == QStringLiteral("Select second feature"), "resize preserves A lock");
+    escape(viewport);
+    waitFor([&] { return target.text() == QStringLiteral("Select a feature") && !dimensionA.isVisible(); }, "Escape releases A");
+
+    click(viewport, viewport.project(1, {0.005f,0.005f,0}));
+    // Move to the other pane before the worker has returned the first contact.
+    auto a = viewport.project(0, {1,1.5f,4});
+    mouse(viewport, QEvent::MouseMove, a);
+    waitFor([&] { return target.text() == QStringLiteral("Select second feature") && dimensionB.isVisible(); },
+            "first mesh contact locks B when the cursor leaves");
+    mouse(viewport, QEvent::MouseMove, a);
+    click(viewport, a);
+    settle();
+    check(viewport.cursor().shape() == Qt::ArrowCursor && viewport.activeSide() == 1 && !dimensionA.isVisible(),
+          "locked B ignores A cursor, hover and click");
+    click(viewport, viewport.project(1, {1.995f,2.995f,0}));
+    waitFor([&] { return value.isVisible() && value.text().contains(QStringLiteral("3.606")); },
+            "paired mesh points produce a distance");
+    mouse(viewport, QEvent::MouseMove, a);
+    check(viewport.cursor().shape() == Qt::CrossCursor, "completion releases B lock");
+
+    click(viewport, viewport.project(1, {0.45f,0.005f,0}));
+    waitFor([&] { return control<QToolButton>(window, "finishMeasurement").isEnabled(); },
+            "first straight edge accepts a second hit");
+    click(viewport, viewport.project(1, {1.55f,2.995f,0}));
+    waitFor([&] { return value.text() == QStringLiteral("Distance 3.000\nAngle 0.000°"); },
+            "parallel-edge distance is independent of the hit positions");
+    auto &decimalPlaces = control<QComboBox>(window, "decimalPlacesSetting");
+    settingsTool.click();
+    decimalPlaces.setCurrentIndex(1);
+    settingsOk.click();
+    measureTool.click();
+    check(value.text() == QStringLiteral("Distance 3.0\nAngle 0.0°"), "measurements use the configured precision");
+    settingsTool.click();
+    decimalPlaces.setCurrentIndex(3);
+    settingsOk.click();
+    measureTool.click();
+
+    click(viewport, viewport.project(1, {1,0.005f,0}));
+    waitFor([&] { return finish.isEnabled(); }, "one edge shows length and allows Finish");
+    click(finish, finish.rect().center());
+    check(!finish.isEnabled() && target.text() == QStringLiteral("Select a feature"), "Finish releases single-feature lock");
+    click(viewport, viewport.project(1, {1,0.005f,0}));
+    waitFor([&] { return finish.isEnabled(); }, "B can start a new measurement");
+    compare.click();
+    check(!compare.isChecked() && target.text() == QStringLiteral("Select a feature") && !dimensionB.isVisible(),
+          "closing B cancels its pending measurement");
+    compare.click();
+    check(control<QWidget>(window, "placeholderB").isHidden(), "manual compare preserves B");
+
+    click(viewport, viewport.project(0, {1,1.5f,4}));
+    waitFor([&] { return target.text() == QStringLiteral("Select second feature"); }, "A re-locks");
+    drop(viewport, 0, {paths[2]});
+    waitFor([&] { return partsA.isHidden() && control<QWidget>(window, "placeholderA").isHidden(); },
+            "single drop replaces hovered pane and hides STEP explorer");
+    check(target.text() == QStringLiteral("Select a feature"), "replacement cancels the bound measurement");
+
+    window.resize(1080, 730);
+    settle();
+    bool sawMediumResolution = false;
+    const auto scaleChanged = QObject::connect(&viewport, &QRhiWidget::fixedColorBufferSizeChanged, &window,
+        [&](QSize pixels) { sawMediumResolution |= !pixels.isEmpty(); });
+    drop(viewport, 1, {paths[2], paths[3]});
+    waitFor([&] { return control<QWidget>(window, "placeholderA").isHidden()
+                      && control<QWidget>(window, "placeholderB").isHidden(); }, "OBJ + 3MF loaded");
+    QObject::disconnect(scaleChanged);
+    check(sawMediumResolution || viewport.renderScale() == 0.75f, "adaptive starts with a reduced buffer");
+    viewport.activate(1);
+    check(unit.text() == QStringLiteral("in"), "3MF unit follows the active pane");
+    viewport.activate(0);
+    if (native) {
+        waitFor([&] { return viewport.renderScale() == 1.0f; }, "adaptive restores native display resolution");
+        settle();
+    }
+    statsTool.click();
+    auto &openEdges = control<QLabel>(window, "statsBoundaryEdges");
+    if (native)
+        check(openEdges.isVisible() && openEdges.text() == QStringLiteral("4"), "mesh stats are ready on first open");
+    waitFor([&] { return openEdges.isVisible() && openEdges.text() == QStringLiteral("4"); }, "mesh open edges");
+    check(control<QLabel>(window, "statsMeshes").text() == QStringLiteral("1"), "mesh count");
+    check(control<QLabel>(window, "statsUniqueMeshes").text() == QStringLiteral("1")
+          && control<QLabel>(window, "statsDiagonal").text() == QStringLiteral("3.606"), "mesh counts and diagonal");
+    auto &bounds = control<QLabel>(window, "statsBounds");
+    check(bounds.text() == QStringLiteral("X 2.000\nY 3.000\nZ 0.000"), "complete mesh bounding box");
+    control<QToolButton>(window, "statsBoundsCopy").click();
+    check(QApplication::clipboard()->text() == bounds.text(), "bounding box copies directly to the clipboard");
+    statsTool.click();
+    if (native) {
+        viewport.orient(0, {0,0,1});
+        waitFor([&] { return viewport.renderScale() == 1.0f; }, "mesh reaches native resolution");
+        const auto onFace = viewport.project(0, {0.7f,1.5f,0});
+        const auto onDiagonal = viewport.project(0, {1,1.5f,0});
+        const auto sample = [&](const QImage &image, QPointF point) {
+            return image.pixelColor((point * viewport.devicePixelRatioF()).toPoint());
+        };
+        const auto solid = sample(viewport.grabFramebuffer(), onFace);
+        viewport.setDisplay(0, Display::Xray);
+        const auto xray = viewport.grabFramebuffer();
+        const auto translucent = sample(xray, onFace);
+        check(translucent.red() > ui::dark.scene.red() && translucent.red() < solid.red(),
+              "X-ray shows a translucent surface");
+        const auto pixel = (onDiagonal * viewport.devicePixelRatioF()).toPoint();
+        for (int dy = -2; dy <= 2; ++dy)
+            for (int dx = -2; dx <= 2; ++dx)
+                check(xray.pixelColor(pixel + QPoint(dx,dy)) == translucent, "X-ray omits triangle edges");
+        viewport.setDisplay(0, Display::Solid);
+    }
+    viewport.activate(1);
+    drop(viewport, 1, {paths[1] + QStringLiteral(".stl")});
+    auto &errorB = control<QLabel>(window, "loadStatusB");
+    waitFor([&] { return errorB.isVisible() && errorB.toolTip().startsWith(QStringLiteral("Could not open")); },
+            "file error appears in the target pane");
+    check(unit.text() == QStringLiteral("in") && control<QWidget>(window, "placeholderA").isHidden(),
+          "a failed replacement keeps both loaded models");
+    checkLayout(window);
+    drop(viewport, 1, {paths[3]});
+    waitFor([&] { return control<QWidget>(window, "placeholderB").isHidden(); }, "replacement clears pane error");
+    control<QToolButton>(window, "sectionTool").click();
+    auto &selectSection = control<QToolButton>(window, "selectSectionFace");
+    check(selectSection.isChecked(), "Section starts with face selection active");
+    control<QToolButton>(window, "XY").click();
+    auto &offset = control<QSlider>(window, "sectionOffset");
+    check(offset.value() == 500 && offset.isEnabled(), "axis section starts at the model center");
+    offset.setValue(offset.minimum());
+    check(std::abs(viewport.clipPlane(1)->point.z()) < 1e-5,
+          "minimum section offset reaches the first model surface");
+    offset.setValue(offset.maximum());
+    check(std::abs(viewport.clipPlane(1)->point.z() - 25.4f) < 1e-4,
+          "maximum section offset reaches the last model surface");
+    offset.setValue(offset.maximum() - 1);
+    check(viewport.clipPlane(1)->point.z() < 25.4f && viewport.clipPlane(1)->point.z() > 25.3f,
+          "section moves immediately inside the end of the slider without a dead range");
+    offset.setValue(200);
+    auto &invert = control<QToolButton>(window, "invertSection");
+    invert.click();
+    check(invert.isChecked() && offset.value() == 200, "invert preserves section offset");
+    viewport.activate(0);
+    check(!invert.isChecked() && !offset.isEnabled(), "section state is independent");
+    viewport.activate(1);
+    check(invert.isChecked() && offset.value() == 200, "section state follows B");
+
+    control<QToolButton>(window, "clearSection").click();
+    viewport.orient(1, {1,-1,1});
+    auto &cube = control<QWidget>(window, "orientationCube");
+    selectSection.click();
+    settle();
+    const auto cubePoint = [&](QVector3D point) {
+        const auto view = viewport.orientation(1).conjugated().rotatedVector(point);
+        return QPointF(cube.width()*0.5, cube.height()*0.52)
+            + QPointF(view.x(), -view.y()) * (cube.width()*0.216);
+    };
+    mouse(cube, QEvent::MouseMove, cubePoint({0,0,1}));
+    const auto faceImage = cube.grab().toImage();
+    for (const auto point : {QVector3D(-0.75f,0,1), QVector3D(0.75f,0,1)})
+        check(faceImage.pixelColor((cubePoint(point) * faceImage.devicePixelRatio()).toPoint()) == ui::faceHighlight,
+              "section hover fills the entire cube face");
+    const auto sectionCamera = viewport.orientation(1);
+    // An outer tile still selects the flat face, rather than an edge view.
+    click(cube, cubePoint({0.75f,0,1}));
+    check(!selectSection.isChecked() && viewport.clipPlane(1)
+          && viewport.clipPlane(1)->normal == QVector3D(0,0,1)
+          && std::abs(viewport.clipPlane(1)->point.z() - 12.7f) < 1e-4
+          && viewport.orientation(1) == sectionCamera && !viewport.clipPlane(0),
+          "cube face sets the active pane's centered section without rotating the camera");
+    control<QToolButton>(window, "clearSection").click();
+    viewport.orient(0, {0,0,1});
+    viewport.orient(1, {0,1,1});
+    const auto otherCamera = viewport.orientation(1);
+    viewport.activate(0);
+    selectSection.click();
+    const auto faceCenter = viewport.project(0, {1,1.5f,0});
+    mouse(viewport, QEvent::MouseMove, faceCenter);
+    if (native) {
+        waitFor([&] { return viewport.renderScale() == 1.0f; }, "adaptive resolution reaches native scale");
+        waitFor([&] {
+            const auto picture = viewport.grabFramebuffer();
+            for (const auto point : {QVector3D(0.5f,0.75f,0), QVector3D(1.5f,2.25f,0), QVector3D(0.5f,2.25f,0)})
+                if (picture.pixelColor((viewport.project(0, point) * viewport.devicePixelRatioF()).toPoint())
+                    != ui::lightFaceHover)
+                    return false;
+            return true;
+        }, "section hover fills the red model face with contrasting light gray");
+        const auto capture = qEnvironmentVariable("APIUM_TEST_CAPTURE");
+        if (!capture.isEmpty())
+            check(window.grab().save(capture), "save native viewer capture");
+    }
+    click(viewport, faceCenter);
+    waitFor([&] { return !selectSection.isChecked() && viewport.clipPlane(0).has_value(); },
+            "Section accepts the clicked model face");
+    check(!offset.isEnabled() && std::abs(viewport.clipPlane(0)->point.z()) < 1e-5,
+          "flat model keeps the selected face plane and disables its zero-width offset range");
+    control<QToolButton>(window, "clearSection").click();
+    control<QToolButton>(window, "alignTool").click();
+    click(viewport, viewport.project(0, {1,1.5f,0}));
+    waitFor([&] { return !control<QToolButton>(window, "alignTool").isChecked(); }, "Align accepts the clicked planar face");
+    check(viewport.orientation(0).rotatedVector({0,0,1}).z() > 0.999f && viewport.orientation(1) == otherCamera,
+          "Align changes only its picked pane");
+    viewport.setLinked(false);
+    viewport.orient(0, {0,0,1});
+    viewport.orient(1, {0,-1,0});
+    viewport.activate(0);
+    settle();
+    const auto beforeSnap = viewport.orientation(0);
+    // With Top square-on, the right middle tile chooses the +X,+Z edge view.
+    click(cube, cube.rect().center() + QPoint(cube.width() * 16 / 100, 2));
+    const auto axis = QVector3D(1,0,1).normalized();
+    check(viewport.orientation(0) == beforeSnap, "cube click starts animation without an immediate jump");
+    QElapsedTimer snapClock;
+    snapClock.start();
+    waitFor([&] { return snapClock.elapsed() >= 40; }, "advance snap animation");
+    check(viewport.orientation(0) != beforeSnap
+          && QVector3D::dotProduct(viewport.orientation(0).rotatedVector({0,0,1}), axis) < 0.9999f,
+          "cube snap passes through an intermediate angle");
+    waitFor([&] {
+        return snapClock.elapsed() >= 180
+            && QVector3D::dotProduct(viewport.orientation(0).rotatedVector({0,0,1}), axis) > 0.99999f;
+    }, "fast cube snap finishes");
+    for (int side : {0, 1})
+        check(QVector3D::dotProduct(viewport.orientation(side).rotatedVector({0,0,1}), axis) > 0.999f,
+              "45 degree cube tile sets both cameras when unlinked");
+    const auto from = QPointF(cube.rect().center());
+    const auto startOrientation = viewport.orientation(0);
+    const auto pivot = viewport.project(0, {1,1.5f,0});
+    mouse(cube, QEvent::MouseButtonPress, from, Qt::LeftButton);
+    check(viewport.orientation(0) == startOrientation, "mouse press does not snap before dragging");
+    const auto to = from + QPointF(25, 16);
+    QMouseEvent drag(QEvent::MouseMove, to, cube.mapToGlobal(to), Qt::NoButton, Qt::LeftButton, Qt::NoModifier);
+    QApplication::sendEvent(&cube, &drag);
+    const auto draggedOrientation = viewport.orientation(0);
+    check(draggedOrientation != startOrientation, "gimbal drag rotates the active pane");
+    check(std::abs(QQuaternion::dotProduct(viewport.orientation(1), draggedOrientation)) > 0.99999f,
+          "gimbal drag rotates the other pane to the same angle");
+    check((viewport.project(0, {1,1.5f,0}) - pivot).manhattanLength() < 0.1, "gimbal drag keeps the model centered");
+    mouse(cube, QEvent::MouseButtonRelease, to, Qt::LeftButton);
+    check(viewport.orientation(0) == draggedOrientation, "releasing a drag keeps the angled view");
+    viewport.orient(0, {0,0,-1}, true);
+    viewport.orient(1, {0,0,-1}, true);
+    snapClock.restart();
+    waitFor([&] { return snapClock.elapsed() >= 40; }, "advance interrupted snap");
+    viewport.orbitFromCube({8,4});
+    const auto interrupted = viewport.orientation(0);
+    snapClock.restart();
+    waitFor([&] { return snapClock.elapsed() >= 200; }, "wait past interrupted snap duration");
+    check(viewport.orientation(0) == interrupted && viewport.orientation(1) == interrupted,
+          "manual orbit cancels the snap immediately and keeps control after its previous end time");
+
+    viewport.orient(0, {1,-1,1});
+    settle();
+    const auto project = [&](QVector3D point) {
+        const auto view = viewport.orientation(0).conjugated().rotatedVector(point);
+        return QPointF(cube.width()*0.5, cube.height()*0.52)
+            + QPointF(view.x(), -view.y()) * (cube.width()*0.216);
+    };
+    const auto front = project({0.75f,-1,0.75f});
+    mouse(cube, QEvent::MouseMove, front);
+    const auto highlight = cube.grab().toImage();
+    for (const auto p : {front, project({1,-0.75f,0.75f}), project({0.75f,-0.75f,1})}) {
+        const auto pixel = (p * highlight.devicePixelRatio()).toPoint();
+        bool filled = false;
+        const int radius = qRound(2 * highlight.devicePixelRatio());
+        for (int dy = -radius; dy <= radius; ++dy)
+            for (int dx = -radius; dx <= radius; ++dx)
+                filled |= highlight.pixelColor(pixel + QPoint(dx, dy)) == ui::cube.hover;
+        check(filled, "hover highlights all visible corner tiles");
+    }
+
+    control<QToolButton>(window, "settingsTool").click();
+    auto &settings = control<QWidget>(window, "settingsPanel");
+    const auto combos = settings.findChildren<QComboBox *>();
+    check(combos.size() == 6, "settings controls");
+    auto &decimals = control<QComboBox>(window, "decimalPlacesSetting");
+    check(decimals.currentIndex() == 3, "three decimal places by default");
+    decimals.setCurrentIndex(2);
+    check(QSettings().value(QStringLiteral("decimalPlaces")).toInt() == 2, "decimal precision is persisted");
+    auto &resolution = control<QComboBox>(window, "resolutionSetting");
+    check(resolution.currentText() == QStringLiteral("Adaptive"), "adaptive resolution is the default");
+    resolution.setCurrentIndex(1);
+    check(viewport.renderScale() == 0.75f && !viewport.fixedColorBufferSize().isEmpty(), "medium resolution scales the buffer");
+    resolution.setCurrentIndex(2);
+    check(viewport.renderScale() == 1.0f && viewport.fixedColorBufferSize().isEmpty(), "high resolution uses the native buffer");
+    resolution.setCurrentIndex(0);
+    viewport.activate(0);
+    check(unit.text() == QStringLiteral("—"), "OBJ starts unitless");
+    combos[3]->setCurrentIndex(combos[3]->findData(QStringLiteral("mm")));
+    check(unit.text() == QStringLiteral("mm*"), "assumed units are marked");
+    viewport.activate(1);
+    check(unit.text() == QStringLiteral("in"), "assumed unit leaves 3MF source unit intact");
+    for (const auto extent : {QSize(600,390), QSize(959,450), QSize(960,450), QSize(1440,840)}) {
+        window.resize(extent);
+        for (int lang : {1, 3, 4, 0}) {
+            combos[1]->setCurrentIndex(lang);
+            const auto translated = lang == 1 ? QStringLiteral("Einstellungen") : lang == 3 ? QStringLiteral("Paramètres")
+                : lang == 4 ? QStringLiteral("设置") : QStringLiteral("Settings");
+            check(control<QToolButton>(window, "settingsTool").text() == translated, "language applies immediately");
+            for (int theme : {0, 1}) {
+                combos[0]->setCurrentIndex(theme);
+                QApplication::processEvents();
+                checkLayout(window);
+                if (native && extent.width() == 1440 && lang == 0)
+                    for (const auto *tool : slicerButtons)
+                        check(tool->toolButtonStyle() == Qt::ToolButtonTextUnderIcon,
+                              "wide toolbar shows names below the slicer logos");
+            }
+        }
+    }
+    compare.click();
+    drop(viewport, 0, {paths[4], paths[1]});
+    waitFor([&] { return compare.isChecked() && control<QWidget>(window, "placeholderA").isHidden()
+                      && control<QWidget>(window, "placeholderB").isHidden() && unit.text() == QStringLiteral("m"); },
+            "dropping glTF and STL reopens Compare with the glTF in A");
+    check(partsA.isHidden() && partsB.isHidden(), "imported assets use mesh overlays");
+    if (native) {
+        waitFor([&] { return viewport.renderScale() == 1.0f; }, "imported assets reach native resolution");
+        const auto picture = viewport.grabFramebuffer();
+        check(!picture.isNull() && picture.width() >= viewport.width(), "native renderer produces a full-resolution frame");
+    }
+
+    drop(viewport, 0, {paths[0], paths[1]});
+    waitFor([&] { return partsA.isVisible() && control<QWidget>(window, "placeholderB").isHidden()
+                      && exportTool.isEnabled(); }, "STEP and STL ready in compare");
+    const auto cadTargets = exportMenu();
+    check(cadTargets.contains(QStringLiteral("STL (*.stl)"))
+          && cadTargets.contains(QStringLiteral("STEP (*.step *.stp)")), "CAD toolbar export offers STEP and STL");
+    viewport.activate(1);
+    const auto meshTargets = exportMenu();
+    check(meshTargets.contains(QStringLiteral("STL (*.stl)"))
+          && !meshTargets.contains(QStringLiteral("STEP (*.step *.stp)")), "mesh toolbar export omits STEP");
+    statsTool.click();
+    waitFor([&] { return control<QLabel>(window, "statsDiagonalB").text() == QStringLiteral("3.61 mm"); },
+        "stats use the configured precision");
+    compare.click();
+    check(control<QLabel>(window, "statisticsTitle").text() == QStringLiteral("3D Model Statistics")
+          && !statsB.isVisible(), "single model CAD statistics title");
+    statsTool.click();
+    viewport.activate(0);
+}
+}
+
+int main(int argc, char **argv)
+{
+    QApplication app(argc, argv);
+    app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
+    app.setOrganizationName(QStringLiteral("ApiumViewerTests"));
+    app.setApplicationName(QStringLiteral("OverlayTests"));
+    QTemporaryDir directory;
+    QSettings::setDefaultFormat(QSettings::IniFormat);
+    QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, directory.path());
+    try {
+        const auto paths = fixtures(directory);
+        QElapsedTimer timer;
+        timer.start();
+        ViewerWindow window(timer, {});
+        auto *viewport = dynamic_cast<Viewport *>(window.findChild<QWidget *>(QStringLiteral("viewport")));
+        check(viewport != nullptr, "viewport");
+        const bool native = app.platformName() != QStringLiteral("minimal");
+        if (!native)
+            viewport->setApi(QRhiWidget::Api::Null);
+        window.show();
+        settle();
+        exercise(window, *viewport, paths, native);
+    } catch (const std::exception &error) {
+        std::cerr << error.what() << '\n';
+        return 1;
+    }
+}

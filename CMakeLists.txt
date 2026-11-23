@@ -111,6 +111,10 @@ if(BUILD_TESTING)
     target_include_directories(apium-model-tests PRIVATE ${OpenCASCADE_INCLUDE_DIR})
     target_link_libraries(apium-model-tests PRIVATE apium_model lib3mf::lib3mf TKPrim)
     add_test(NAME model COMMAND apium-model-tests)
+    add_executable(apium-viewer-tests tests/viewer_test.cpp)
+    target_include_directories(apium-viewer-tests PRIVATE ${OpenCASCADE_INCLUDE_DIR})
+    target_link_libraries(apium-viewer-tests PRIVATE apium_viewer lib3mf::lib3mf TKPrim)
+    add_test(NAME viewer COMMAND apium-viewer-tests -platform minimal)
 endif()
 
 install(TARGETS apium-3d-viewer
