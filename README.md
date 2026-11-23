@@ -14,7 +14,7 @@ To build from source follow the guide for your operating system:
 ---
 
 
-> [TIP]
+> [!TIP]
 > For easy setup and workflow use [Task](https://taskfile.dev/docs/installation).
 > 
 > ```sh
