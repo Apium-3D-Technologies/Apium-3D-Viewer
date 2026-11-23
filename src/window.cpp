@@ -590,7 +590,7 @@ void ViewerWindow::updatePickTarget()
 {
     cube_->setSectionPicking(pick_ == Pick::Section);
     const bool measuring = pick_ == Pick::Measure;
-    view_->setPicking(pick_ != Pick::None, measuring ? measureOwner_ : -1, measuring);
+    view_->setPicking(pick_ != Pick::None, measuring ? measureOwner_ : -1);
     if (measuring)
         for (int side : {0, 1})
             updateMeasureLines(side);

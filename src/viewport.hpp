@@ -30,7 +30,7 @@ public:
     void setContour(int side, std::vector<QVector3D> points);
     void setHover(int side, std::vector<QVector3D> points);
     void setFaceHover(int side, std::vector<QVector3D> triangles, QColor color = ui::lightFaceHover);
-    void setPicking(bool enabled, int pane = -1, bool orbitWhilePicking = false);
+    void setPicking(bool enabled, int pane = -1);
     void setSplit(bool enabled);
     void setLinked(bool enabled);
     void setColors(const ui::Colors &colors);
@@ -86,6 +86,7 @@ private:
         std::optional<Plane> clip;
         std::shared_ptr<const InstanceMask> visibility, selection;
         std::vector<QVector3D> contour, hover, faceHover;
+        std::vector<QVector3D> navigationPoints;
         QColor faceHoverColor = ui::lightFaceHover;
         std::uint64_t lineRevision = 0;
     };
@@ -96,7 +97,7 @@ private:
     std::array<QVariantAnimation, 2> snapAnimations_;
     std::array<QQuaternion, 2> snapFrom_, snapTo_;
     QPointF lastMouse_;
-    std::optional<QPointF> measurePress_;
+    std::optional<QPointF> pickPress_;
     QElapsedTimer navigationClock_, motionClock_;
     QVector3D spaceTranslation_, spaceRotation_;
     ui::Colors colors_ = ui::dark;
@@ -104,7 +105,6 @@ private:
     bool split_ = false;
     bool linked_ = true;
     bool picking_ = false;
-    bool orbitWhilePicking_ = false;
     int pickPane_ = -1, hoverSide_ = -1, dragSide_ = 0;
     bool error_ = false;
     bool diagnostics_ = false;
@@ -122,6 +122,7 @@ private:
     void cameraChanged();
     void stopSnapping();
     void constrainCamera(int side);
+    void updateNavigationPoints(int side);
     void syncCamera(int side);
     QRect rectangle(int side, QSize size) const;
     QMatrix4x4 viewProjection(int side, QRect rect) const;

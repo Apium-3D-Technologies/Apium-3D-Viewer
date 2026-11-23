@@ -335,6 +335,7 @@ Viewport::Viewport(bool diagnostics) : graphics_(std::make_unique<Graphics>()), 
         animation.setEasingCurve(QEasingCurve::OutCubic);
         connect(&animation, &QVariantAnimation::valueChanged, this, [this, side](const QVariant &value) {
             views_[side].camera.rotation = QQuaternion::slerp(snapFrom_[side], snapTo_[side], value.toFloat());
+            constrainCamera(side);
             navigationClock_.start();
             if (cameraUpdated)
                 cameraUpdated();
@@ -409,6 +410,7 @@ void Viewport::setScene(int side, std::shared_ptr<const Scene> scene, bool keepC
         const auto &other = views_[1 - side];
         view.camera = split_ && linked_ && other.scene ? other.camera : Camera{};
     }
+    updateNavigationPoints(side);
     if (side == 0 || split_ || !keepCamera)
         constrainCamera(side);
     update();
@@ -457,14 +459,13 @@ void Viewport::setFaceHover(int side, std::vector<QVector3D> triangles, QColor c
     ++views_[side].lineRevision;
     update();
 }
-void Viewport::setPicking(bool enabled, int pane, bool orbitWhilePicking)
+void Viewport::setPicking(bool enabled, int pane)
 {
-    if (picking_ == enabled && pickPane_ == pane && orbitWhilePicking_ == orbitWhilePicking)
+    if (picking_ == enabled && pickPane_ == pane)
         return;
-    measurePress_.reset();
+    pickPress_.reset();
     picking_ = enabled;
     pickPane_ = pane;
-    orbitWhilePicking_ = orbitWhilePicking;
     if (pane != hoverSide_)
         clearPickHover();
     const auto at = mapFromGlobal(QCursor::pos());
@@ -478,6 +479,8 @@ void Viewport::setSplit(bool enabled)
     if (!split_)
         activate(0);
     constrainCamera(0);
+    if (split_)
+        constrainCamera(1);
     update();
 }
 void Viewport::setLinked(bool enabled)
@@ -493,8 +496,11 @@ void Viewport::setColors(const ui::Colors &colors) { colors_ = colors; update();
 void Viewport::setInstances(int side, std::shared_ptr<const InstanceMask> visibility,
                             std::shared_ptr<const InstanceMask> selection)
 {
+    const bool visibilityChanged = views_[side].visibility != visibility;
     views_[side].visibility = std::move(visibility);
     views_[side].selection = std::move(selection);
+    if (visibilityChanged)
+        updateNavigationPoints(side);
     update();
 }
 
@@ -526,6 +532,7 @@ void Viewport::orient(int side, QVector3D towardViewer, bool animated)
         return;
     }
     views_[side].camera.rotation = rotation;
+    constrainCamera(side);
     if (cameraUpdated)
         cameraUpdated();
     update();
@@ -534,8 +541,10 @@ void Viewport::orbitFromCube(QPointF delta)
 {
     stopSnapping();
     navigationClock_.start();
-    for (int side = 0; side < (split_ ? 2 : 1); ++side)
+    for (int side = 0; side < (split_ ? 2 : 1); ++side) {
         views_[side].camera.rotation = orbitRotation(views_[side].camera.rotation, delta);
+        constrainCamera(side);
+    }
     if (cameraUpdated)
         cameraUpdated();
     update();
@@ -551,20 +560,74 @@ void Viewport::fit(int side)
     update();
 }
 
+void Viewport::updateNavigationPoints(int side)
+{
+    auto &view = views_[side];
+    auto &points = view.navigationPoints;
+    points.clear();
+    if (!view.scene)
+        return;
+    const auto &scene = *view.scene;
+    std::size_t total = 0;
+    for (std::size_t i = 0; i < scene.instances.size(); ++i)
+        if (visibleInstance(view.visibility.get(), i))
+            total += scene.meshes[scene.instances[i].mesh].triangles.size() / 3;
+    if (!total)
+        return;
+
+    // Sample the surface once per visible scene, so navigation never scans a mesh.
+    constexpr std::size_t maxPoints = 192;
+    const auto stride = (total - 1) / maxPoints + 1;
+    std::size_t next = 0, first = 0;
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        if (!visibleInstance(view.visibility.get(), i))
+            continue;
+        const auto &instance = scene.instances[i];
+        const auto &mesh = scene.meshes[instance.mesh];
+        const auto end = first + mesh.triangles.size() / 3;
+        for (; next < end; next += stride) {
+            const auto at = (next - first) * 3;
+            const auto point = (mesh.vertices[mesh.triangles[at]].point()
+                + mesh.vertices[mesh.triangles[at + 1]].point()
+                + mesh.vertices[mesh.triangles[at + 2]].point()) / 3;
+            points.push_back(instance.transform.map(point));
+        }
+        first = end;
+    }
+}
+
 void Viewport::constrainCamera(int side)
 {
     auto &view = views_[side];
     auto &camera = view.camera;
     camera.zoom = std::clamp(camera.zoom, minZoom, maxZoom);
-    if (!view.scene)
+    if (view.navigationPoints.empty())
         return;
 
-    const auto frame = projectionHalfExtents(rectangle(side, size()), camera.zoom);
-    // Leave room to inspect the model near the viewport edges at any angle.
-    // A rotating AABB must not pull the pan back toward the center.
-    const float x = frame.x() + 0.85f;
-    const float y = frame.y() + 0.85f;
-    camera.pan = {std::clamp(camera.pan.x(), -x, x), std::clamp(camera.pan.y(), -y, y)};
+    const auto frame = projectionHalfExtents(paneRect(side), camera.zoom) * 0.97f;
+    const auto axes = screenAxes(camera.rotation);
+    auto closest = camera.pan;
+    float distance = std::numeric_limits<float>::infinity();
+    const bool clipped = view.clip && std::ranges::any_of(view.navigationPoints, [&](QVector3D point) {
+        return view.clip->distance(point) <= 0;
+    });
+    for (auto point : view.navigationPoints) {
+        if (clipped && view.clip->distance(point) > 0)
+            continue;
+        point = (point - view.center) / view.radius;
+        const float x = QVector3D::dotProduct(point, axes.right);
+        const float y = QVector3D::dotProduct(point, axes.up);
+        const QVector2D candidate(std::clamp(camera.pan.x(), x - frame.x(), x + frame.x()),
+                                  std::clamp(camera.pan.y(), y - frame.y(), y + frame.y()));
+        const float difference = (candidate - camera.pan).lengthSquared();
+        if (difference == 0)
+            return;
+        if (difference < distance) {
+            closest = candidate;
+            distance = difference;
+        }
+    }
+    camera.pan = closest;
 }
 
 void Viewport::syncCamera(int side)
@@ -688,22 +751,14 @@ void Viewport::mousePressEvent(QMouseEvent *event)
     const int side = paneAt(event->position());
     lastMouse_ = event->position();
     dragSide_ = side;
-    measurePress_.reset();
-    if (orbitWhilePicking_ && event->button() == Qt::LeftButton) {
-        measurePress_ = lastMouse_;
+    pickPress_.reset();
+    if (picking_ && event->button() == Qt::LeftButton) {
+        pickPress_ = lastMouse_;
         return;
     }
-    if (picking_ && event->button() != Qt::LeftButton)
+    if (picking_)
         clearPickHover();
-    if (picking_ && event->button() == Qt::LeftButton && pickPane_ >= 0 && pickPane_ != side) {
-        clearPickHover();
-        return;
-    }
     activate(side);
-    if (picking_ && event->button() == Qt::LeftButton && faceRequested) {
-        hoverSide_ = side;
-        faceRequested(side, rayAt(side, lastMouse_), true);
-    }
 }
 
 void Viewport::mouseMoveEvent(QMouseEvent *event)
@@ -726,18 +781,16 @@ void Viewport::mouseMoveEvent(QMouseEvent *event)
         return;
     }
     const bool left = event->buttons().testFlag(Qt::LeftButton);
-    if (picking_ && left && !orbitWhilePicking_)
-        return;
-    if (left && measurePress_) {
-        delta = at - *measurePress_;
+    if (left && pickPress_) {
+        delta = at - *pickPress_;
         if (delta.manhattanLength() < QApplication::startDragDistance())
             return;
-        measurePress_.reset();
+        pickPress_.reset();
         clearPickHover();
     }
     auto &camera = views_[dragSide_].camera;
     if (event->buttons().testFlag(Qt::MiddleButton) || event->buttons().testFlag(Qt::RightButton)
-        || (orbitWhilePicking_ && left && event->modifiers().testFlag(Qt::ShiftModifier))) {
+        || (left && event->modifiers().testFlag(Qt::ShiftModifier))) {
         const auto rect = rectangle(dragSide_, size());
         const auto half = projectionHalfExtents(rect, camera.zoom);
         camera.pan += QVector2D(float(-2 * delta.x() / std::max(rect.width(), 1)) * half.x(),
@@ -755,7 +808,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *event)
 {
     if (event->button() != Qt::LeftButton)
         return;
-    const auto start = std::exchange(measurePress_, std::nullopt);
+    const auto start = std::exchange(pickPress_, std::nullopt);
     const auto at = event->position();
     const int side = paneAt(at);
     if (!start || !faceRequested || !rect().contains(at.toPoint()) || side != dragSide_
@@ -769,7 +822,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *event)
 
 void Viewport::wheelEvent(QWheelEvent *event)
 {
-    measurePress_.reset();
+    pickPress_.reset();
     activate(paneAt(event->position()));
     auto &camera = views_[active_].camera;
     const float delta = event->angleDelta().y() ? event->angleDelta().y() : event->pixelDelta().y();

@@ -470,9 +470,26 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     checkLayout(window);
     drop(viewport, 1, {paths[3]});
     waitFor([&] { return control<QWidget>(window, "placeholderB").isHidden(); }, "replacement clears pane error");
-    control<QToolButton>(window, "sectionTool").click();
+    auto &sectionTool = control<QToolButton>(window, "sectionTool");
+    const auto origin = viewport.paneRect(1).center();
+    const auto pan = QPointF(20000, 20000);
+    viewport.fit(1);
+    dragModel(origin, origin + pan, Qt::RightButton);
+    const auto standardLimit = viewport.project(1, {});
+    viewport.fit(1);
+    sectionTool.click();
     auto &selectSection = control<QToolButton>(window, "selectSectionFace");
     check(selectSection.isChecked(), "Section starts with face selection active");
+    dragModel(origin, origin + pan, Qt::LeftButton, Qt::ShiftModifier);
+    check((viewport.project(1, {}) - standardLimit).manhattanLength() < 0.1 && selectSection.isChecked(),
+          "Section navigation preserves normal pan limits and face selection");
+    const auto faceCenter3mf = 25.4f / 3;
+    const std::array surfacePoints{QVector3D(faceCenter3mf,faceCenter3mf,0), QVector3D(faceCenter3mf,0,faceCenter3mf),
+        QVector3D(0,faceCenter3mf,faceCenter3mf), QVector3D(faceCenter3mf,faceCenter3mf,faceCenter3mf)};
+    check(std::ranges::any_of(surfacePoints, [&](QVector3D point) {
+        return viewport.paneRect(1).contains(viewport.project(1, point).toPoint());
+    }), "compare and tool panning keeps model geometry within the viewport");
+    viewport.fit(1);
     control<QToolButton>(window, "XY").click();
     auto &offset = control<QSlider>(window, "sectionOffset");
     check(offset.value() == 500 && offset.isEnabled(), "axis section starts at the model center");
