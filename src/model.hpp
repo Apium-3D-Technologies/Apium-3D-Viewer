@@ -144,4 +144,28 @@ std::optional<SurfaceHit> pickSurface(const Scene &scene, QVector3D origin, QVec
 std::optional<FaceSelection> faceAt(const Scene &scene, const SurfaceHit &hit, QVector3D direction,
                                      bool featureEdgesOnly = false);
 
+enum class FeatureKind { Point, Edge, Circle, Plane };
+struct MeasureFeature {
+    FeatureKind kind = FeatureKind::Point;
+    QVector3D anchor, direction;
+    double size = 0;
+    bool approximate = false;
+    std::optional<std::array<double, 3>> exactAnchor, exactDirection;
+    std::vector<QVector3D> lines;
+};
+
+enum class MeasureKind { Length, Diameter, Distance, Angle };
+struct Measurement {
+    MeasureKind kind;
+    double value;
+    QVector3D first, second;
+    bool approximate = false;
+    std::optional<double> angleDegrees;
+};
+
+std::optional<MeasureFeature> pickMeasureFeature(const Scene &scene, QVector3D origin, QVector3D direction,
+    const std::optional<Plane> &clip, const InstanceMask *visibility, float tolerance);
+std::optional<MeasureFeature> cadMeasureFeature(const Scene &scene, const SurfaceHit &hit,
+    QVector3D origin, QVector3D direction, const std::optional<Plane> &clip, float tolerance);
+std::optional<Measurement> measure(const MeasureFeature &first, const MeasureFeature *second = nullptr);
 }

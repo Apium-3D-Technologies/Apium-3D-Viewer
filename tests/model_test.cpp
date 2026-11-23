@@ -14,6 +14,7 @@
 #include <TDocStd_Document.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
+#include <numbers>
 #include <algorithm>
 #include <bit>
 #include <cmath>
@@ -73,6 +74,48 @@ void geometryTests()
     check(picked && picked->triangles.size() == 2 && picked->outline.size() == 8,
           "coplanar triangles should form a four-edge face");
     check(close(picked->plane.distance({0.2f,0.3f,0}), 0), "picked plane lies on the face");
+    const auto edge = pickMeasureFeature(scene, {0.5f,0.01f,1}, {0,0,-1}, {}, nullptr, 0.03f);
+    check(edge && edge->kind == FeatureKind::Edge && close(measure(*edge)->value, 1), "welded edge length");
+    const auto point = pickMeasureFeature(scene, {0.005f,0.005f,1}, {0,0,-1}, {}, nullptr, 0.03f);
+    const auto otherPoint = pickMeasureFeature(scene, {0.995f,0.995f,1}, {0,0,-1}, {}, nullptr, 0.03f);
+    check(point && otherPoint && point->kind == FeatureKind::Point && otherPoint->kind == FeatureKind::Point
+          && close(measure(*point, &*otherPoint)->value, std::sqrt(2.0)), "mesh snapped point distance");
+    const auto plane = pickMeasureFeature(scene, {0.5f,0.5f,1}, {0,0,-1}, {}, nullptr, 0.03f);
+    check(plane && plane->kind == FeatureKind::Plane, "interior triangle seams cannot be measured");
+    auto parallel = *plane;
+    parallel.anchor.setZ(3);
+    check(close(measure(*plane, &parallel)->value, 3) && close(measure(*point, &parallel)->value, 3),
+          "parallel plane and point to plane distances");
+    auto orthogonal = *edge;
+    orthogonal.direction = {0,1,0};
+    const auto intersecting = measure(*edge, &orthogonal);
+    check(intersecting && intersecting->angleDegrees && close(*intersecting->angleDegrees, 90)
+          && close(intersecting->value, 0), "intersecting straight lines give zero distance and a right angle");
+    auto parallelEdge = *edge;
+    parallelEdge.anchor = {8,3,0};
+    parallelEdge.direction = -parallelEdge.direction;
+    const auto spacing = measure(*edge, &parallelEdge);
+    check(spacing && spacing->angleDegrees && close(*spacing->angleDegrees, 0) && close(spacing->value, 3)
+          && close(spacing->first.x(), spacing->second.x()), "straight-line distance ignores endpoint offsets");
+    orthogonal.anchor = {5,2,4};
+    const auto skew = measure(*edge, &orthogonal);
+    check(skew && close(skew->value, 4), "shortest distance on skew lines");
+
+    Scene disk;
+    auto &plate = disk.meshes.emplace_back();
+    plate.vertices.emplace_back();
+    constexpr int segments = 36;
+    for (int i = 0; i < segments; ++i) {
+        const auto angle = i * 2 * std::numbers::pi / segments;
+        plate.vertices.push_back({float(5 * std::cos(angle)), float(5 * std::sin(angle)), 0});
+        plate.triangles.insert(plate.triangles.end(), {0, Index(i + 1), Index((i + 1) % segments + 1)});
+    }
+    disk.instances.push_back({0, {}});
+    finalize(disk);
+    const auto circle = pickMeasureFeature(disk, {4.99f,0,1}, {0,0,-1}, {}, nullptr, 0.15f);
+    check(circle && circle->kind == FeatureKind::Circle && circle->approximate
+          && close(measure(*circle)->value, 10), "closed planar loop fits an approximate circle");
+
     const auto lines = meshSection(scene, {{0.5f,0,0},{1,0,0}});
     check(lines.size() == 4, "two section segments");
     for (auto p : lines)
@@ -306,6 +349,14 @@ void importerTests()
     check(properties.volume && close(*properties.volume, 24) && close(properties.area, 52), "STEP exact properties");
     check(properties.cad && properties.cad->solids == 1 && properties.cad->faces == 6, "STEP topology counts");
     check(!section(*cad.scene, {{1,0,0},{1,0,0}}).empty(), "STEP section curve");
+    const auto cadEdge = pickMeasureFeature(*cad.scene, {1,0.01f,5}, {0,0,-1}, {}, nullptr, 0.04f);
+    check(cadEdge && cadEdge->kind == FeatureKind::Edge && !cadEdge->approximate
+          && close(measure(*cadEdge)->value, 2), "STEP exact edge length");
+    const auto opposite = pickMeasureFeature(*cad.scene, {1,1,-1}, {0,0,1}, {}, nullptr, 0.04f);
+    const auto top = pickMeasureFeature(*cad.scene, {1,1,5}, {0,0,-1}, {}, nullptr, 0.04f);
+    check(top && opposite && top->exactDirection && close(measure(*top, &*opposite)->value, 4),
+          "STEP exact parallel-plane distance");
+
     STEPControl_Writer roundStep;
     check(roundStep.Transfer(BRepPrimAPI_MakeCylinder(20, 40).Shape(), STEPControl_AsIs) == IFSelect_RetDone,
           "STEP cylinder fixture transfer");
@@ -328,6 +379,10 @@ void importerTests()
             maxChordError = std::max(maxChordError, 20.0f - midpoint.toVector2D().length());
     }
     check(maxChordError > 0 && maxChordError <= 0.02f, "STEP cylinder chord error is at most 0.02 mm");
+    const auto cadCircle = pickMeasureFeature(*round.scene, {19.95f,0,42}, {0,0,-1}, {}, nullptr, 0.15f);
+    check(cadCircle && cadCircle->kind == FeatureKind::Circle && !cadCircle->approximate
+          && close(measure(*cadCircle)->value, 40), "STEP exact circular edge diameter");
+
     occ::handle<TDocStd_Document> document = new TDocStd_Document(TCollection_ExtendedString("BinXCAF"));
     const auto tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
     const auto leaf = tool->AddShape(box, false);
