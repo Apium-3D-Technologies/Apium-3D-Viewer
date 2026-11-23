@@ -48,6 +48,10 @@
     "lib3mf",
     "fast-obj",
     {
+      "name": "assimp",
+      "features": ["draco"]
+    },
+    {
       "name": "hidapi",
       "platform": "osx"
     },

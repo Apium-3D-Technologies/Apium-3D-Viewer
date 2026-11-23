@@ -1,6 +1,8 @@
 #include "model.hpp"
 
 #include <QCoreApplication>
+#include <QDir>
+#include <QtEndian>
 #include <QFile>
 #include <QTemporaryDir>
 #include <lib3mf_implicit.hpp>
@@ -13,6 +15,7 @@
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -115,6 +118,122 @@ LoadResult read(const QString &path, const QByteArray &contents, LoadResult *pre
             result = std::move(loaded);
     });
     return result;
+}
+
+template<class T>
+void appendLittleEndian(QByteArray &bytes, T value)
+{
+    char data[sizeof(T)];
+    qToLittleEndian(value, data);
+    bytes.append(data, sizeof(T));
+}
+
+void assetImporterTests()
+{
+    QTemporaryDir directory;
+    check(directory.isValid(), "asset fixture directory");
+    const auto folder = directory.filePath(QStringLiteral("百分比%20"));
+    check(QDir().mkpath(folder), "asset fixture Unicode directory");
+    QByteArray geometry;
+    for (float value : {0,0,0, 2,0,0, 0,3,1})
+        appendLittleEndian(geometry, std::bit_cast<quint32>(value));
+    for (quint16 index : {0,1,2})
+        appendLittleEndian(geometry, index);
+
+    const QString document = QStringLiteral(R"({
+        "asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,2]}],
+        "nodes":[{"translation":[1,2,3],"children":[1]},
+                 {"translation":[2,-1,0],"mesh":0},
+                 {"translation":[-2,1,-1],"mesh":0}],
+        "buffers":[{"byteLength":42%1}],
+        "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},
+                       {"buffer":0,"byteOffset":36,"byteLength":6}],
+        "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
+                     "min":[0,0,0],"max":[2,3,1]},
+                    {"bufferView":1,"componentType":5123,"count":3,"type":"SCALAR"}],
+        "materials":[{"pbrMetallicRoughness":{"baseColorFactor":[0.25,1,0,1]}}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}]
+    })");
+    QFile external(QDir(folder).filePath(QStringLiteral("mesh positions.bin")));
+    check(external.open(QIODevice::WriteOnly) && external.write(geometry) == geometry.size(), "external glTF buffer");
+    external.close();
+    const auto externalJson = document.arg(QStringLiteral(",\"uri\":\"mesh%20positions.bin\"")).toUtf8();
+    const auto gltf = read(QDir(folder).filePath(QStringLiteral("模型.GLTF")), externalJson);
+    auto json = document.arg(QString()).toUtf8();
+    json.append(QByteArray((4 - json.size() % 4) % 4, ' '));
+    auto padded = geometry + QByteArray((4 - geometry.size() % 4) % 4, '\0');
+    QByteArray binary("glTF");
+    appendLittleEndian(binary, quint32(2));
+    appendLittleEndian(binary, quint32(28 + json.size() + padded.size()));
+    appendLittleEndian(binary, quint32(json.size()));
+    binary.append("JSON");
+    binary.append(json);
+    appendLittleEndian(binary, quint32(padded.size()));
+    binary.append("BIN\0", 4);
+    binary.append(padded);
+    const auto glb = read(QDir(folder).filePath(QStringLiteral("模型.glb")), binary);
+
+    for (const auto *loaded : {&gltf, &glb}) {
+        check(loaded->scene && loaded->scene->triangles == 2 && !loaded->scene->isCad,
+              "GLTF and GLB load as meshes with shared geometry");
+        const auto &scene = *loaded->scene;
+        check(scene.instances.size() == 2 && scene.meshes.size() == 1, "glTF instances retain mesh reuse");
+        check(scene.instances.front().transform.map(QVector3D{}) == QVector3D(3000,-3000,1000),
+              "glTF nested transforms and Y-up conversion");
+        check(scene.bounds.low == QVector3D(-2000,-4000,1000) && scene.bounds.high == QVector3D(5000,1000,4000),
+              "glTF bounds include all instances in millimeters");
+        check(scene.fileUnit == QStringLiteral("m") && close(scene.millimetersPerUnit, 1000)
+              && scene.meshes[0].vertices[0].color == 0xff00ff89, "glTF units and linear base color");
+    }
+    const auto invalid = read(QDir(folder).filePath(QStringLiteral("missing.gltf")),
+        document.arg(QStringLiteral(",\"uri\":\"missing.bin\"")).toUtf8());
+    check(!invalid.scene && invalid.error == Error::Invalid, "missing glTF buffer reports an import error");
+
+    const auto fbx = read(QDir(folder).filePath(QStringLiteral("Modell.FBX")), R"FBX(; FBX 7.4.0 project file
+FBXHeaderExtension: {
+    FBXHeaderVersion: 1003
+    FBXVersion: 7400
+}
+GlobalSettings: {
+    Version: 1000
+    Properties70: {
+        P: "UpAxis", "int", "Integer", "", 2
+        P: "UpAxisSign", "int", "Integer", "", 1
+        P: "FrontAxis", "int", "Integer", "", 1
+        P: "FrontAxisSign", "int", "Integer", "", -1
+        P: "CoordAxis", "int", "Integer", "", 0
+        P: "CoordAxisSign", "int", "Integer", "", 1
+        P: "UnitScaleFactor", "double", "Number", "", 100
+    }
+}
+Objects: {
+    Geometry: 1, "Geometry::Square", "Mesh" {
+        Vertices: *12 { a: 0,0,0, 2,0,0, 2,3,0, 0,3,0 }
+        PolygonVertexIndex: *4 { a: 0,1,2,-4 }
+    }
+    Model: 2, "Model::Square", "Mesh" {
+        Version: 232
+        Properties70: {
+            P: "Lcl Translation", "Lcl Translation", "", "A", 1,2,3
+        }
+    }
+}
+Connections: {
+    C: "OO", 1, 2
+    C: "OO", 2, 0
+}
+)FBX");
+    check(fbx.scene && fbx.scene->triangles == 2 && fbx.scene->instances.size() == 1,
+          "FBX ASCII polygon is triangulated");
+    check(fbx.scene->bounds.low == QVector3D(1000,2000,3000)
+          && fbx.scene->bounds.high == QVector3D(3000,5000,3000)
+          && fbx.scene->fileUnit == QStringLiteral("m"), "FBX axis, translation and file units");
+
+    const auto filters = modelFilePatterns().split(QLatin1Char(' '));
+    for (const auto *suffix : {"fbx", "glb", "gltf"})
+        check(filters.contains(QStringLiteral("*.") + QLatin1StringView(suffix))
+              && supportsModel(QStringLiteral("Model.") + QLatin1StringView(suffix).toString().toUpper()),
+              "new formats are accepted by the picker and drop router");
 }
 
 void importerTests()
@@ -259,6 +378,7 @@ int main(int argc, char **argv)
     try {
         geometryTests();
         importerTests();
+        assetImporterTests();
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

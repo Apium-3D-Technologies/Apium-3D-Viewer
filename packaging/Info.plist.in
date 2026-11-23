@@ -41,6 +41,18 @@
       <key>LSHandlerRank</key><string>Alternate</string>
       <key>CFBundleTypeExtensions</key><array><string>step</string></array>
     </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Autodesk FBX model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>fbx</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>glTF model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>glb</string><string>gltf</string></array>
+    </dict>
   </array>
 </dict>
 </plist>

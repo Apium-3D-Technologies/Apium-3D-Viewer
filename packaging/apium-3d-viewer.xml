@@ -17,4 +17,16 @@
     <glob pattern="*.step"/>
     <glob pattern="*.stp"/>
   </mime-type>
+  <mime-type type="application/x-fbx">
+    <comment>Autodesk FBX model</comment>
+    <glob pattern="*.fbx"/>
+  </mime-type>
+  <mime-type type="model/gltf-binary">
+    <comment>Binary glTF model</comment>
+    <glob pattern="*.glb"/>
+  </mime-type>
+  <mime-type type="model/gltf+json">
+    <comment>glTF model</comment>
+    <glob pattern="*.gltf"/>
+  </mime-type>
 </mime-info>

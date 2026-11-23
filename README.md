@@ -2,7 +2,11 @@
 
 # Apium 3D Viewer
 
-Open OBJ, STL, 3MF, and STEP models. Inspect meshes, sections, and two models side by side.
+Open OBJ, STL, 3MF, STEP, FBX, GLB, and glTF models. Inspect meshes, sections, and two models side by side.
+
+FBX and glTF load static triangle geometry, instancing, node transforms, and base
+and vertex colors. Keep external buffers alongside a `.gltf` file. The viewer
+displays the imported mesh geometry without textures, PBR shading, or animation.
 
 ## Build
 

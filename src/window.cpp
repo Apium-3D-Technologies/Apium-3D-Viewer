@@ -173,7 +173,7 @@ void ViewerWindow::chooseFile(int side)
     const auto directory = settings_.value(QStringLiteral("lastDirectory"),
         QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString();
     const auto path = QFileDialog::getOpenFileName(this, tr("Open model"), directory,
-        tr("3D models") + QStringLiteral(" (*.obj *.stl *.3mf *.stp *.step)"), nullptr,
+        tr("3D models") + QStringLiteral(" (") + modelFilePatterns() + QLatin1Char(')'), nullptr,
         QFileDialog::DontUseNativeDialog);
     if (!path.isEmpty())
         open(side, path);

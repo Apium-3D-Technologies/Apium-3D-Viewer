@@ -31,6 +31,18 @@
           Name="Apium3DViewer.Model" Type="string" Value="" />
       <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
           Name=".step" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.fbx\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".fbx" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.glb\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".glb" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.gltf\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".gltf" Type="string" Value="Apium3DViewer.Model" />
     </Component>
   </Fragment>
 </Wix>

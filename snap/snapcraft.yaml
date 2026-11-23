@@ -2,7 +2,7 @@ name: apium-3d-viewer
 base: core24
 version: '1.0.0'
 summary: A fast desktop viewer for 3D models
-description: Open and inspect OBJ, STL, 3MF, and STEP models.
+description: Open and inspect OBJ, STL, 3MF, STEP, FBX, and glTF models.
 grade: devel
 confinement: classic
 license: GPL-3.0-only

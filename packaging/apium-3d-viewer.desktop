@@ -6,4 +6,4 @@ Exec=apium-3d-viewer %f
 Icon=${SNAP}/usr/share/apium-3d-viewer/logo.svg
 Terminal=false
 Categories=Graphics;3DGraphics;Viewer;
-MimeType=model/obj;model/stl;model/3mf;model/step;
+MimeType=model/obj;model/stl;model/3mf;model/step;application/x-fbx;model/gltf-binary;model/gltf+json;

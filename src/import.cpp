@@ -1,10 +1,18 @@
 #include "model.hpp"
 
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QUrl>
 #include <fast_obj.h>
 #include <lib3mf_implicit.hpp>
+#include <assimp/DefaultIOSystem.h>
+#include <assimp/Importer.hpp>
+#include <assimp/ProgressHandler.hpp>
+#include <assimp/config.h>
+#include <assimp/postprocess.h>
+#include <assimp/scene.h>
 
 #include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
@@ -61,7 +69,7 @@ namespace {
 
 using Clock = QElapsedTimer;
 
-enum class ModelFormat { Obj, Stl, ThreeMf, Step, Unsupported };
+enum class ModelFormat { Obj, Stl, ThreeMf, Step, Fbx, Gltf, Unsupported };
 
 constexpr std::array formats{
     std::pair{QLatin1StringView("obj"), ModelFormat::Obj},
@@ -69,6 +77,9 @@ constexpr std::array formats{
     std::pair{QLatin1StringView("3mf"), ModelFormat::ThreeMf},
     std::pair{QLatin1StringView("stp"), ModelFormat::Step},
     std::pair{QLatin1StringView("step"), ModelFormat::Step},
+    std::pair{QLatin1StringView("fbx"), ModelFormat::Fbx},
+    std::pair{QLatin1StringView("glb"), ModelFormat::Gltf},
+    std::pair{QLatin1StringView("gltf"), ModelFormat::Gltf}
 };
 
 ModelFormat formatOf(const QString &path)
@@ -371,6 +382,183 @@ void read3mf(const QString &path, Scene &scene, const Cancel &cancel)
     }
 }
 
+class AssetProgress final : public Assimp::ProgressHandler {
+public:
+    explicit AssetProgress(Cancel cancel) : cancel_(std::move(cancel)) {}
+    bool Update(float) override { return !*cancel_; }
+
+private:
+    Cancel cancel_;
+};
+
+class GltfIO final : public Assimp::IOSystem {
+public:
+    explicit GltfIO(QString entry) : entry_(std::move(entry)), directory_(entry_.left(entry_.lastIndexOf('/') + 1)) {}
+
+    bool Exists(const char *path) const override { return files_.Exists(localPath(path).constData()); }
+    char getOsSeparator() const override { return files_.getOsSeparator(); }
+    Assimp::IOStream *Open(const char *path, const char *mode) override
+    {
+        return files_.Open(localPath(path).constData(), mode);
+    }
+    void Close(Assimp::IOStream *stream) override { files_.Close(stream); }
+
+private:
+    // Assimp passes relative buffer URIs through as paths. Decode only the URI
+    // suffix, leaving the user's actual filename and directory spelling intact.
+    QByteArray localPath(const char *path) const
+    {
+        const auto requested = QDir::fromNativeSeparators(QString::fromUtf8(path));
+        if (requested != entry_ && requested.startsWith(directory_))
+            return (directory_ + QUrl::fromPercentEncoding(requested.mid(directory_.size()).toUtf8())).toUtf8();
+        return requested.toUtf8();
+    }
+
+    QString entry_, directory_;
+    Assimp::DefaultIOSystem files_;
+};
+
+QMatrix4x4 matrix(const aiMatrix4x4 &m)
+{
+    return {m.a1, m.a2, m.a3, m.a4, m.b1, m.b2, m.b3, m.b4,
+            m.c1, m.c2, m.c3, m.c4, m.d1, m.d2, m.d3, m.d4};
+}
+
+template<class T>
+T metadata(const aiScene &asset, const char *name, T fallback)
+{
+    if (asset.mMetaData)
+        asset.mMetaData->Get(name, fallback);
+    return fallback;
+}
+
+QMatrix4x4 assetTransform(const aiScene &asset, Scene &scene, ModelFormat format)
+{
+    scene.unit = QStringLiteral("mm");
+    // Convert horizontal X, up Y and forward Z to the viewer's Z-up frame.
+    if (format == ModelFormat::Gltf) {
+        scene.fileUnit = QStringLiteral("m");
+        scene.millimetersPerUnit = 1000;
+        return {1000,0,0,0, 0,0,-1000,0, 0,1000,0,0, 0,0,0,1};
+    }
+
+    // FBX describes its basis and gives the number of centimeters per file unit.
+    const std::array axes{metadata(asset, "CoordAxis", 0), metadata(asset, "FrontAxis", 2),
+                          metadata(asset, "UpAxis", 1)};
+    const std::array signs{double(metadata(asset, "CoordAxisSign", 1)),
+                           -double(metadata(asset, "FrontAxisSign", 1)),
+                           double(metadata(asset, "UpAxisSign", 1))};
+    const auto millimeters = 10.0 * metadata(asset, "UnitScaleFactor", 1.0f);
+    if (!std::isfinite(millimeters) || millimeters <= 0 || !std::isfinite(float(millimeters))
+        || float(millimeters) == 0
+        || std::ranges::any_of(axes, [](int axis) { return axis < 0 || axis > 2; })
+        || axes[0] == axes[1] || axes[1] == axes[2] || axes[0] == axes[2]
+        || std::ranges::any_of(signs, [](double sign) { return std::abs(sign) != 1; }))
+        throw std::runtime_error("Invalid FBX basis or length scale");
+    QMatrix4x4 result;
+    result.fill(0);
+    for (int row = 0; row < 3; ++row)
+        result(row, axes[row]) = float(signs[row] * millimeters);
+    result(3, 3) = 1;
+
+    constexpr std::array units{
+        std::pair{0.001, "µm"}, std::pair{1.0, "mm"}, std::pair{10.0, "cm"},
+        std::pair{25.4, "in"}, std::pair{304.8, "ft"}, std::pair{1000.0, "m"}
+    };
+    for (const auto &[scale, symbol] : units) {
+        if (std::abs(millimeters - scale) <= scale * 1e-6) {
+            scene.fileUnit = QString::fromUtf8(symbol);
+            scene.millimetersPerUnit = scale;
+            break;
+        }
+    }
+    return result;
+}
+
+void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFormat format)
+{
+    const auto fullPath = QFileInfo(path).absoluteFilePath();
+    Assimp::Importer importer;
+    importer.SetProgressHandler(new AssetProgress(cancel));
+    if (format == ModelFormat::Fbx) {
+        importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_IGNORE_UP_DIRECTION, true);
+        importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_ANIMATIONS, false);
+        importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_CAMERAS, false);
+        importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_LIGHTS, false);
+        importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_TEXTURES, false);
+        importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_WEIGHTS, false);
+    } else {
+        importer.SetIOHandler(new GltfIO(fullPath));
+    }
+    const auto *asset = importer.ReadFile(fullPath.toUtf8().constData(),
+        aiProcess_Triangulate | aiProcess_JoinIdenticalVertices | aiProcess_ValidateDataStructure);
+    if (*cancel)
+        return;
+    if (!asset || !asset->mRootNode)
+        throw std::runtime_error("Asset import failed");
+
+    const bool linearColor = format == ModelFormat::Gltf;
+    const auto encode = [&](float value) {
+        if (!linearColor || value <= 0)
+            return channel(value);
+        return channel(value <= 0.0031308f ? value * 12.92f : 1.055f * std::pow(value, 1 / 2.4f) - 0.055f);
+    };
+    const auto color = [&](const aiColor4D &base, const aiColor4D &tint) {
+        return rgba(encode(base.r * tint.r), encode(base.g * tint.g), encode(base.b * tint.b));
+    };
+
+    std::vector<std::optional<std::size_t>> meshIds(asset->mNumMeshes);
+    const auto addMesh = [&](unsigned id) -> std::size_t {
+        if (meshIds[id])
+            return *meshIds[id];
+        const auto &source = *asset->mMeshes[id];
+        if (source.mNumVertices > std::size_t(std::numeric_limits<int>::max()) / sizeof(Vertex))
+            throw std::runtime_error("Oversized asset mesh");
+        const auto index = scene.meshes.size();
+        meshIds[id] = index;
+        auto &mesh = scene.meshes.emplace_back();
+        mesh.vertices.reserve(source.mNumVertices);
+        aiColor4D base(1,1,1,1);
+        const auto *material = source.mMaterialIndex < asset->mNumMaterials
+            ? asset->mMaterials[source.mMaterialIndex] : nullptr;
+        const bool hasColor = material && (material->Get(AI_MATKEY_BASE_COLOR, base) == AI_SUCCESS
+            || material->Get(AI_MATKEY_COLOR_DIFFUSE, base) == AI_SUCCESS);
+        const auto uniform = hasColor ? color(base, {1,1,1,1}) : fallbackColor;
+        const bool hasVertexColors = source.HasVertexColors(0);
+        for (unsigned i = 0; i < source.mNumVertices && !*cancel; ++i) {
+            const auto &p = source.mVertices[i];
+            vertex(mesh, {p.x, p.y, p.z}, hasVertexColors ? color(base, source.mColors[0][i]) : uniform);
+        }
+        for (unsigned i = 0; i < source.mNumFaces && !*cancel; ++i) {
+            const auto &face = source.mFaces[i];
+            if (face.mNumIndices == 3)
+                triangle(mesh, face.mIndices[0], face.mIndices[1], face.mIndices[2]);
+        }
+        return index;
+    };
+
+    // Retain node transforms and mesh sharing instead of baking each occurrence into another mesh.
+    std::vector<std::pair<const aiNode *, QMatrix4x4>> pending{{asset->mRootNode, assetTransform(*asset, scene, format)}};
+    while (!pending.empty() && !*cancel) {
+        const auto [node, parent] = pending.back();
+        pending.pop_back();
+        const auto world = parent * matrix(node->mTransformation);
+        if (!world.isAffine() || !std::all_of(world.constData(), world.constData() + 16,
+                                               [](float v) { return std::isfinite(v); }))
+            throw std::runtime_error("Invalid asset transform");
+        for (unsigned i = 0; i < node->mNumMeshes && !*cancel; ++i) {
+            const auto id = node->mMeshes[i];
+            if (asset->mMeshes[id]->mPrimitiveTypes & aiPrimitiveType_TRIANGLE) {
+                const auto mesh = addMesh(id);
+                if (!scene.meshes[mesh].triangles.empty())
+                    scene.instances.push_back({mesh, world});
+            }
+        }
+        for (auto i = node->mNumChildren; i > 0; --i)
+            pending.emplace_back(node->mChildren[i - 1], world);
+    }
+}
+
 std::uint32_t cadColor(const occ::handle<XCAFDoc_ColorTool> &colors, const TDF_Label &label,
                      std::uint32_t fallback)
 {
@@ -662,6 +850,8 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
             scene->instances.push_back({0, {}});
         } else if (format == ModelFormat::ThreeMf)
             read3mf(path, *scene, cancel);
+        else if (format == ModelFormat::Fbx || format == ModelFormat::Gltf)
+            readAsset(path, *scene, cancel, format);
         else {
             publish({{}, Error::Unsupported});
             return;
@@ -669,6 +859,9 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
         if (*cancel)
             return;
         finalize(*scene);
+        if ((format == ModelFormat::Fbx || format == ModelFormat::Gltf) && scene->bounds.valid
+            && !std::isfinite(scene->bounds.radius()))
+            throw std::runtime_error("Invalid asset bounds");
         scene->importMs = milliseconds(timer);
         publish(scene->triangles ? LoadResult{scene} : LoadResult{{}, Error::Empty});
     } catch (...) {
