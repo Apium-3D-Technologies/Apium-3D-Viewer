@@ -5,7 +5,9 @@
 #include <QTemporaryDir>
 #include <lib3mf_implicit.hpp>
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <BRepPrimAPI_MakeCylinder.hxx>
 #include <STEPControl_Writer.hxx>
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <iostream>
@@ -64,7 +66,7 @@ void geometryTests()
     check(tetra.triangles == 8 && close(tetra.bounds.high.z(), 9), "instance counts and bounds");
 }
 
-LoadResult read(const QString &path, const QByteArray &contents)
+LoadResult read(const QString &path, const QByteArray &contents, LoadResult *preview = nullptr)
 {
     QFile file(path);
     check(file.open(QIODevice::WriteOnly), "fixture creation");
@@ -72,7 +74,12 @@ LoadResult read(const QString &path, const QByteArray &contents)
     file.close();
     LoadResult result;
     auto cancel = std::make_shared<std::atomic_bool>(false);
-    loadModel(path, cancel, [&](LoadResult loaded) { result = std::move(loaded); });
+    loadModel(path, cancel, [&](LoadResult loaded) {
+        if (loaded.preview && preview)
+            *preview = std::move(loaded);
+        else
+            result = std::move(loaded);
+    });
     return result;
 }
 
@@ -144,6 +151,29 @@ void importerTests()
     const auto properties = statistics(*cad.scene);
     check(properties.volume && close(*properties.volume, 24) && close(properties.area, 52), "STEP exact properties");
     check(!section(*cad.scene, {{1,0,0},{1,0,0}}).empty(), "STEP section curve");
+
+    STEPControl_Writer roundStep;
+    check(roundStep.Transfer(BRepPrimAPI_MakeCylinder(20, 40).Shape(), STEPControl_AsIs) == IFSelect_RetDone,
+          "STEP cylinder fixture transfer");
+    std::ostringstream roundStream;
+    check(roundStep.WriteStream(roundStream) == IFSelect_RetDone, "STEP cylinder fixture write");
+    LoadResult preview;
+    const auto round = read(files.filePath(QStringLiteral("cylinder.step")),
+                            QByteArray::fromStdString(roundStream.str()), &preview);
+    check(preview.scene && round.scene && !round.preview && round.scene->triangles > preview.scene->triangles,
+          "STEP cylinder is refined after the preview");
+    const auto &roundMesh = round.scene->meshes.front();
+    float maxChordError = 0;
+    for (std::size_t i = 0; i < roundMesh.triangles.size(); i += 3) {
+        const auto a = roundMesh.vertices[roundMesh.triangles[i]].point();
+        const auto b = roundMesh.vertices[roundMesh.triangles[i + 1]].point();
+        const auto c = roundMesh.vertices[roundMesh.triangles[i + 2]].point();
+        if (close(a.z(), b.z()) && close(b.z(), c.z()))
+            continue; // Only check the cylindrical wall.
+        for (const auto midpoint : {(a + b) / 2, (b + c) / 2, (c + a) / 2})
+            maxChordError = std::max(maxChordError, 20.0f - midpoint.toVector2D().length());
+    }
+    check(maxChordError > 0 && maxChordError <= 0.02f, "STEP cylinder chord error is at most 0.02 mm");
 }
 }
 

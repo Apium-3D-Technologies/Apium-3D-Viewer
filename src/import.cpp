@@ -436,8 +436,8 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
             BRepBndLib::Add(part.shape, bounds, false);
             const double size = bounds.IsVoid() ? 1.0 : std::sqrt(bounds.SquareExtent());
             IMeshTools_Parameters parameters;
-            parameters.Deflection = std::max(size * (coarse ? 0.005 : 0.0005), 1e-6);
-            parameters.Angle = coarse ? 0.45 : 0.18;
+            parameters.Deflection = std::max(size * (coarse ? 0.005 : 0.0002), 1e-6);
+            parameters.Angle = coarse ? 0.45 : 0.10;
             parameters.InParallel = true;
             occ::handle<ImportProgress> progress = new ImportProgress(cancel);
             BRepMesh_IncrementalMesh mesher(part.shape, parameters, progress->Start());
