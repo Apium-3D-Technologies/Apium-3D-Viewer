@@ -16,21 +16,31 @@ With the platform's build tools installed, you can also build from the
 repository root with Go Task. `task setup` runs `task deps` and configures the
 host presets. `task deps` bootstraps vcpkg and builds or restores the
 dependencies with live progress from the port logs. `task build`
-builds the release viewer. [Go Task installation](https://taskfile.dev/docs/installation)
+builds the release viewer. The tasks download the pinned CMake release into
+`out/tools` on first use and use its CMake, CTest, and CPack for subsequent runs.
+A system CMake installation is optional. [Go Task installation](https://taskfile.dev/docs/installation)
 
 ```sh
 task setup
 task build
 ```
 
-Use the test and launch commands in your platform guide after building. To
-build and run the development preset with a model, use
+The same tasks select Windows x64, macOS Apple Silicon, or Linux x64 on the
+current host. Host tools and application libraries use the same native vcpkg
+triplet, so Qt does not need a separate host build.
+
+Use `task test` to build and test the development preset, and `task dev` to
+build and run it. To open a model, use
 `task dev -- "path/to/model.step"`. Add `--benchmark report.json` to the viewer
 arguments to record local frame timings.
 
+Each configured preset writes `compile_commands.json` in its build directory
+(`out/build/macos-dev`, `out/build/linux-dev`, or `out/build/windows-dev` for
+development). Point your editor's C++ language server at that directory.
+
 Keep the Go Task executable outside `out/`. Close the viewer and stop any
-active builds before running `task clean` to remove `out/`, including vcpkg and
-the installed dependencies.
+active builds before running `task clean` to remove `out/`, including the
+downloaded CMake tools, vcpkg, and installed dependencies.
 
 ## Package
 
@@ -38,7 +48,7 @@ Run `task bundle` to build a release package in `dist/`.
 
 - Windows x64 needs WiX Toolset 4 and its matching `WixToolset.UI.wixext`.
   The output is `apium_3d_viewer_windows_x64.msi`.
-- Apple Silicon needs Xcode. The output is `apium_3d_viewer_macos_arm64.dmg`.
+- Apple Silicon needs the Xcode Command Line Tools. The output is `apium_3d_viewer_macos_arm64.dmg`.
 - Ubuntu 24.04 x64 needs Snapcraft. The output is `apium_3d_viewer_linux_x64.snap`.
   Install it with `snap install --classic --dangerous dist/apium_3d_viewer_linux_x64.snap`.
   Start `spacenavd` for SpaceMouse support.

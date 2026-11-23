@@ -2,21 +2,29 @@
 
 ## 1. Install the build tools
 
-On an Apple Silicon Mac, install Xcode and open it once to complete setup. In
-**Xcode > Settings > Locations**, select your Xcode installation under
-**Command Line Tools**. [Xcode downloads](https://developer.apple.com/xcode/resources/)
+On an Apple Silicon Mac, install the Xcode Command Line Tools with
+`xcode-select --install`. If you use the full Xcode installation instead, open
+it once to complete setup, then select it in **Xcode > Settings > Locations >
+Command Line Tools**. [Xcode downloads](https://developer.apple.com/xcode/resources/)
 
-Use Git from the Xcode toolchain and install CMake 3.30 or newer and Ninja on
-`PATH`. With Homebrew, run `brew install cmake ninja`. [Homebrew](https://brew.sh/),
-[CMake formula](https://formulae.brew.sh/formula/cmake), [Ninja formula](https://formulae.brew.sh/formula/ninja)
+Use Git from the Xcode toolchain and install the other build tools with
+[Homebrew](https://brew.sh/).
 
 ```sh
-xcodebuild -version
+brew install ninja pkgconf autoconf autoconf-archive automake libtool \
+  python go-task
+```
+
+```sh
+xcode-select -p
+clang++ --version
 git --version
-cmake --version
 ninja --version
 python3 --version
+task --version
 ```
+
+The project downloads its own CMake on first use.
 
 ## 2. Open the checkout
 
@@ -31,14 +39,12 @@ cd apium-3d-viewer
 
 ## 3. Build the dependencies
 
-Run both commands from the checkout. The first downloads and bootstraps the
-pinned vcpkg revision in `out/vcpkg`. The second builds or restores the
-dependencies from `vcpkg.json` into `out/vcpkg-installed` and displays progress
-from the build logs. The first run needs internet access and can take a while.
+Run `task setup` from the checkout. It bootstraps vcpkg, builds or restores
+the dependencies with live progress, and configures the macOS presets. The
+first run needs internet access and can take a while.
 
 ```sh
-cmake -P scripts/setup.cmake
-python3 scripts/build-deps.py
+task setup
 ```
 
 To follow a dependency build already running in another terminal, run
@@ -46,18 +52,15 @@ To follow a dependency build already running in another terminal, run
 
 ## 4. Configure and build the viewer
 
-The first command configures the release with the installed dependencies and
-generates Ninja files in `out/build/macos-release`. The second compiles the
-viewer and its test executable.
+`task build` configures and compiles the release in `out/build/macos-release`.
 
 ```sh
-cmake --preset macos-release
-cmake --build --preset macos-release
+task build
 ```
 
 ## 5. Test and launch the viewer
 
 ```sh
-ctest --preset macos-release
+python3 scripts/cmake-tool.py ctest --preset macos-release
 open out/build/macos-release/apium-3d-viewer.app
 ```
