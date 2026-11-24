@@ -45,6 +45,7 @@ private:
     enum class Panel { None, Section, Measure, Stats };
     enum class Pick { None, Section, Align, Measure };
     enum class Resolution { Adaptive, Medium, High };
+    enum class Theme { Dark, Light, System };
     struct ModelAction {
         std::optional<std::size_t> slicer;
     };
@@ -93,12 +94,13 @@ private:
     std::array<Document, 2> documents_;
     SpaceMouse *mouse_ = nullptr;
     Viewport *view_ = nullptr;
-    bool split_ = false, mouseStarted_ = false, dark_ = true, compact_ = false;
+    bool split_ = false, mouseStarted_ = false, compact_ = false;
     bool syncingUi_ = false, exporting_ = false;
     bool settingsOpen_ = false;
     Panel panel_ = Panel::None;
     Pick pick_ = Pick::None;
     Resolution resolution_ = Resolution::Adaptive;
+    Theme themeMode_ = Theme::Dark;
     static constexpr int maxDecimalPlaces = 6;
     int decimalPlaces_ = 3;
     int measureOwner_ = -1;
@@ -191,7 +193,8 @@ private:
 
     void buildUi();
     void setLanguage(const QString &code);
-    void setTheme(bool dark);
+    void setTheme(Theme theme);
+    void applyTheme();
     void setDisplay(Display mode);
     void chooseFile(int side);
     bool canUseModel(int side, ModelAction action) const;

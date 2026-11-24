@@ -210,6 +210,10 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
         <translation>Claro</translation>
     </message>
     <message>
+        <source>System</source>
+        <translation>Sistema</translation>
+    </message>
+    <message>
         <source>Section offset</source>
         <translation>Desplazamiento de sección</translation>
     </message>

@@ -210,6 +210,10 @@ Distribué sous licence GNU GPL version 3.</translation>
         <translation>Clair</translation>
     </message>
     <message>
+        <source>System</source>
+        <translation>Système</translation>
+    </message>
+    <message>
         <source>Section offset</source>
         <translation>Décalage de coupe</translation>
     </message>

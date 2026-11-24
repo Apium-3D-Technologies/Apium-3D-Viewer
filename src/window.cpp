@@ -20,6 +20,7 @@
 #include <QSaveFile>
 #include <QShortcut>
 #include <QStandardPaths>
+#include <QStyleHints>
 #if defined(Q_OS_LINUX)
 #include <private/qguiapplication_p.h>
 #include <qpa/qplatformdialoghelper.h>
@@ -40,6 +41,8 @@
 
 namespace apium {
 namespace {
+const std::array themeKeys{QStringLiteral("dark"), QStringLiteral("light"), QStringLiteral("system")};
+
 double p95(std::vector<double> times)
 {
     if (times.empty())
@@ -109,7 +112,12 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
             view_->setRenderScale(1.0f);
     });
     updateRenderResolution();
-    setTheme(settings_.value(QStringLiteral("theme"), QStringLiteral("dark")).toString() != QStringLiteral("light"));
+    const auto theme = std::ranges::find(themeKeys, settings_.value(QStringLiteral("theme")).toString());
+    setTheme(theme == themeKeys.end() ? Theme::Dark : Theme(theme - themeKeys.begin()));
+    connect(QApplication::styleHints(), &QStyleHints::colorSchemeChanged, this, [this] {
+        if (themeMode_ == Theme::System)
+            applyTheme();
+    });
     setLanguage(settings_.value(QStringLiteral("language"), QStringLiteral("en")).toString());
     mouse_ = new SpaceMouse(this);
     mouse_->motion = [this](auto translation, auto rotation) { view_->setSpaceMouseMotion(translation, rotation); };
@@ -228,10 +236,17 @@ void ViewerWindow::setLanguage(const QString &code)
     translateUi();
 }
 
-void ViewerWindow::setTheme(bool dark)
+void ViewerWindow::setTheme(Theme theme)
 {
-    settings_.setValue(QStringLiteral("theme"), dark ? QStringLiteral("dark") : QStringLiteral("light"));
-    dark_ = dark;
+    themeMode_ = theme;
+    settings_.setValue(QStringLiteral("theme"), themeKeys[std::size_t(theme)]);
+    applyTheme();
+}
+
+void ViewerWindow::applyTheme()
+{
+    const bool dark = themeMode_ == Theme::Dark || (themeMode_ == Theme::System
+        && QApplication::styleHints()->colorScheme() != Qt::ColorScheme::Light);
     colors_ = dark ? ui::dark : ui::light;
     styleUi();
     view_->setColors(colors_);

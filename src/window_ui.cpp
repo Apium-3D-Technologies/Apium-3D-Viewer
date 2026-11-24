@@ -284,7 +284,7 @@ void ViewerWindow::buildOverlays()
         settingsForm->addWidget(settingLabels_[i], int(i), 0);
         settingsForm->addWidget(control, int(i), 1);
     }
-    theme_->addItems({QString(), QString()});
+    theme_->addItems({QString(), QString(), QString()});
     locale_->addItems({QStringLiteral("English"), QStringLiteral("Deutsch"), QStringLiteral("Español"),
                       QStringLiteral("Français"), QStringLiteral("简体中文")});
     display_->addItems({QString(), QString(), QString()});
@@ -305,8 +305,8 @@ void ViewerWindow::buildOverlays()
         setSettingsOpen(false);
     });
     connect(theme_, &QComboBox::currentIndexChanged, this, [this](int at) {
-        if (!syncingUi_)
-            setTheme(at == 0);
+        if (!syncingUi_ && at >= 0)
+            setTheme(Theme(at));
     });
     connect(locale_, &QComboBox::currentIndexChanged, this, [this](int at) {
         if (!syncingUi_ && at >= 0)
@@ -647,6 +647,7 @@ void ViewerWindow::translateUi()
     }
     theme_->setItemText(0, tr("Dark"));
     theme_->setItemText(1, tr("Light"));
+    theme_->setItemText(2, tr("System"));
     display_->setItemText(0, tr("Solid"));
     display_->setItemText(1, tr("Mesh"));
     display_->setItemText(2, tr("X-ray"));
@@ -1038,7 +1039,7 @@ void ViewerWindow::refreshUi()
     for (std::size_t i = 0; i < slicerTools_.size(); ++i)
         slicerTools_[i]->setEnabled(canUseModel(0, {i}) || (split_ && canUseModel(1, {i})));
     divider_->setVisible(split_);
-    theme_->setCurrentIndex(dark_ ? 0 : 1);
+    theme_->setCurrentIndex(int(themeMode_));
     const auto locale = std::ranges::find(languages, language_);
     locale_->setCurrentIndex(locale != languages.end() ? int(locale - languages.begin()) : 0);
     display_->setCurrentIndex(int(view_->display()));

@@ -22,6 +22,7 @@
 #include <QScrollBar>
 #include <QSlider>
 #include <QStyleFactory>
+#include <QStyleHints>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QToolButton>
@@ -733,6 +734,21 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     auto &settings = control<QWidget>(window, "settingsPanel");
     const auto combos = settings.findChildren<QComboBox *>();
     check(combos.size() == 6, "settings controls");
+    auto *appearance = QApplication::styleHints();
+    auto *theme = combos.front();
+    check(theme->count() == 3 && theme->itemText(2) == QStringLiteral("System"), "settings offers the system theme");
+    theme->setCurrentIndex(2);
+    const auto checkTheme = [&](const ui::Colors &colors) { return qApp->palette().color(QPalette::Base) == colors.panel; };
+    check(checkTheme(appearance->colorScheme() == Qt::ColorScheme::Light ? ui::light : ui::dark)
+              && QSettings().value(QStringLiteral("theme")).toString() == QStringLiteral("system"),
+          "system theme applies the current appearance and persists the selection");
+    for (const auto scheme : {Qt::ColorScheme::Dark, Qt::ColorScheme::Light}) {
+        appearance->setColorScheme(scheme);
+        if (appearance->colorScheme() == scheme)
+            check(checkTheme(scheme == Qt::ColorScheme::Light ? ui::light : ui::dark), "system theme follows appearance changes");
+    }
+    appearance->unsetColorScheme();
+    theme->setCurrentIndex(0);
     auto &meshDisplay = control<QToolButton>(window, "meshDisplay");
     meshDisplay.click();
     viewport.activate(1);

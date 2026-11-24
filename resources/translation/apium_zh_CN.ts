@@ -210,6 +210,10 @@ Licensed under GNU GPL version 3.</source>
         <translation>浅色</translation>
     </message>
     <message>
+        <source>System</source>
+        <translation>跟随系统</translation>
+    </message>
+    <message>
         <source>Section offset</source>
         <translation>剖切偏移</translation>
     </message>

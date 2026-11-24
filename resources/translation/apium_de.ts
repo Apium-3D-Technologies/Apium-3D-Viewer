@@ -210,6 +210,10 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <translation>Hell</translation>
     </message>
     <message>
+        <source>System</source>
+        <translation>System</translation>
+    </message>
+    <message>
         <source>Section offset</source>
         <translation>Schnittversatz</translation>
     </message>
