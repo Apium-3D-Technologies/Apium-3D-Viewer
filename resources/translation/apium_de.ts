@@ -446,6 +446,14 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <translation>Standardeinheit verwenden</translation>
     </message>
     <message>
+        <source>%1 · Display unit</source>
+        <translation>%1 · Anzeigeeinheit</translation>
+    </message>
+    <message>
+        <source>Use file unit</source>
+        <translation>Dateieinheit verwenden</translation>
+    </message>
+    <message>
         <source>Visible parts</source>
         <translation>Sichtbare Bauteile</translation>
     </message>

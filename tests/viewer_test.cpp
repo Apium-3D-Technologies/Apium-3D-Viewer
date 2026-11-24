@@ -165,10 +165,12 @@ void checkLayout(ViewerWindow &window)
         visible.push_back(&widget);
     }
     const auto &unit = control<QWidget>(window, "unitBadge");
+    const auto &displayTools = control<QWidget>(window, "displayTools");
     const auto &cube = control<QWidget>(window, "orientationCube");
     const auto &divider = control<QWidget>(window, "compareDivider");
     const auto &toolbar = control<QWidget>(window, "toolbar");
     check(unit.x() > stage.width() / 2 && unit.y() <= 12, "unit is top-right");
+    check(unit.height() == displayTools.height() && unit.y() == displayTools.y(), "unit and display controls match");
     check(cube.x() > stage.width() / 2 && cube.y() > stage.height() / 2, "cube is bottom-right");
     if (divider.isVisible() && stage.width() >= 960)
         check(divider.width() == 1 && divider.y() == toolbar.geometry().bottom() + 10,
@@ -267,6 +269,23 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     auto &partsB = control<QWidget>(window, "partsB");
     auto &notice = control<QLabel>(window, "notice");
     auto &unit = control<QToolButton>(window, "unitBadge");
+    const auto chooseUnit = [&](const QString &label) {
+        bool selected = false;
+        QTimer::singleShot(0, &window, [&] {
+            if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
+                for (auto *action : menu->actions()) {
+                    if (menu->objectName() == QStringLiteral("unitDropdown") && action->text() == label) {
+                        selected = true;
+                        action->trigger();
+                        break;
+                    }
+                }
+                menu->close();
+            }
+        });
+        unit.click();
+        check(selected, "units can be changed directly from the badge");
+    };
     auto &dimensionA = control<QWidget>(window, "dimensionA");
     auto &dimensionB = control<QWidget>(window, "dimensionB");
 
@@ -468,6 +487,19 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
           && control<QLabel>(window, "statsDiagonal").text() == QStringLiteral("3.606"), "mesh counts and diagonal");
     auto &bounds = control<QLabel>(window, "statsBounds");
     check(bounds.text() == QStringLiteral("X 2.000\nY 3.000\nZ 0.000"), "complete mesh bounding box");
+    chooseUnit(QStringLiteral("cm"));
+    check(unit.text() == QStringLiteral("cm*") && bounds.text().startsWith(QStringLiteral("X 2.000 cm")),
+          "unitless mesh keeps its numeric dimensions in the assigned unit");
+    chooseUnit(QStringLiteral("Use default unit"));
+    viewport.activate(1);
+    auto &fileBounds = control<QLabel>(window, "statsBoundsB");
+    waitFor([&] { return fileBounds.text().startsWith(QStringLiteral("X 1.000 in")); }, "3MF reports its file unit");
+    chooseUnit(QStringLiteral("cm"));
+    check(unit.text() == QStringLiteral("cm") && fileBounds.text().startsWith(QStringLiteral("X 2.540 cm")),
+          "changing the display unit converts dimensions from the file units");
+    chooseUnit(QStringLiteral("Use file unit"));
+    check(unit.text() == QStringLiteral("in"), "the original file unit can be restored");
+    viewport.activate(0);
     auto &copyBounds = control<QToolButton>(window, "statsBoundsCopy");
     copyBounds.click();
     check(QApplication::clipboard()->text() == bounds.text(), "bounding box copies directly to the clipboard");

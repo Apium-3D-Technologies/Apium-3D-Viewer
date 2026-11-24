@@ -474,7 +474,7 @@ void importerTests()
     finalize(repeated);
     for (const auto &target : exportTargets(repeated, nullptr)) {
         const auto path = files.filePath(QStringLiteral("converted.") + target.extensions.front());
-        if (exportModel(repeated, nullptr, target.format, path, exportUnitScale(u"cm")) != ExportResult::Success)
+        if (exportModel(repeated, nullptr, target.format, path, unitToMillimeters(u"cm")) != ExportResult::Success)
             throw std::runtime_error("write export format " + target.name.toStdString());
         const auto saved = reload(path);
         if (!saved || saved->triangles != 24 || saved->bounds.low.length() >= 1e-3

@@ -38,6 +38,16 @@ bool validPoint(QVector3D p)
     return std::isfinite(p.x()) && std::isfinite(p.y()) && std::isfinite(p.z());
 }
 
+double unitToMillimeters(QStringView unit)
+{
+    if (unit == u"µm") return 0.001;
+    if (unit == u"cm") return 10;
+    if (unit == u"m") return 1000;
+    if (unit == u"in") return 25.4;
+    if (unit == u"ft") return 304.8;
+    return 1;
+}
+
 std::optional<std::pair<float, float>> planeRange(const Scene &scene, const Plane &plane)
 {
     float low = std::numeric_limits<float>::infinity(), high = -low;

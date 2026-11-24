@@ -302,7 +302,7 @@ void ViewerWindow::chooseExport(int side)
     const auto scene = doc.refinement ? doc.refinement : doc.scene;
 
     const auto visibility = doc.visibility;
-    const auto scale = exportUnitScale(effectiveUnit(side));
+    const auto scale = unitToMillimeters(effectiveUnit(side));
     const auto targets = exportTargets(*scene, visibility.get());
     if (targets.empty())
         return;

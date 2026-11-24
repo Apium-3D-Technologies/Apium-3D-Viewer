@@ -97,6 +97,7 @@ QString modelFilePatterns();
 void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewStep = true);
 void finalize(Scene &scene);
 bool validPoint(QVector3D point);
+double unitToMillimeters(QStringView unit);
 
 struct MeshStatistics {
     std::uint64_t meshes = 0, uniqueMeshes = 0, vertices = 0, triangles = 0;

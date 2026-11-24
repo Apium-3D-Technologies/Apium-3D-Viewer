@@ -161,8 +161,8 @@ void ViewerWindow::buildOverlays()
     for (std::size_t i = 0; i < displayModes_.size(); ++i) {
         auto *tool = button(displayTools_, displayNames[i], true);
         tool->setToolButtonStyle(Qt::ToolButtonIconOnly);
-        tool->setIconSize(QSize(18, 18));
-        tool->setFixedSize(28, 28);
+        tool->setIconSize(QSize(22, 22));
+        tool->setFixedSize(30, 30);
         displayLayout->addWidget(tool);
         displayModes_[i] = tool;
         connect(tool, &QToolButton::clicked, this, [this, i] { setDisplay(Display(i)); });
@@ -208,8 +208,9 @@ void ViewerWindow::buildOverlays()
 
     unit_ = button(stage_, "unitBadge");
     surface(unit_);
-    unit_->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    unit_->setMinimumSize(44, 30);
+    unit_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    unit_->setLayoutDirection(Qt::RightToLeft);
+    unit_->setIconSize(QSize(12, 12));
     connect(unit_, &QToolButton::clicked, this, &ViewerWindow::showUnits);
     cube_ = new ui::OrientationCube(stage_);
     cube_->dragged = [this](QPointF delta) { view_->orbitFromCube(delta); };
@@ -753,6 +754,7 @@ void ViewerWindow::styleUi()
     constexpr std::array displayShapes{ui::Icon::SolidModel, ui::Icon::MeshModel, ui::Icon::XrayModel};
     for (std::size_t i = 0; i < displayModes_.size(); ++i)
         displayModes_[i]->setIcon(ui::icon(displayShapes[i], colors_));
+    unit_->setIcon(ui::icon(ui::Icon::ChevronDown, colors_));
     select_->setIcon(ui::icon(ui::Icon::Select, colors_));
     invert_->setIcon(ui::icon(ui::Icon::Invert, colors_));
     const auto clear = ui::icon(ui::Icon::Clear, colors_);
@@ -784,10 +786,10 @@ void ViewerWindow::layoutOverlays()
     const auto size = stage_->size();
     view_->setGeometry(stage_->rect());
 
-    const int unitWidth = std::max(44, unit_->fontMetrics().horizontalAdvance(unit_->text()) + 20);
-    unit_->setGeometry(size.width() - margin - unitWidth, margin, unitWidth, 30);
     displayTools_->adjustSize();
     displayTools_->move(margin, margin);
+    const int unitWidth = std::max(44, unit_->fontMetrics().horizontalAdvance(unit_->text()) + 32);
+    unit_->setGeometry(size.width() - margin - unitWidth, margin, unitWidth, displayTools_->height());
     const int toolbarLeft = displayTools_->geometry().right() + 1 + margin;
     const int toolbarRight = unit_->x() - margin;
     const int toolbarSpace = std::max(1, toolbarRight - toolbarLeft);
@@ -1053,7 +1055,7 @@ void ViewerWindow::refreshUi()
     unit_->setText(unit.isEmpty() ? QStringLiteral("—") : unit);
     unit_->setToolTip(unitHint(side));
     unit_->setAccessibleName(tr("Unit") + QStringLiteral(" · ") + unitHint(side));
-    unit_->setEnabled(doc.scene && doc.scene->unit.isEmpty());
+    unit_->setEnabled(doc.scene != nullptr);
 
     for (int i = 0; i < 2; ++i) {
         auto &pane = panes_[i];
@@ -1109,7 +1111,7 @@ void ViewerWindow::refreshStats(int side)
     const auto &stats = *doc.stats;
     const auto unit = effectiveUnit(side);
     const auto suffix = unit.isEmpty() ? QString{} : QStringLiteral(" ") + unit;
-    const double scale = doc.scene->millimetersPerUnit;
+    const double scale = displayUnitScale(side);
     const auto size = stats.bounds.high - stats.bounds.low;
     const auto quantity = [&](double value, QChar power) {
         return number(value) + (suffix.isEmpty() ? suffix : suffix + power);
@@ -1218,9 +1220,19 @@ QString ViewerWindow::effectiveUnit(int side) const
     const auto &doc = documents_[side];
     if (!doc.scene)
         return {};
+    if (!doc.unitOverride.isEmpty())
+        return doc.unitOverride;
     if (!doc.scene->unit.isEmpty())
         return doc.scene->fileUnit.isEmpty() ? doc.scene->unit : doc.scene->fileUnit;
-    return doc.unitOverride.isEmpty() ? defaultUnit_ : doc.unitOverride;
+    return defaultUnit_;
+}
+
+double ViewerWindow::displayUnitScale(int side) const
+{
+    const auto &doc = documents_[side];
+    if (!doc.scene || doc.scene->unit.isEmpty())
+        return 1;
+    return doc.unitOverride.isEmpty() ? doc.scene->millimetersPerUnit : unitToMillimeters(doc.unitOverride);
 }
 
 QString ViewerWindow::unitHint(int side) const
@@ -1229,9 +1241,12 @@ QString ViewerWindow::unitHint(int side) const
     const auto unit = effectiveUnit(side);
     if (unit.isEmpty())
         return tr("Model units");
-    if (!doc.scene->unit.isEmpty())
+    if (!doc.scene->unit.isEmpty()) {
+        if (!doc.unitOverride.isEmpty())
+            return tr("%1 · Display unit").arg(unit);
         return doc.scene->fileUnit.isEmpty() ? tr("File units converted to %1").arg(unit)
                                              : tr("%1 · From file").arg(unit);
+    }
     if (!doc.unitOverride.isEmpty())
         return tr("%1* · Assigned to document").arg(unit);
     return tr("%1* · Assumed from settings").arg(unit);
@@ -1240,25 +1255,31 @@ QString ViewerWindow::unitHint(int side) const
 void ViewerWindow::showUnits()
 {
     const auto side = view_->activeSide();
-    auto &doc = documents_[side];
-    if (!doc.scene || !doc.scene->unit.isEmpty())
+    const auto &doc = documents_[side];
+    if (!doc.scene)
         return;
+    const bool unitless = doc.scene->unit.isEmpty();
+    const auto token = doc.cancel;
     QMenu menu(stage_);
+    menu.setObjectName(QStringLiteral("unitDropdown"));
     ui::prepareDropdown(menu);
     auto *group = new QActionGroup(&menu);
     group->setExclusive(true);
     for (const auto &u : units) {
-        auto *action = menu.addAction(u.isEmpty() ? tr("Use default unit") : u);
+        auto *action = menu.addAction(u.isEmpty() ? (unitless ? tr("Use default unit") : tr("Use file unit")) : u);
         group->addAction(action);
         action->setCheckable(true);
         action->setChecked(u == doc.unitOverride);
-        connect(action, &QAction::triggered, this, [this, side, u] {
+        connect(action, &QAction::triggered, this, [this, side, token, u] {
+            if (documents_[side].cancel != token)
+                return;
             documents_[side].unitOverride = u;
             refreshUi();
             refreshDimensions();
         });
     }
-    menu.exec(unit_->mapToGlobal(QPoint(0, unit_->height())));
+    menu.ensurePolished();
+    menu.exec(unit_->mapToGlobal(QPoint(unit_->width() - menu.sizeHint().width(), unit_->height() + 4)));
 }
 
 QString ViewerWindow::number(double value) const
@@ -1268,9 +1289,8 @@ QString ViewerWindow::number(double value) const
 
 QString ViewerWindow::measurementText(int side, const Measurement &measurement) const
 {
-    const auto &doc = documents_[side];
     const bool angle = measurement.kind == MeasureKind::Angle;
-    const auto scale = !angle && doc.scene && !doc.scene->unit.isEmpty() ? doc.scene->millimetersPerUnit : 1;
+    const auto scale = angle ? 1 : displayUnitScale(side);
     const auto unit = effectiveUnit(side);
     const auto suffix = angle ? QStringLiteral("°") : unit.isEmpty() ? QString() : QStringLiteral(" ") + unit;
     return (measurement.approximate ? QStringLiteral("≈ ") : QString())

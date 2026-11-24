@@ -446,6 +446,14 @@ Distribué sous licence GNU GPL version 3.</translation>
         <translation>Utiliser l’unité par défaut</translation>
     </message>
     <message>
+        <source>%1 · Display unit</source>
+        <translation>%1 · Unité d’affichage</translation>
+    </message>
+    <message>
+        <source>Use file unit</source>
+        <translation>Utiliser l’unité du fichier</translation>
+    </message>
+    <message>
         <source>Visible parts</source>
         <translation>Pièces visibles</translation>
     </message>

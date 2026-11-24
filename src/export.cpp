@@ -249,16 +249,6 @@ std::vector<ExportTarget> exportTargets(const Scene &scene, const InstanceMask *
     return targets;
 }
 
-double exportUnitScale(QStringView unit)
-{
-    if (unit == u"µm") return 0.001;
-    if (unit == u"cm") return 10;
-    if (unit == u"m") return 1000;
-    if (unit == u"in") return 25.4;
-    if (unit == u"ft") return 304.8;
-    return 1;
-}
-
 ExportResult exportModel(const Scene &scene, const InstanceMask *visibility, ExportFormat format,
                          const QString &path, double unitlessToMillimeters)
 {

@@ -50,24 +50,35 @@ void drawIcon(QPainter &p, Icon shape)
         rect(2,5,8,14);
         rect(14,5,8,14);
         break;
-    case Icon::SolidModel:
-        cube();
+    case Icon::SolidModel: {
+        p.save();
+        const auto ink = p.pen().color();
+        auto face = [&](qreal opacity, std::initializer_list<QPointF> points) {
+            auto fill = ink;
+            fill.setAlphaF(opacity);
+            p.setBrush(fill);
+            p.drawPolygon(QPolygonF(points));
+        };
+        face(0.9, {{12,2},{22,7},{12,12},{2,7}});
+        face(0.55, {{2,7},{12,12},{12,22},{2,17}});
+        face(0.28, {{12,12},{22,7},{22,17},{12,22}});
+        p.restore();
         break;
+    }
     case Icon::MeshModel:
-        cube();
-        line(3,17,12,12);
-        line(12,12,21,17);
-        line(12,2,12,12);
+        poly({{12,2},{23,21},{1,21},{12,2}});
+        poly({{6.5,11.5},{17.5,11.5},{12,21},{6.5,11.5}});
         break;
     case Icon::XrayModel:
         cube();
         p.save();
-        p.setPen(QPen(p.pen().color(), 1.15, Qt::DashLine, Qt::RoundCap));
-        poly({{12,2},{12,12},{3,17}});
+        p.setPen(QPen(p.pen().color(), 1.3, Qt::DotLine, Qt::FlatCap));
+        line(12,2,12,12);
+        line(12,12,3,17);
         line(12,12,21,17);
         p.restore();
         break;
-    case Icon::Stats:
+       case Icon::Stats:
         rect(3,13,4,8);
         rect(10,8,4,13);
         rect(17,3,4,18);

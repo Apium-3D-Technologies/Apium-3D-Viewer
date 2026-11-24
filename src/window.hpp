@@ -172,6 +172,7 @@ private:
     void updateRenderResolution();
     void computeStats(int side);
     QString effectiveUnit(int side) const;
+    double displayUnitScale(int side) const;
     QString unitHint(int side) const;
     QString measurementText(int side, const Measurement &measurement) const;
     QString number(double value) const;

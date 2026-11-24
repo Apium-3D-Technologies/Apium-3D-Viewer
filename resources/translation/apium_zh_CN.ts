@@ -446,6 +446,14 @@ Licensed under GNU GPL version 3.</source>
         <translation>使用默认单位</translation>
     </message>
     <message>
+        <source>%1 · Display unit</source>
+        <translation>%1 · 显示单位</translation>
+    </message>
+    <message>
+        <source>Use file unit</source>
+        <translation>使用文件单位</translation>
+    </message>
+    <message>
         <source>Visible parts</source>
         <translation>可见零件</translation>
     </message>
