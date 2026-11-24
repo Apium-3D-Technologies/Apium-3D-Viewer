@@ -913,10 +913,9 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
               && (viewport.project(0, center) - positionBeforeReset).manhattanLength() < 0.1,
           "0 begins the transition at the current orientation and position");
     waitFor([&] { return QVector3D::dotProduct(direction(), defaultDirection) > 0.99999f
+                      && (viewport.project(0, center) - middle).manhattanLength() <= 2
                       && (viewport.project(0, {2,3,4}) - fitted).manhattanLength() < 0.1; },
-            "0 animates to the default orientation and fitted zoom");
-    check((viewport.project(0, center) - middle).manhattanLength() <= 2, "0 centers the model");
-    check((viewport.project(0, {2,3,4}) - fitted).manhattanLength() < 0.1, "0 restores the fitted zoom");
+            "0 animates to the default orientation, centered model and fitted zoom");
 }
 }
 
