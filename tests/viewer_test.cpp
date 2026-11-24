@@ -12,6 +12,7 @@
 #include <QDropEvent>
 #include <QFile>
 #include <QGraphicsEffect>
+#include <QHelpEvent>
 #include <QLabel>
 #include <QKeyEvent>
 #include <QUrl>
@@ -251,6 +252,16 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     const auto &openModel = control<QToolButton>(window, "openModelA");
     const auto &settingsOverlay = control<QScrollArea>(window, "settingsOverlay");
     check(openModel.focusPolicy() == Qt::TabFocus, "open model uses keyboard focus");
+    auto &tooltip = control<QLabel>(window, "overlayTooltip");
+    const auto cursor = settingsTool.mapToGlobal(settingsTool.rect().center());
+    QHelpEvent help(QEvent::ToolTip, settingsTool.rect().center(), cursor);
+    QApplication::sendEvent(&settingsTool, &help);
+    check(tooltip.isVisible() && tooltip.text() == settingsTool.toolTip(), "toolbar uses the viewer tooltip");
+    check(tooltip.mapToGlobal(QPoint()) == cursor + QPoint(8, 12) && tooltip.height() > 0,
+          "tooltip appears close to the cursor");
+    QEvent leave(QEvent::Leave);
+    QApplication::sendEvent(&settingsTool, &leave);
+    check(!tooltip.isVisible(), "tooltip hides on leaving its control");
     QSize desktopCard, desktopIcon;
     for (const auto size : {QSize(1080, 730), QSize(600, 390)}) {
         window.resize(size);

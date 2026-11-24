@@ -12,6 +12,7 @@
 #include <QGraphicsDropShadowEffect>
 #include <QGridLayout>
 #include <QHeaderView>
+#include <QHelpEvent>
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
@@ -19,6 +20,7 @@
 #include <QMenu>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -139,6 +141,89 @@ protected:
 private:
     QVariantAnimation slide_;
     qreal position_ = 0;
+};
+
+class OverlayTooltip final : public QLabel {
+public:
+    explicit OverlayTooltip(QWidget *stage)
+        : QLabel(stage), owner_(stage->window())
+    {
+        setObjectName(QStringLiteral("overlayTooltip"));
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setTextFormat(Qt::PlainText);
+        hide();
+        timeout_.setSingleShot(true);
+        connect(&timeout_, &QTimer::timeout, this, &QWidget::hide);
+        qApp->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::ToolTip) {
+            const auto *widget = qobject_cast<QWidget *>(watched);
+            if (!widget || !parentWidget()->isAncestorOf(widget) || widget->window() != owner_)
+                return false;
+            const auto *help = static_cast<QHelpEvent *>(event);
+            auto text = widget->toolTip();
+            auto region = widget->rect();
+            if (const auto *tree = qobject_cast<QTreeWidget *>(widget->parentWidget()); tree && widget == tree->viewport()) {
+                const auto index = tree->indexAt(help->pos());
+                text = index.data(Qt::ToolTipRole).toString();
+                region = tree->visualRect(index);
+            }
+            if (text.isEmpty())
+                return false;
+            source_ = widget;
+            region_ = region;
+            setText(text);
+            const auto *stage = parentWidget();
+            const auto cursor = stage->mapFromGlobal(help->globalPos());
+            const auto available = stage->rect().adjusted(4, 4, -4, -4);
+            setWordWrap(false);
+            const auto natural = sizeHint();
+            const int tipWidth = std::min({natural.width(), 360, available.width()});
+            setWordWrap(tipWidth < natural.width());
+            resize(tipWidth, wordWrap() ? heightForWidth(tipWidth) : natural.height());
+            const int right = available.right() + 1 - width();
+            const int bottom = available.bottom() + 1 - height();
+            const int y = cursor.y() + 12 <= bottom ? cursor.y() + 12 : cursor.y() - height() - 6;
+            move(std::clamp(cursor.x() + 8, available.left(), std::max(available.left(), right)),
+                 std::clamp(y, available.top(), std::max(available.top(), bottom)));
+            show();
+            raise();
+            timeout_.start(widget->toolTipDuration() >= 0 ? widget->toolTipDuration() : 5000);
+            return true;
+        }
+        if (!isVisible())
+            return false;
+        switch (event->type()) {
+        case QEvent::Leave:
+        case QEvent::Hide:
+            if (watched == source_ || watched == owner_)
+                hide();
+            break;
+        case QEvent::MouseMove:
+            if (!source_ || !region_.contains(source_->mapFromGlobal(static_cast<QMouseEvent *>(event)->globalPosition().toPoint())))
+                hide();
+            break;
+        case QEvent::MouseButtonPress:
+        case QEvent::KeyPress:
+        case QEvent::Wheel:
+        case QEvent::WindowDeactivate:
+            hide();
+            break;
+        default:
+            break;
+        }
+        return false;
+    }
+
+private:
+    QWidget *owner_;
+    QPointer<const QWidget> source_;
+    QRect region_;
+    QTimer timeout_;
 };
 
 QToolButton *button(QWidget *parent, const char *name, bool checkable = false)
@@ -670,6 +755,7 @@ void ViewerWindow::buildOverlays()
         notice_->hide();
         layoutOverlays();
     });
+    new OverlayTooltip(stage_);
     translateUi();
 }
 
@@ -773,6 +859,7 @@ void ViewerWindow::styleUi()
         QLabel[statsHeading="true"] { color: %8; font-weight: 600; padding: 6px 0 4px;
                                       border-bottom: 1px solid %2; }
         QLabel#notice { padding: 5px 10px; }
+        QLabel#overlayTooltip { background: %1; border: 1px solid %2; border-radius: 7px; padding: 4px 8px; }
         QToolButton { color: %3; background: transparent; border: 1px solid transparent;
                       border-radius: 6px; padding: 3px 6px; }
         QToolButton:hover { background: %6; }
