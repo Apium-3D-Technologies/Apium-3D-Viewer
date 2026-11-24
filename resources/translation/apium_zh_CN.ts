@@ -28,6 +28,10 @@
         <translation>在 %1 中打开</translation>
     </message>
     <message>
+        <source>More slicers</source>
+        <translation>更多切片软件</translation>
+    </message>
+    <message>
         <source>Could not open %1 in %2.</source>
         <translation>无法在 %2 中打开 %1。</translation>
     </message>

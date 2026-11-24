@@ -78,7 +78,14 @@ void drawIcon(QPainter &p, Icon shape)
         line(12,12,21,17);
         p.restore();
         break;
-       case Icon::Stats:
+    case Icon::ChevronDown:
+        poly({{5,9},{12,16},{19,9}});
+        break;
+    case Icon::More:
+        for (const int x : {6, 12, 18})
+            ellipse(x - 1, 11, 2, 2);
+        break;
+    case Icon::Stats:
         rect(3,13,4,8);
         rect(10,8,4,13);
         rect(17,3,4,18);

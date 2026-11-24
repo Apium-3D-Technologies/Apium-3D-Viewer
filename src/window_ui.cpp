@@ -341,6 +341,27 @@ void ViewerWindow::buildOverlays()
         slicerTools_.push_back(tool);
         connect(tool, &QToolButton::clicked, this, [this, i] { requestModelAction({i}); });
     }
+    slicerOverflow_ = button(toolbar_, "slicerOverflow");
+    slicerOverflow_->setIconSize(toolbarIconSize);
+    toolsLayout->addWidget(slicerOverflow_);
+    slicerOverflow_->hide();
+    connect(slicerOverflow_, &QToolButton::clicked, this, [this] {
+        QMenu menu(stage_);
+        menu.setObjectName(QStringLiteral("slicerOverflowMenu"));
+        ui::prepareDropdown(menu);
+        for (std::size_t i = 0; i < slicerTools_.size(); ++i) {
+            const auto *tool = slicerTools_[i];
+            if (tool->isHidden()) {
+                auto *action = menu.addAction(tool->icon(), tool->text());
+                action->setEnabled(tool->isEnabled());
+                action->setData(int(i));
+            }
+        }
+        menu.ensurePolished();
+        const auto anchor = slicerOverflow_->mapToGlobal(QPoint(slicerOverflow_->width(), slicerOverflow_->height() + 8));
+        if (const auto *selected = menu.exec(anchor - QPoint(menu.sizeHint().width(), 0)))
+            requestModelAction({std::size_t(selected->data().toInt())});
+    });
 
     unit_ = button(stage_, "unitBadge");
     surface(unit_);
@@ -775,6 +796,7 @@ void ViewerWindow::translateUi()
         tool->setAccessibleName(action);
         tool->setToolTip(action);
     }
+    caption(slicerOverflow_, tr("More slicers"));
     settingsTitle_->setText(names[0]);
     const auto settings = std::array{tr("Theme"), tr("Language"), tr("Display"), tr("Default unit"),
                                      tr("Resolution"), tr("Decimal places"), tr("Link cameras")};
@@ -894,6 +916,7 @@ void ViewerWindow::styleUi()
                                 ui::Icon::Measure, ui::Icon::Align, ui::Icon::Export};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         tools_[i]->setIcon(ui::icon(shapes[i], colors_));
+    slicerOverflow_->setIcon(ui::icon(ui::Icon::More, colors_));
     constexpr std::array displayShapes{ui::Icon::SolidModel, ui::Icon::MeshModel, ui::Icon::XrayModel};
     for (std::size_t i = 0; i < displayModes_.size(); ++i)
         displayModes_[i]->setIcon(ui::icon(displayShapes[i], colors_));
@@ -940,15 +963,32 @@ void ViewerWindow::layoutOverlays()
     const auto expandedWidth = [](const QToolButton *tool) {
         return std::max(tool->fontMetrics().horizontalAdvance(tool->text()) + 23, 58);
     };
-    const int toolCount = int(tools_.size() + slicerTools_.size());
-    const int toolbarMargins = 12 + (toolCount - 1) * 4;
+    constexpr int minToolWidth = 22;
+    constexpr int toolSpacing = 4;
+    constexpr int toolbarPadding = 12;
+    const int availableSlots = (toolbarSpace - toolbarPadding + toolSpacing) / (minToolWidth + toolSpacing);
+    const int availableSlicerSlots = std::max(0, availableSlots - int(tools_.size()));
+    const bool overflow = int(slicerTools_.size()) > availableSlicerSlots;
+    const int visibleSlicers = overflow ? std::max(0, availableSlicerSlots - 1) : int(slicerTools_.size());
+    slicerOverflow_->setVisible(overflow);
+    bool overflowEnabled = false;
+    for (int i = 0; i < int(slicerTools_.size()); ++i) {
+        auto *tool = slicerTools_[i];
+        tool->setVisible(i < visibleSlicers);
+        overflowEnabled |= i >= visibleSlicers && tool->isEnabled();
+    }
+    slicerOverflow_->setEnabled(overflowEnabled);
+    const int toolCount = int(tools_.size()) + visibleSlicers + int(overflow);
+    const int toolbarMargins = toolbarPadding + (toolCount - 1) * toolSpacing;
     int fullWidth = toolbarMargins;
     for (const auto *tool : tools_)
         fullWidth += expandedWidth(tool);
-    for (const auto *tool : slicerTools_)
-        fullWidth += expandedWidth(tool);
+    for (int i = 0; i < visibleSlicers; ++i)
+        fullWidth += expandedWidth(slicerTools_[i]);
+    if (overflow)
+        fullWidth += expandedWidth(slicerOverflow_);
     compact_ = toolbarSpace < fullWidth;
-    const int compactWidth = std::clamp((toolbarSpace - toolbarMargins) / toolCount, 22, 37);
+    const int compactWidth = std::clamp((toolbarSpace - toolbarMargins) / toolCount, minToolWidth, 37);
     const auto style = compact_ ? Qt::ToolButtonIconOnly : Qt::ToolButtonTextUnderIcon;
     const auto sizeTool = [&](QToolButton *tool) {
         if (tool->toolButtonStyle() != style)
@@ -959,6 +999,8 @@ void ViewerWindow::layoutOverlays()
         sizeTool(tool);
     for (auto *tool : slicerTools_)
         sizeTool(tool);
+    if (overflow)
+        sizeTool(slicerOverflow_);
     toolbar_->adjustSize();
     toolbar_->move(std::clamp((size.width() - toolbar_->width()) / 2,
                               toolbarLeft, std::max(toolbarLeft, toolbarRight - toolbar_->width())), margin);

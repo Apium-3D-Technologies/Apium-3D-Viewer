@@ -28,6 +28,10 @@
         <translation>Abrir en %1</translation>
     </message>
     <message>
+        <source>More slicers</source>
+        <translation>Más laminadores</translation>
+    </message>
+    <message>
         <source>Could not open %1 in %2.</source>
         <translation>No se pudo abrir %1 en %2.</translation>
     </message>

@@ -122,6 +122,7 @@ private:
     std::array<QToolButton *, 7> tools_{};
     std::array<QToolButton *, 3> displayModes_{};
     std::vector<QToolButton *> slicerTools_;
+    QToolButton *slicerOverflow_ = nullptr;
     std::vector<SlicerApplication> slicers_;
     std::array<QLabel *, 2> panelTitles_{};
     QLabel *settingsTitle_ = nullptr;

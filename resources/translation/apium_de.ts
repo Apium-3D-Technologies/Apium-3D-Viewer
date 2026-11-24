@@ -28,6 +28,10 @@
         <translation>In %1 öffnen</translation>
     </message>
     <message>
+        <source>More slicers</source>
+        <translation>Weitere Slicer</translation>
+    </message>
+    <message>
         <source>Could not open %1 in %2.</source>
         <translation>%1 konnte in %2 nicht geöffnet werden.</translation>
     </message>
