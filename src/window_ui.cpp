@@ -180,7 +180,7 @@ void ViewerWindow::buildOverlays()
         tools_[i]->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         toolsLayout->addWidget(tools_[i]);
     }
-    connect(tools_[0], &QToolButton::clicked, this, [this] { setPanel(Panel::Settings); });
+    connect(tools_[0], &QToolButton::clicked, this, [this] { setSettingsOpen(!settingsOpen_); });
     connect(tools_[1], &QToolButton::clicked, this, [this] { setPanel(Panel::Section); });
     connect(tools_[2], &QToolButton::clicked, this, &ViewerWindow::setSplit);
     connect(tools_[3], &QToolButton::clicked, this, [this] { setPanel(Panel::Stats); });
@@ -241,23 +241,26 @@ void ViewerWindow::buildOverlays()
         return scroll;
     };
     inspector_ = makeInspector("inspector");
-    const auto page = [&](int index, const char *name) {
-        auto *widget = new QWidget(inspector_);
+    settingsOverlay_ = makeInspector("settingsOverlay");
+    settingsOverlay_->hide();
+    const auto page = [&](QScrollArea *parent, const char *name, QLabel *&title) {
+        auto *widget = new QWidget(parent);
         widget->setObjectName(QString::fromLatin1(name));
         widget->installEventFilter(this);
         widget->hide();
-        pages_[index] = widget;
         auto *layout = new QVBoxLayout(widget);
         layout->setContentsMargins(11, 9, 11, 10);
         layout->setSpacing(8);
-        panelTitles_[index] = new QLabel(widget);
-        panelTitles_[index]->setProperty("heading", true);
-        panelTitles_[index]->setWordWrap(true);
-        layout->addWidget(panelTitles_[index]);
+        title = new QLabel(widget);
+        title->setProperty("heading", true);
+        title->setWordWrap(true);
+        layout->addWidget(title);
         return layout;
     };
 
-    auto *settingsPage = page(0, "settingsPanel");
+    auto *settingsPage = page(settingsOverlay_, "settingsPanel", settingsTitle_);
+    settingsOverlay_->setWidget(settingsPage->parentWidget());
+    settingsPage->parentWidget()->setAutoFillBackground(false);
     auto *settingsForm = new QGridLayout;
     settingsForm->setHorizontalSpacing(8);
     settingsForm->setVerticalSpacing(8);
@@ -298,8 +301,7 @@ void ViewerWindow::buildOverlays()
     settingsPage->addStretch();
     connect(settingsOk_, &QToolButton::clicked, this, [this] {
         settings_.sync();
-        setPanel(Panel::None);
-        tools_[0]->setFocus(Qt::OtherFocusReason);
+        setSettingsOpen(false);
     });
     connect(theme_, &QComboBox::currentIndexChanged, this, [this](int at) {
         if (!syncingUi_)
@@ -343,7 +345,8 @@ void ViewerWindow::buildOverlays()
         }
     });
 
-    auto *sectionPage = page(1, "sectionPanel");
+    auto *sectionPage = page(inspector_, "sectionPanel", panelTitles_[0]);
+    pages_[0] = sectionPage->parentWidget();
     auto *axisRow = new QHBoxLayout;
     axisRow->setSpacing(4);
     const auto axes = std::array{"YZ", "XZ", "XY"};
@@ -478,7 +481,8 @@ void ViewerWindow::buildOverlays()
         statsWidget->setAutoFillBackground(false);
     }
 
-    auto *measurePage = page(2, "measurePanel");
+    auto *measurePage = page(inspector_, "measurePanel", panelTitles_[1]);
+    pages_[1] = measurePage->parentWidget();
     measureInfo_ = new QLabel;
     measureInfo_->setObjectName(QStringLiteral("measurementTarget"));
     measureInfo_->setWordWrap(true);
@@ -633,7 +637,7 @@ void ViewerWindow::translateUi()
         tool->setAccessibleName(action);
         tool->setToolTip(action);
     }
-    panelTitles_[0]->setText(names[0]);
+    settingsTitle_->setText(names[0]);
     const auto settings = std::array{tr("Theme"), tr("Language"), tr("Display"), tr("Default unit"),
                                      tr("Resolution"), tr("Decimal places")};
     for (std::size_t i = 0; i < settings.size(); ++i) {
@@ -907,13 +911,26 @@ void ViewerWindow::layoutOverlays()
     } else if (panel_ == Panel::Section || panel_ == Panel::Measure) {
         const int side = panel_ == Panel::Measure && measureOwner_ >= 0 ? measureOwner_ : view_->activeSide();
         placeInspector(inspector_, view_->paneRect(side), paneWidth(side), paneTop[side]);
-    } else if (panel_ == Panel::Settings) {
-        int width = size.width() - 2 * margin;
-        if (!panes_[0].parts->isHidden())
-            width -= explorerWidth + margin;
-        if (split_ && view_->paneRect(1).left() > 0 && !panes_[1].parts->isHidden())
-            width = std::min(width, view_->paneRect(1).width() - explorerWidth - 3 * margin);
-        placeInspector(inspector_, stage_->rect(), width, paneTop[0]);
+    }
+    if (settingsOpen_) {
+        auto *page = settingsOverlay_->widget();
+        page->layout()->activate();
+        const int frame = 2 * settingsOverlay_->frameWidth();
+        const int maxWidth = size.width() - 2 * margin;
+        const int maxHeight = std::max(1, size.height() - 2 * panelTop);
+        const auto hint = page->sizeHint();
+        int width = std::min(std::max(360, hint.width() + frame + 80), maxWidth);
+        const int contentHeight = page->layout()->hasHeightForWidth()
+            ? page->layout()->totalHeightForWidth(width - frame) : hint.height();
+        const int preferredHeight = std::max(hint.height(), contentHeight) + frame;
+        const bool scroll = preferredHeight > maxHeight;
+        settingsOverlay_->setVerticalScrollBarPolicy(scroll ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
+        if (scroll) {
+            const int extent = settingsOverlay_->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, settingsOverlay_);
+            width = std::min(width + extent, maxWidth);
+        }
+        const int height = std::min(preferredHeight, maxHeight);
+        settingsOverlay_->setGeometry((size.width() - width) / 2, (size.height() - height) / 2, width, height);
     }
     const int noticeWidth = std::clamp(notice_->sizeHint().width(), 1,
                                        std::max(1, size.width() - 4 * margin - 2 * cubeSize));
@@ -971,6 +988,7 @@ void ViewerWindow::layoutOverlays()
     displayTools_->raise();
     unit_->raise();
     cube_->raise();
+    settingsOverlay_->raise();
 }
 
 void ViewerWindow::refreshUi()
@@ -982,7 +1000,7 @@ void ViewerWindow::refreshUi()
     const int measureSide = measureOwner_ >= 0 ? measureOwner_ : side;
     const auto &measurementDoc = documents_[measureSide];
     syncingUi_ = true;
-    const std::array checked{panel_ == Panel::Settings, panel_ == Panel::Section, split_, panel_ == Panel::Stats,
+    const std::array checked{settingsOpen_, panel_ == Panel::Section, split_, panel_ == Panel::Stats,
                              panel_ == Panel::Measure, pick_ == Pick::Align, false};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         tools_[i]->setChecked(checked[i]);
@@ -1001,8 +1019,8 @@ void ViewerWindow::refreshUi()
     resolutionControl_->setCurrentIndex(int(resolution_));
     decimals_->setCurrentIndex(decimalPlaces_);
     linked_->setChecked(settings_.value(QStringLiteral("linkedCameras"), true).toBool());
-    panelTitles_[1]->setText(tr("Section"));
-    panelTitles_[2]->setText(tr("Measure"));
+    panelTitles_[0]->setText(tr("Section"));
+    panelTitles_[1]->setText(tr("Measure"));
     select_->setChecked(pick_ == Pick::Section);
     select_->setEnabled(doc.scene || (split_ && documents_[1-side].scene));
     invert_->setChecked(doc.flipped);
@@ -1164,6 +1182,17 @@ void ViewerWindow::setPanel(Panel panel)
     refreshDimensions();
 }
 
+void ViewerWindow::setSettingsOpen(bool open)
+{
+    settingsOpen_ = open;
+    settingsOverlay_->setVisible(open);
+    if (open)
+        settingsOverlay_->verticalScrollBar()->setValue(0);
+    else
+        tools_[0]->setFocus(Qt::OtherFocusReason);
+    refreshUi();
+}
+
 void ViewerWindow::setDisplay(Display mode)
 {
     view_->setDisplay(mode);
@@ -1197,7 +1226,7 @@ bool ViewerWindow::eventFilter(QObject *watched, QEvent *event)
     }
     if (event->type() == QEvent::LayoutRequest && notice_
         && (watched == inspector_->widget() || watched == statsUi_[0].inspector->widget()
-            || watched == statsUi_[1].inspector->widget())
+            || watched == statsUi_[1].inspector->widget() || watched == settingsOverlay_->widget())
         && static_cast<QWidget *>(watched)->isVisible() && !overlayLayoutTimer_.isActive())
         overlayLayoutTimer_.start();
     if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Space)

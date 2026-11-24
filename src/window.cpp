@@ -167,7 +167,9 @@ void ViewerWindow::buildUi()
         });
     }
     new QShortcut(QKeySequence(Qt::Key_Escape), this, [this] {
-        if (pendingModelAction_) {
+        if (settingsOpen_) {
+            setSettingsOpen(false);
+        } else if (pendingModelAction_) {
             pendingModelAction_.reset();
             refreshUi();
         } else if (measureOwner_ >= 0 || measureCommit_) {

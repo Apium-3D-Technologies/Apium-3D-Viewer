@@ -42,7 +42,7 @@ protected:
     bool eventFilter(QObject *, QEvent *) override;
 
 private:
-    enum class Panel { None, Settings, Section, Measure, Stats };
+    enum class Panel { None, Section, Measure, Stats };
     enum class Pick { None, Section, Align, Measure };
     enum class Resolution { Adaptive, Medium, High };
     struct ModelAction {
@@ -95,6 +95,7 @@ private:
     Viewport *view_ = nullptr;
     bool split_ = false, mouseStarted_ = false, dark_ = true, compact_ = false;
     bool syncingUi_ = false, exporting_ = false;
+    bool settingsOpen_ = false;
     Panel panel_ = Panel::None;
     Pick pick_ = Pick::None;
     Resolution resolution_ = Resolution::Adaptive;
@@ -110,7 +111,8 @@ private:
     QFrame *toolbar_ = nullptr;
     QFrame *displayTools_ = nullptr;
     QScrollArea *inspector_ = nullptr;
-    std::array<QWidget *, 3> pages_{};
+    QScrollArea *settingsOverlay_ = nullptr;
+    std::array<QWidget *, 2> pages_{};
     ui::OrientationCube *cube_ = nullptr;
     QToolButton *unit_ = nullptr;
     QLabel *notice_ = nullptr;
@@ -119,7 +121,8 @@ private:
     std::array<QToolButton *, 3> displayModes_{};
     std::vector<QToolButton *> slicerTools_;
     std::vector<SlicerApplication> slicers_;
-    std::array<QLabel *, 3> panelTitles_{};
+    std::array<QLabel *, 2> panelTitles_{};
+    QLabel *settingsTitle_ = nullptr;
     std::array<QLabel *, 6> settingLabels_{};
     QComboBox *theme_ = nullptr, *locale_ = nullptr, *display_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;
     QComboBox *decimals_ = nullptr;
@@ -163,6 +166,7 @@ private:
     void refreshDimensions();
     void refreshStats(int side);
     void setPanel(Panel panel);
+    void setSettingsOpen(bool open);
     void showNotice(const QString &message);
     void rebuildParts(int side);
     void refreshParts(int side);

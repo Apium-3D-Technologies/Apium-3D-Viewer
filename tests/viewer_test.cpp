@@ -166,11 +166,16 @@ void checkLayout(ViewerWindow &window)
     }
     const auto &unit = control<QWidget>(window, "unitBadge");
     const auto &displayTools = control<QWidget>(window, "displayTools");
+    const auto &settingsOverlay = control<QWidget>(window, "settingsOverlay");
     const auto &cube = control<QWidget>(window, "orientationCube");
     const auto &divider = control<QWidget>(window, "compareDivider");
     const auto &toolbar = control<QWidget>(window, "toolbar");
     check(unit.x() > stage.width() / 2 && unit.y() <= 12, "unit is top-right");
     check(unit.height() == displayTools.height() && unit.y() == displayTools.y(), "unit and display controls match");
+    if (settingsOverlay.isVisible())
+        check(stage.rect().contains(settingsOverlay.geometry())
+                  && (settingsOverlay.geometry().center() - stage.rect().center()).manhattanLength() <= 2,
+              "settings popup is centered in the whole scene");
     check(cube.x() > stage.width() / 2 && cube.y() > stage.height() / 2, "cube is bottom-right");
     if (divider.isVisible() && stage.width() >= 960)
         check(divider.width() == 1 && divider.y() == toolbar.geometry().bottom() + 10,
@@ -241,6 +246,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     auto &settingsTool = control<QToolButton>(window, "settingsTool");
     auto &settingsOk = control<QToolButton>(window, "settingsOk");
     auto &emptyCard = control<QWidget>(window, "placeholderA");
+    const auto &settingsOverlay = control<QScrollArea>(window, "settingsOverlay");
     check(control<QToolButton>(window, "openModelA").focusPolicy() == Qt::TabFocus, "open model uses keyboard focus");
     for (const auto size : {QSize(1080, 730), QSize(600, 390)}) {
         window.resize(size);
@@ -254,6 +260,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         const auto center = emptyCard.geometry().center();
         check((center - viewport.paneRect(0).center()).manhattanLength() <= 2, "empty pane card is centered");
         settingsTool.click();
+        check(settingsOverlay.width() > settingsOverlay.widget()->sizeHint().width(),
+              "settings has additional room beyond its content hint");
         check(emptyCard.geometry().center() == center, "Settings leaves the empty card centered");
         checkLayout(window);
         settingsOk.click();
@@ -432,17 +440,19 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
             "parallel-edge distance is independent of the hit positions");
     auto &decimalPlaces = control<QComboBox>(window, "decimalPlacesSetting");
     settingsTool.click();
+    check(measureTool.isChecked() && measurePanel.isVisible(), "settings keeps the measurement tool open");
     decimalPlaces.setCurrentIndex(1);
     settingsOk.click();
-    measureTool.click();
     check(value.text() == QStringLiteral("Distance 3.0\nAngle 0.0°"), "measurements use the configured precision");
     settingsTool.click();
     decimalPlaces.setCurrentIndex(3);
     settingsOk.click();
-    measureTool.click();
 
     click(viewport, viewport.project(1, {1,0.005f,0}));
     waitFor([&] { return finish.isEnabled(); }, "one edge shows length and allows Finish");
+    settingsTool.click();
+    check(finish.isVisible() && finish.isEnabled(), "settings preserves a pending measurement");
+    settingsOk.click();
     click(finish, finish.rect().center());
     check(!finish.isEnabled() && target.text() == QStringLiteral("Select a feature"), "Finish releases single-feature lock");
     click(viewport, viewport.project(1, {1,0.005f,0}));
@@ -761,6 +771,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
             }
         }
     }
+    settingsOk.click();
     compare.click();
     drop(viewport, 0, {paths[4], paths[1]});
     waitFor([&] { return compare.isChecked() && control<QWidget>(window, "placeholderA").isHidden()
