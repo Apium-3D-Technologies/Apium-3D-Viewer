@@ -330,8 +330,9 @@ void ViewerWindow::chooseExport(int side)
         formats.addAction(target.filter());
     formats.ensurePolished();
     const int width = formats.sizeHint().width();
-    const int right = toolbar_->x() + tools_[6]->geometry().right() + 1;
-    const int x = std::clamp(right - width, 0, std::max(0, stage_->width() - width));
+    const auto *button = tools_[6];
+    const int center = button->mapTo(stage_, QPoint(button->width() / 2, 0)).x();
+    const int x = std::clamp(center - width / 2, 0, std::max(0, stage_->width() - width));
     const auto *selected = formats.exec(stage_->mapToGlobal(QPoint(x, toolbar_->geometry().bottom() + 5)));
     if (!selected)
         return;

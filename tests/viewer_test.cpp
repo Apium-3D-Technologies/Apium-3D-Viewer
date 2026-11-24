@@ -22,6 +22,7 @@
 #include <QSettings>
 #include <QScrollArea>
 #include <QScrollBar>
+#include <QScreen>
 #include <QSlider>
 #include <QStyleFactory>
 #include <QStyleHints>
@@ -30,6 +31,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QWheelEvent>
+#include <algorithm>
 #include <iostream>
 #include <cmath>
 #include <sstream>
@@ -223,6 +225,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
                     "selected model becomes ready for export");
         }
         QStringList options;
+        bool correctlyPositioned = false;
         QTimer probe;
         probe.setSingleShot(true);
         QObject::connect(&probe, &QTimer::timeout, &window, [&] {
@@ -233,6 +236,14 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
                     menu->close();
                     return;
                 }
+                const auto &stage = control<QWidget>(window, "stage");
+                const int left = stage.mapToGlobal(QPoint()).x();
+                const int center = exportTool.mapToGlobal(QPoint(exportTool.width() / 2, 0)).x();
+                int expected = std::clamp(center - menu->width() / 2, left,
+                                          left + std::max(0, stage.width() - menu->width()));
+                const auto screen = menu->screen()->availableGeometry();
+                expected = std::clamp(expected, screen.left(), std::max(screen.left(), screen.right() + 1 - menu->width()));
+                correctlyPositioned = std::abs(menu->x() - expected) <= 1;
                 for (const auto *action : menu->actions())
                     options.push_back(action->text());
                 menu->close();
@@ -243,6 +254,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
             exportTool.click();
         else
             (side == 0 ? selectFirstModel : selectSecondModel).click();
+        check(correctlyPositioned, "export menu centers below the toolbar button within the available width");
         check(!selectFirstModel.isVisible() && !selectSecondModel.isVisible(), "selection hides after choosing a model");
         return options;
     };
