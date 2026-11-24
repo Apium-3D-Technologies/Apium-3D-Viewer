@@ -904,10 +904,17 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     dragModel(middle, middle + QPointF(72, 35), Qt::RightButton);
     QWheelEvent wheel(middle, viewport.mapToGlobal(middle), {}, {0, 360}, Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
     QApplication::sendEvent(&viewport, &wheel);
-    pressNumber(Qt::Key_0);
     const auto defaultDirection = QVector3D(-1,-1,1).normalized();
-    check(QVector3D::dotProduct(viewport.orientation(0).rotatedVector({0,0,1}), defaultDirection) > 0.99999f,
-          "0 restores the default orientation");
+    const auto direction = [&] { return viewport.orientation(0).rotatedVector({0,0,1}); };
+    const auto beforeReset = direction();
+    const auto positionBeforeReset = viewport.project(0, center);
+    pressNumber(Qt::Key_0);
+    check(QVector3D::dotProduct(direction(), beforeReset) > 0.99999f
+              && (viewport.project(0, center) - positionBeforeReset).manhattanLength() < 0.1,
+          "0 begins the transition at the current orientation and position");
+    waitFor([&] { return QVector3D::dotProduct(direction(), defaultDirection) > 0.99999f
+                      && (viewport.project(0, {2,3,4}) - fitted).manhattanLength() < 0.1; },
+            "0 animates to the default orientation and fitted zoom");
     check((viewport.project(0, center) - middle).manhattanLength() <= 2, "0 centers the model");
     check((viewport.project(0, {2,3,4}) - fitted).manhattanLength() < 0.1, "0 restores the fitted zoom");
 }

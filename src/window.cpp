@@ -169,7 +169,7 @@ void ViewerWindow::buildUi()
         shortcut->setKeys({QKeySequence(key), QKeySequence(QKeyCombination(Qt::KeypadModifier, key))});
         connect(shortcut, &QShortcut::activated, this, [this, direction = views[i]] {
             if (direction.isNull())
-                view_->fit(view_->activeSide());
+                view_->fit(view_->activeSide(), true);
             else
                 view_->orientActive(direction);
         });

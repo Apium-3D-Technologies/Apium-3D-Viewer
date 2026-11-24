@@ -47,7 +47,7 @@ public:
     int paneAt(QPointF point) const;
     QPointF project(int side, QVector3D point) const;
     float pickTolerance(int side) const;
-    void fit(int side);
+    void fit(int side, bool animated = false);
     void setSpaceMouseMotion(QVector3D translation, QVector3D rotation);
     bool isNavigating() const;
     int activeSide() const { return active_; }
@@ -96,7 +96,8 @@ private:
     std::unique_ptr<Graphics> graphics_;
     std::array<View, 2> views_;
     std::array<QVariantAnimation, 2> snapAnimations_;
-    std::array<QQuaternion, 2> snapFrom_, snapTo_;
+    std::array<Camera, 2> snapFrom_, snapTo_;
+    void animateCamera(int side, const Camera &target);
     QPointF lastMouse_;
     std::optional<QPointF> pickPress_;
     QElapsedTimer navigationClock_, motionClock_;

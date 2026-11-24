@@ -334,7 +334,11 @@ Viewport::Viewport(bool diagnostics) : graphics_(std::make_unique<Graphics>()), 
         animation.setEndValue(1.0f);
         animation.setEasingCurve(QEasingCurve::OutCubic);
         connect(&animation, &QVariantAnimation::valueChanged, this, [this, side](const QVariant &value) {
-            views_[side].camera.rotation = QQuaternion::slerp(snapFrom_[side], snapTo_[side], value.toFloat());
+            const float t = value.toFloat();
+            const auto &from = snapFrom_[side];
+            const auto &to = snapTo_[side];
+            views_[side].camera = {QQuaternion::slerp(from.rotation, to.rotation, t),
+                                   from.pan * (1.0f - t) + to.pan * t, std::lerp(from.zoom, to.zoom, t)};
             constrainCamera(side);
             navigationClock_.start();
             if (cameraUpdated)
@@ -514,8 +518,7 @@ void Viewport::orient(int side, QVector3D towardViewer, bool animated)
 {
     if (towardViewer.isNull())
         return;
-    auto &animation = snapAnimations_[side];
-    animation.stop();
+    snapAnimations_[side].stop();
     towardViewer.normalize();
     const auto up = std::abs(towardViewer.z()) > 0.999f ? QVector3D(0, towardViewer.z(), 0) : worldUp;
     const auto right = QVector3D::crossProduct(up, towardViewer).normalized();
@@ -525,10 +528,9 @@ void Viewport::orient(int side, QVector3D towardViewer, bool animated)
     const auto target = QQuaternion::fromAxes(right, correctedUp, towardViewer);
     const auto rotation = (target * reference.conjugated()).normalized();
     if (animated) {
-        clearPickHover();
-        snapFrom_[side] = views_[side].camera.rotation;
-        snapTo_[side] = rotation;
-        animation.start();
+        auto camera = views_[side].camera;
+        camera.rotation = rotation;
+        animateCamera(side, camera);
         return;
     }
     views_[side].camera.rotation = rotation;
@@ -557,9 +559,23 @@ void Viewport::orientActive(QVector3D towardViewer)
         orient(1 - active_, towardViewer, true);
 }
 
-void Viewport::fit(int side)
+void Viewport::animateCamera(int side, const Camera &target)
+{
+    clearPickHover();
+    snapFrom_[side] = views_[side].camera;
+    snapTo_[side] = target;
+    snapAnimations_[side].start();
+}
+
+void Viewport::fit(int side, bool animated)
 {
     stopSnapping();
+    if (animated) {
+        animateCamera(side, {});
+        if (split_ && linked_)
+            animateCamera(1 - side, {});
+        return;
+    }
     views_[side].camera = {};
     syncCamera(side);
     if (cameraUpdated)
