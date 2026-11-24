@@ -91,6 +91,56 @@ protected:
     }
 };
 
+class SettingsSwitch final : public QCheckBox {
+public:
+    SettingsSwitch()
+    {
+        setFixedSize(46, 28);
+        setCursor(Qt::PointingHandCursor);
+        slide_.setDuration(140);
+        slide_.setEasingCurve(QEasingCurve::OutCubic);
+        connect(&slide_, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+            position_ = value.toReal();
+            update();
+        });
+        connect(this, &QCheckBox::toggled, this, [this](bool on) {
+            slide_.stop();
+            const qreal target = on ? 1 : 0;
+            if (isVisible()) {
+                slide_.setStartValue(position_);
+                slide_.setEndValue(target);
+                slide_.start();
+            } else {
+                position_ = target;
+            }
+        });
+    }
+
+protected:
+    bool hitButton(const QPoint &position) const override { return rect().contains(position); }
+
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto border = palette().color(QPalette::Mid);
+        const auto focus = palette().color(QPalette::WindowText);
+        const QRectF track = QRectF(rect()).adjusted(2, 2, -2, -2);
+        painter.setPen(hasFocus() ? focus : isChecked() ? ui::accent : border);
+        painter.setBrush(isChecked() ? ui::accent : border);
+        painter.drawRoundedRect(track, track.height() / 2, track.height() / 2);
+        const qreal diameter = track.height() - 6;
+        const qreal offset = 3 + position_ * (track.width() - diameter - 6);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(ui::switchThumb);
+        painter.drawEllipse(QRectF(track.x() + offset, track.y() + 3, diameter, diameter));
+    }
+
+private:
+    QVariantAnimation slide_;
+    qreal position_ = 0;
+};
+
 QToolButton *button(QWidget *parent, const char *name, bool checkable = false)
 {
     auto *control = new QToolButton(parent);
@@ -274,15 +324,18 @@ void ViewerWindow::buildOverlays()
     resolutionControl_->setObjectName(QStringLiteral("resolutionSetting"));
     decimals_ = new OverlayComboBox;
     decimals_->setObjectName(QStringLiteral("decimalPlacesSetting"));
-    const auto settingControls = std::array{theme_, locale_, display_, assumedUnit_, resolutionControl_, decimals_};
+    linked_ = new SettingsSwitch;
+    linked_->setObjectName(QStringLiteral("linkedCamerasSwitch"));
+    const std::array<QWidget *, 7> settingControls{theme_, locale_, display_, assumedUnit_, resolutionControl_, decimals_, linked_};
     for (std::size_t i = 0; i < settingControls.size(); ++i) {
         auto *control = settingControls[i];
-        control->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+        if (auto *combo = qobject_cast<QComboBox *>(control))
+            combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
         settingLabels_[i] = new QLabel;
         settingLabels_[i]->setWordWrap(true);
         settingLabels_[i]->setBuddy(control);
         settingsForm->addWidget(settingLabels_[i], int(i), 0);
-        settingsForm->addWidget(control, int(i), 1);
+        settingsForm->addWidget(control, int(i), 1, control == linked_ ? Qt::AlignRight : Qt::Alignment{});
     }
     theme_->addItems({QString(), QString(), QString()});
     locale_->addItems({QStringLiteral("English"), QStringLiteral("Deutsch"), QStringLiteral("Español"),
@@ -294,8 +347,6 @@ void ViewerWindow::buildOverlays()
     for (const auto &unit : units)
         assumedUnit_->addItem(unit.isEmpty() ? QStringLiteral("—") : unit, unit);
     settingsPage->addLayout(settingsForm);
-    linked_ = new QCheckBox;
-    settingsPage->addWidget(linked_);
     settingsOk_ = button(nullptr, "settingsOk");
     surface(settingsOk_);
     settingsPage->addWidget(settingsOk_, 0, Qt::AlignRight);
@@ -640,7 +691,7 @@ void ViewerWindow::translateUi()
     }
     settingsTitle_->setText(names[0]);
     const auto settings = std::array{tr("Theme"), tr("Language"), tr("Display"), tr("Default unit"),
-                                     tr("Resolution"), tr("Decimal places")};
+                                     tr("Resolution"), tr("Decimal places"), tr("Link cameras")};
     for (std::size_t i = 0; i < settings.size(); ++i) {
         settingLabels_[i]->setText(settings[i]);
         settingLabels_[i]->buddy()->setAccessibleName(settings[i]);
@@ -658,7 +709,6 @@ void ViewerWindow::translateUi()
     resolutionControl_->setItemText(2, tr("High"));
     for (int places = 0; places <= maxDecimalPlaces; ++places)
         decimals_->setItemText(places, QLocale().toString(places));
-    linked_->setText(tr("Link cameras"));
     caption(settingsOk_, tr("OK"));
     const std::array labels{tr("Bounding box"), tr("Box diagonal"), tr("Area"), tr("Volume"), tr("Visible parts"),
         tr("Solids"), tr("Faces"), tr("Mesh instances"), tr("Unique meshes"), tr("Vertices"), tr("Triangles"),
@@ -702,6 +752,7 @@ void ViewerWindow::styleUi()
     palette.setColor(QPalette::Base, colors_.panel);
     palette.setColor(QPalette::AlternateBase, colors_.scene);
     palette.setColor(QPalette::Button, colors_.panel);
+    palette.setColor(QPalette::Mid, colors_.border);
     palette.setColor(QPalette::WindowText, colors_.text);
     palette.setColor(QPalette::Text, colors_.text);
     palette.setColor(QPalette::ButtonText, colors_.text);
@@ -730,7 +781,7 @@ void ViewerWindow::styleUi()
         QToolButton[modelSelection="true"]:hover:enabled { border-color: %7; }
         QToolButton#compareTool:checked, QToolButton#compareTool:checked:hover { background: transparent; }
         QToolButton:focus { border-color: %2; }
-        QTreeWidget:focus, QCheckBox:focus { border: 1px solid %7; }
+        QTreeWidget:focus { border: 1px solid %7; }
         QToolButton:disabled { color: %4; }
         QWidget#displayTools QToolButton { padding: 2px; }
         QComboBox { color: %3; border: 1px solid %2; border-radius: 7px; padding: 5px 25px 5px 8px; background: %6; }
@@ -739,8 +790,7 @@ void ViewerWindow::styleUi()
         QComboBox::down-arrow { image: none; }
         QMenu[dropdown="true"]::item { border-radius: 5px; padding: 6px 24px 6px 10px; }
         QMenu[dropdown="true"]::item:selected { background: %5; color: %3; }
-        QCheckBox, QTreeView { color: %3; }
-        QTreeView { border: 1px solid transparent; background: transparent; }
+        QTreeView { color: %3; border: 1px solid transparent; background: transparent; }
         QTreeView::item { min-height: 23px; }
         QTreeView::item:hover { background: %6; }
         QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: %2; }

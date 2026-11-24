@@ -5,6 +5,7 @@
 #include <STEPControl_Writer.hxx>
 #include <lib3mf_implicit.hpp>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QClipboard>
 #include <QDragEnterEvent>
@@ -734,6 +735,19 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     auto &settings = control<QWidget>(window, "settingsPanel");
     const auto combos = settings.findChildren<QComboBox *>();
     check(combos.size() == 6, "settings controls");
+    auto &linked = control<QCheckBox>(window, "linkedCamerasSwitch");
+    check(linked.isChecked() && linked.accessibleName() == QStringLiteral("Link cameras")
+              && linked.geometry().right() == combos.front()->geometry().right(),
+          "camera switch uses the settings control column");
+    linked.click();
+    check(!linked.isChecked() && !QSettings().value(QStringLiteral("linkedCameras")).toBool(),
+          "camera switch saves the disabled state");
+    QKeyEvent spaceDown(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+    QKeyEvent spaceUp(QEvent::KeyRelease, Qt::Key_Space, Qt::NoModifier);
+    QApplication::sendEvent(&linked, &spaceDown);
+    QApplication::sendEvent(&linked, &spaceUp);
+    check(linked.isChecked() && QSettings().value(QStringLiteral("linkedCameras")).toBool(),
+          "camera switch supports the Space key");
     auto *appearance = QApplication::styleHints();
     auto *theme = combos.front();
     check(theme->count() == 3 && theme->itemText(2) == QStringLiteral("System"), "settings offers the system theme");

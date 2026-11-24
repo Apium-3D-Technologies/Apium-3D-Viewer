@@ -10,6 +10,7 @@ struct Colors {
 };
 
 inline const QColor accent("#d4040b");
+inline const QColor switchThumb(Qt::white);
 inline const QColor faceHighlight = QColor::fromRgb(accent.darker(135).rgb());
 inline const QColor lightFaceHover("#BCC4CE");
 inline const QColor darkFaceHover("#303945");

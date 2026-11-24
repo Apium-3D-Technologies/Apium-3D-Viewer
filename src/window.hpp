@@ -125,7 +125,7 @@ private:
     std::vector<SlicerApplication> slicers_;
     std::array<QLabel *, 2> panelTitles_{};
     QLabel *settingsTitle_ = nullptr;
-    std::array<QLabel *, 6> settingLabels_{};
+    std::array<QLabel *, 7> settingLabels_{};
     QComboBox *theme_ = nullptr, *locale_ = nullptr, *display_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;
     QComboBox *decimals_ = nullptr;
     QCheckBox *linked_ = nullptr;
