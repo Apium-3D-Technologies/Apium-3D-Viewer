@@ -246,11 +246,23 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     auto &settingsTool = control<QToolButton>(window, "settingsTool");
     auto &settingsOk = control<QToolButton>(window, "settingsOk");
     auto &emptyCard = control<QWidget>(window, "placeholderA");
+    const auto &openModel = control<QToolButton>(window, "openModelA");
     const auto &settingsOverlay = control<QScrollArea>(window, "settingsOverlay");
-    check(control<QToolButton>(window, "openModelA").focusPolicy() == Qt::TabFocus, "open model uses keyboard focus");
+    check(openModel.focusPolicy() == Qt::TabFocus, "open model uses keyboard focus");
+    QSize desktopCard, desktopIcon;
     for (const auto size : {QSize(1080, 730), QSize(600, 390)}) {
         window.resize(size);
         QApplication::processEvents();
+        if (size.width() == 1080) {
+            desktopCard = emptyCard.size();
+            desktopIcon = openModel.iconSize();
+            check(desktopCard.width() >= 300 && desktopCard.height() >= 124 && desktopIcon.width() >= 40,
+                  "desktop drop card and open icon are enlarged");
+        } else {
+            check(emptyCard.width() < desktopCard.width() && emptyCard.height() < desktopCard.height()
+                      && openModel.iconSize().width() < desktopIcon.width(),
+                  "drop card and open icon scale down with the window");
+        }
         for (const auto *tool : slicerButtons) {
             check(tool->toolButtonStyle() == exportTool.toolButtonStyle() && tool->height() == exportTool.height(),
                   "slicer labels follow the responsive toolbar layout");
@@ -304,6 +316,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     checkLayout(window);
     const auto emptyB = control<QWidget>(window, "placeholderB").geometry();
     const auto emptyA = emptyCard.geometry();
+    check(emptyA.width() < desktopCard.width() && emptyB.width() < desktopCard.width(),
+          "compare cards use their own pane sizes");
     settingsTool.click();
     checkLayout(window);
     check(control<QWidget>(window, "placeholderB").geometry() == emptyB && emptyCard.geometry() == emptyA,

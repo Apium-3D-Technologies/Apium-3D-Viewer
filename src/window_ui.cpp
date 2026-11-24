@@ -7,6 +7,7 @@
 #include <QClipboard>
 #include <QComboBox>
 #include <QEvent>
+#include <QFont>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QGridLayout>
@@ -774,8 +775,9 @@ void ViewerWindow::styleUi()
     for (auto *tool : slicerTools_)
         if (tool->icon().isNull())
             tool->setIcon(open);
+    const auto dropIcon = ui::icon(ui::Icon::Open, colors_, 66);
     for (auto &pane : panes_) {
-        pane.open->setIcon(open);
+        pane.open->setIcon(dropIcon);
         pane.status->setProperty("secondary", true);
         updateStyle(pane.status);
     }
@@ -848,11 +850,38 @@ void ViewerWindow::layoutOverlays()
                                           top, size.width(), size.height());
             top += size.height() + margin;
         }
-        if (documents_[side].scene || pane.placeholder->isHidden())
+        if (pane.placeholder->isHidden())
             continue;
+
+        const bool canOpen = !pane.open->isHidden();
+        const double scale = canOpen
+            ? std::clamp(std::sqrt(double(rect.width()) * rect.height() / (1080.0 * 730.0)), 0.55, 1.65)
+            : 1.0;
+        auto cardFont = font();
+        if (canOpen) {
+            const double textScale = std::max(1.0, 1.55 * scale);
+            if (cardFont.pixelSize() > 0)
+                cardFont.setPixelSize(qRound(cardFont.pixelSize() * textScale));
+            else if (cardFont.pointSizeF() > 0)
+                cardFont.setPointSizeF(cardFont.pointSizeF() * textScale);
+            const int iconSize = qRound(40 * scale);
+            pane.open->setIconSize(QSize(iconSize, iconSize));
+            pane.open->setMinimumHeight(qRound(50 * scale));
+        }
+        pane.placeholder->setFont(cardFont);
+        auto *layout = pane.placeholder->layout();
+        const int horizontal = canOpen ? qRound(20 * scale) : 10;
+        const int vertical = canOpen ? qRound(14 * scale) : 7;
+        layout->setContentsMargins(horizontal, vertical, horizontal, vertical);
+        layout->setSpacing(canOpen ? qRound(10 * scale) : 5);
+        if (documents_[side].scene)
+            continue;
+
         const int bottom = rect.y() + rect.height() - margin;
-        const int width = std::clamp(pane.placeholder->sizeHint().width(), 1, rect.width() - 2 * margin);
-        const int height = std::min(pane.placeholder->layout()->totalHeightForWidth(width), std::max(1, bottom - top));
+        const int preferredWidth = std::max(pane.placeholder->sizeHint().width(), canOpen ? qRound(300 * scale) : 0);
+        const int width = std::clamp(preferredWidth, 1, rect.width() - 2 * margin);
+        const int preferredHeight = std::max(layout->totalHeightForWidth(width), canOpen ? qRound(124 * scale) : 1);
+        const int height = std::min(preferredHeight, std::max(1, bottom - top));
         emptyCards[side] = QRect(rect.x() + (rect.width() - width) / 2,
             std::clamp(rect.y() + (rect.height() - height) / 2, top, std::max(top, bottom - height)),
             width, height);

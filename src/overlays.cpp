@@ -162,17 +162,18 @@ const std::array<Face, 6> faces{{
 }};
 }
 
-QIcon icon(Icon shape, const Colors &colors)
+QIcon icon(Icon shape, const Colors &colors, int size)
 {
     QIcon result;
     for (const int scale : {1, 2}) {
         for (const auto mode : {QIcon::Normal, QIcon::Disabled, QIcon::Active}) {
             for (const auto state : {QIcon::Off, QIcon::On}) {
-                QPixmap pixmap(24 * scale, 24 * scale);
+                QPixmap pixmap(size * scale, size * scale);
                 pixmap.setDevicePixelRatio(scale);
                 pixmap.fill(Qt::transparent);
                 QPainter painter(&pixmap);
                 painter.setRenderHint(QPainter::Antialiasing);
+                painter.scale(size / 24.0, size / 24.0);
                 painter.setPen(QPen(mode == QIcon::Disabled ? colors.secondary
                     : shape == Icon::Compare && state == QIcon::On ? accent : colors.text,
                     1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
