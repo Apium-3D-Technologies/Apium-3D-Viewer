@@ -20,7 +20,6 @@ To build from source follow the guide for your operating system:
 > ```sh
 > task setup
 > task build
-> task dev
 > ```
 
 
