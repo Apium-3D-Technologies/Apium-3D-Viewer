@@ -80,28 +80,29 @@ jobs:
       - name: Install macOS build dependencies
         if: matrix.os == 'macos'
         run: brew install ninja pkgconf autoconf autoconf-archive automake libtool python
-      - name: Configure and build on Windows
+      - name: Prepare vcpkg on Windows
         if: matrix.os == 'windows'
         shell: cmd
-        run: |
-          python scripts\cmake-tool.py cmake -P scripts\setup.cmake || exit /b 1
-          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --preset windows-release -DBUILD_TESTING=OFF -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} -DVCPKG_INSTALL_OPTIONS=${{ matrix.arch == 'arm64' && '--allow-unsupported' || '' }} || exit /b 1
-          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --build --preset windows-release --target apium-3d-viewer || exit /b 1
-          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --install out\build\windows-release --prefix "%GITHUB_WORKSPACE%\dist\apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}" || exit /b 1
-      - name: Configure and build on macOS or Linux
+        run: python scripts\cmake-tool.py cmake -P scripts\setup.cmake
+      - name: Prepare vcpkg on macOS or Linux
+        if: matrix.os != 'windows'
+        shell: bash
+        run: python3 scripts/cmake-tool.py cmake -P scripts/setup.cmake
+      - name: Configure on Windows
+        if: matrix.os == 'windows'
+        shell: cmd
+        run: call scripts\msvc.cmd python scripts\cmake-tool.py cmake --preset windows-release -DBUILD_TESTING=OFF -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} -DVCPKG_INSTALL_OPTIONS=${{ matrix.arch == 'arm64' && '--allow-unsupported' || '' }}
+      - name: Configure on macOS or Linux
         if: matrix.os != 'windows'
         shell: bash
         env:
           OSX_ARCH: ${{ matrix.osx_arch }}
         run: |
           set -euo pipefail
-          python3 scripts/cmake-tool.py cmake -P scripts/setup.cmake
           options=(-DBUILD_TESTING=OFF -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }})
           if [ "${{ matrix.arch }}" = arm64 ] && [ "${{ matrix.os }}" = linux ]; then options+=(-DVCPKG_INSTALL_OPTIONS=--allow-unsupported); fi
           if [ -n "$OSX_ARCH" ]; then options+=(-DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH"); fi
           python3 scripts/cmake-tool.py cmake --preset ${{ matrix.os }}-release "${options[@]}"
-          python3 scripts/cmake-tool.py cmake --build --preset ${{ matrix.os }}-release --target apium-3d-viewer
-          python3 scripts/cmake-tool.py cmake --install out/build/${{ matrix.os }}-release --prefix "$GITHUB_WORKSPACE/dist/apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}"
       - name: Check prebuilt port cache
         id: cache-state
         if: always() && steps.prepare-cache.outcome == 'success'
@@ -112,6 +113,22 @@ jobs:
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
           key: vcpkg-2-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'scripts/setup.cmake', 'cmake/triplets/*.cmake') }}-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Build on Windows
+        if: matrix.os == 'windows'
+        shell: cmd
+        run: call scripts\msvc.cmd python scripts\cmake-tool.py cmake --build --preset windows-release --target apium-3d-viewer
+      - name: Build on macOS or Linux
+        if: matrix.os != 'windows'
+        shell: bash
+        run: python3 scripts/cmake-tool.py cmake --build --preset ${{ matrix.os }}-release --target apium-3d-viewer
+      - name: Install on Windows
+        if: matrix.os == 'windows'
+        shell: cmd
+        run: call scripts\msvc.cmd python scripts\cmake-tool.py cmake --install out\build\windows-release --prefix "%GITHUB_WORKSPACE%\dist\apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}"
+      - name: Install on macOS or Linux
+        if: matrix.os != 'windows'
+        shell: bash
+        run: python3 scripts/cmake-tool.py cmake --install out/build/${{ matrix.os }}-release --prefix "$GITHUB_WORKSPACE/dist/apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}"
       - name: Upload compiled application
         uses: actions/upload-artifact@v4
         with:
