@@ -1163,6 +1163,11 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         const auto &colorSetting = control<QToolButton>(window, "defaultSurfaceColorSetting");
         check(colorSetting.x() == language->x() && colorSetting.size() == language->size(),
               "the color control lines up with the appearance combo boxes");
+        const auto &colorSetting = control<QToolButton>(window, "defaultSurfaceColorSetting");
+        if (colorSetting.x() != language->x() || colorSetting.size() != language->size())
+            throw std::runtime_error(QStringLiteral("appearance controls differ: color x=%1, %2×%3; language x=%4, %5×%6")
+                .arg(colorSetting.x()).arg(colorSetting.width()).arg(colorSetting.height())
+                .arg(language->x()).arg(language->width()).arg(language->height()).toStdString());
         if (slicerOptions.size() >= 2) {
             const auto *first = slicerOptions[0]->parentWidget();
             const auto *second = slicerOptions[1]->parentWidget();

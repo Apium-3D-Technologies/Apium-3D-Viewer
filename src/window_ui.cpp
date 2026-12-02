@@ -44,6 +44,7 @@ namespace apium {
 namespace {
 constexpr int margin = 10;
 constexpr int explorerWidth = 207;
+constexpr int settingRowHeight = 32;
 constexpr QSize toolbarIconSize(25, 25);
 constexpr int firstRole = Qt::UserRole;
 constexpr int endRole = Qt::UserRole + 1;
@@ -633,12 +634,13 @@ void ViewerWindow::buildOverlays()
         spaceMouseRotation_, spaceMouseZoom_, legacySpaceMouse_};
     constexpr std::array cardFor{0, 0, 0, 0, 2, 0, 2, 2, 1, 1, 1};
     std::array<int, 2> nextRow{1, 1};
-    constexpr int settingRowHeight = 32;
     for (std::size_t i = 0; i < settingControls.size(); ++i) {
         auto *control = settingControls[i];
         auto *combo = qobject_cast<QComboBox *>(control);
         if (combo) {
-            combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+            // The Appearance grid owns the width when translated items change.
+            combo->setSizeAdjustPolicy(cardFor[i] == 0 ? QComboBox::AdjustToMinimumContentsLengthWithIcon
+                                                     : QComboBox::AdjustToContents);
             combo->setMinimumHeight(settingRowHeight);
         }
         auto *label = settingLabels_[i] = new QLabel;
@@ -659,6 +661,8 @@ void ViewerWindow::buildOverlays()
             continue;
         }
         const int card = cardFor[i];
+        if (card == 0)
+            control->setAttribute(Qt::WA_LayoutUsesWidgetRect);
         auto *form = forms[card];
         const int row = nextRow[card]++;
         form->setRowMinimumHeight(row, settingRowHeight);
@@ -1616,6 +1620,13 @@ void ViewerWindow::layoutOverlays()
             settingsCards_[3]->updateGeometry();
             settingsColumns_ = columns;
         }
+        const std::array<QWidget *, 5> appearanceControls{
+            locale_, theme_, defaultDisplayControl_, resolutionControl_, surfaceColorSetting_};
+        int appearanceHeight = settingRowHeight;
+        for (const auto *control : appearanceControls)
+            appearanceHeight = std::max(appearanceHeight, control->sizeHint().height());
+        for (auto *control : appearanceControls)
+            control->setFixedHeight(appearanceHeight);
         page->layout()->activate();
         const int contentHeight = page->layout()->hasHeightForWidth()
             ? page->layout()->totalHeightForWidth(width - frame) : page->sizeHint().height();
