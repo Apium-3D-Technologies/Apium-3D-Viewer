@@ -189,6 +189,7 @@ std::shared_ptr<const MeshMeasurePatch> meshMeasurePatch(const Scene &scene, con
 std::vector<Index> meshMeasureNeighbors(const Scene &scene, const SurfaceHit &hit, float tolerance);
 using MeasureLoop = std::shared_ptr<const std::vector<QVector3D>>;
 std::vector<MeasureLoop> meshMeasureLoops(const Scene &scene, const SurfaceHit &hit);
+std::vector<MeasureLoop> meshMeasureRims(const Scene &scene, const SurfaceHit &hit, float tolerance);
 std::optional<MeasureFeature> pickMeasureFeature(const Scene &scene, QVector3D origin, QVector3D direction,
     const std::optional<Plane> &clip, const InstanceMask *visibility, float tolerance,
     MeasureFilter filter = MeasureFilter::Auto, const MeasureFeature *reference = nullptr);

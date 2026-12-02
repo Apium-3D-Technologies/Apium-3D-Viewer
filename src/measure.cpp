@@ -32,6 +32,27 @@ Vector perpendicular(Vector axis)
     return normalized(cross(axis, basis));
 }
 
+std::pair<Vector, Vector> closestLinePoints(Vector a, Vector u, Vector b, Vector v)
+{
+    const auto offset = b - a;
+    const auto alignment = dot(u, v);
+    const auto across = v - u * alignment;
+    const auto acrossSize = dot(across, across);
+    const auto alongV = acrossSize > 1e-14 ? -dot(offset, across) / acrossSize : 0.0;
+    const auto alongU = dot(offset, u) + alongV * alignment;
+    return {a + u * alongU, b + v * alongV};
+}
+
+Vector towardSelection(const MeasureFeature &feature, Vector start, Vector axis, Vector vertex)
+{
+    const auto center = feature.kind == FeatureKind::Edge ? start + axis * (feature.size * 0.5) : start;
+    const auto target = feature.kind == FeatureKind::Edge && feature.snapPoint ? vector(*feature.snapPoint) : center;
+    double along = dot(target - vertex, axis);
+    if (std::abs(along) <= 1e-7 * norm(target - vertex))
+        along = dot(center - vertex, axis);
+    return along < 0 ? axis * -1 : axis;
+}
+
 void sampleCircle(MeasureFeature &feature, Vector radial)
 {
     const auto center = *feature.exactAnchor;
@@ -104,6 +125,19 @@ std::optional<MeasureFeature> fitCircle(const std::vector<QVector3D> &path, QVec
         feature.lines.push_back(path[i + 1]);
     }
     return feature;
+}
+
+std::optional<MeasureFeature> fitMeshLoop(const std::vector<QVector3D> &loop, const QMatrix4x4 &transform)
+{
+    std::vector<QVector3D> world;
+    world.reserve(loop.size());
+    for (const auto &p : loop)
+        world.push_back(transform.map(p));
+    const auto base = vector(world.front());
+    Vector normal{};
+    for (std::size_t i = 1; i < world.size(); ++i)
+        normal = normal + cross(vector(world[i - 1]) - base, vector(world[i]) - base);
+    return fitCircle(world, point(normalized(normal)));
 }
 
 MeasureSource sourceAt(const Scene &scene, const SurfaceHit &hit)
@@ -206,15 +240,7 @@ std::vector<MeasureFeature> meshFeatures(const Scene &scene, const SurfaceHit &h
             const auto [segment, witness] = nearestOn(*loop);
             if (!segment)
                 continue;
-            std::vector<QVector3D> world;
-            world.reserve(loop->size());
-            for (const auto &p : *loop)
-                world.push_back(transform.map(p));
-            const auto base = vector(world.front());
-            Vector normal{};
-            for (std::size_t i = 1; i < world.size(); ++i)
-                normal = normal + cross(vector(world[i - 1]) - base, vector(world[i]) - base);
-            if (auto circle = fitCircle(world, point(normalized(normal)))) {
+            if (auto circle = fitMeshLoop(*loop, transform)) {
                 boundaryWitnesses.push_back(witness);
                 circle->snapPoint = witness;
                 if (filter != MeasureFilter::Point)
@@ -308,6 +334,23 @@ std::vector<MeasureFeature> meshFeatures(const Scene &scene, const SurfaceHit &h
             }
         }
     }
+    if ((filter == MeasureFilter::Auto || filter == MeasureFilter::Circle)
+        && std::ranges::none_of(result, [](const auto &feature) { return feature.kind == FeatureKind::Circle; })) {
+        std::vector<MeasureLoop> found;
+        for (const auto triangle : nearby)
+            for (const auto &loop : meshMeasureRims(scene, {hit.instance, triangle, hit.point}, tolerance * 1.5f))
+                if (std::ranges::find(found, loop) == found.end())
+                    found.push_back(loop);
+        for (const auto &loop : found) {
+            const auto [segment, witness] = nearestOn(*loop);
+            if (!segment)
+                continue;
+            if (auto circle = fitMeshLoop(*loop, transform)) {
+                circle->snapPoint = witness;
+                result.push_back(std::move(*circle));
+            }
+        }
+    }
     return result;
 }
 
@@ -329,26 +372,14 @@ std::optional<MeasureFeature> pickMeasureFeature(const Scene &scene, QVector3D o
     const std::optional<Plane> &clip, const InstanceMask *visibility, float tolerance,
     MeasureFilter filter, const MeasureFeature *reference)
 {
-    const auto center = pickSurface(scene, origin, direction, clip, visibility);
-    std::vector<SurfaceHit> hits;
-    if (center) {
-        hits.push_back(*center);
-    } else if (filter != MeasureFilter::Plane && filter != MeasureFilter::ThreePointCircle) {
-        const auto u = point(perpendicular(vector(direction)));
-        const auto v = QVector3D::crossProduct(direction, u);
-        for (const auto axis : {u, -u, v, -v})
-            if (const auto hit = pickSurface(scene, origin + axis * (tolerance * 0.65f), direction, clip, visibility))
-                if (std::ranges::none_of(hits, [&](const auto &h) { return h.instance == hit->instance && h.triangle == hit->triangle; }))
-                    hits.push_back(*hit);
-    }
-
     std::optional<MeasureFeature> best;
     std::optional<SurfaceHit> bestHit;
     std::pair<int, float> score{5, 0};
-    for (const auto &hit : hits) {
+    float bestDistance = tolerance;
+    const auto consider = [&](const SurfaceHit &hit, bool direct) {
         auto candidates = scene.cad ? cadMeasureFeatures(scene, hit, origin, direction, clip, tolerance, filter)
             : meshFeatures(scene, hit, origin, direction, clip, tolerance, filter);
-        if (center && (filter == MeasureFilter::Auto || filter == MeasureFilter::Point || filter == MeasureFilter::ThreePointCircle)
+        if (direct && (filter == MeasureFilter::Auto || filter == MeasureFilter::Point || filter == MeasureFilter::ThreePointCircle)
             && std::ranges::none_of(candidates, &MeasureFeature::surfacePoint)) {
             MeasureFeature free{FeatureKind::Point, hit.point};
             free.surfacePoint = true;
@@ -356,12 +387,15 @@ std::optional<MeasureFeature> pickMeasureFeature(const Scene &scene, QVector3D o
             candidates.push_back(std::move(free));
         }
         for (auto &candidate : candidates) {
-            if (!center && (candidate.surfacePoint || candidate.kind == FeatureKind::Plane))
+            if (!direct && (candidate.surfacePoint || candidate.kind == FeatureKind::Plane))
                 continue;
             const auto witness = candidate.snapPoint.value_or(hit.point);
             const auto offset = transverse(witness - origin, direction);
-            const auto rank = std::pair(priority(candidate), offset.lengthSquared());
-            if (rank >= score || rank.second > tolerance * tolerance)
+            const auto distance = offset.length();
+            const auto type = priority(candidate);
+            const float bias = type == 0 ? 0.18f : type == 1 ? 0.10f : 0.f;
+            const auto rank = std::pair(type < 3 ? 0 : type, distance - bias * tolerance);
+            if (rank >= score || distance > tolerance)
                 continue;
             if (filter == MeasureFilter::Auto && reference && !measure(*reference, &candidate))
                 continue;
@@ -376,8 +410,34 @@ std::optional<MeasureFeature> pickMeasureFeature(const Scene &scene, QVector3D o
             source.position = witness;
             candidate.sources.push_back(source);
             score = rank;
+            bestDistance = distance;
             bestHit = hit;
             best = std::move(candidate);
+        }
+    };
+    const auto center = pickSurface(scene, origin, direction, clip, visibility);
+    if (center)
+        consider(*center, true);
+    if (filter != MeasureFilter::Plane && filter != MeasureFilter::ThreePointCircle
+        && (score.first != 0 || bestDistance > tolerance * 0.35f)) {
+        const auto u = point(perpendicular(vector(direction)));
+        const auto v = QVector3D::crossProduct(direction, u);
+        const auto a = (u + v) * 0.70710678f, b = (u - v) * 0.70710678f;
+        std::vector<SurfaceHit> inspected;
+        if (center)
+            inspected.push_back(*center);
+        const auto face = [&](const SurfaceHit &hit) {
+            const auto &faces = scene.meshes[scene.instances[hit.instance].mesh].faces;
+            return scene.cad && hit.triangle < faces.size() ? faces[hit.triangle] : hit.triangle;
+        };
+        for (const auto axis : {u, -u, v, -v, a, -a, b, -b}) {
+            const auto hit = pickSurface(scene, origin + axis * tolerance, direction, clip, visibility);
+            if (!hit || std::ranges::any_of(inspected, [&](const auto &previous) {
+                return previous.instance == hit->instance && face(previous) == face(*hit);
+            }))
+                continue;
+            inspected.push_back(*hit);
+            consider(*hit, false);
         }
     }
     if (best && best->kind == FeatureKind::Plane && bestHit) {
@@ -443,6 +503,8 @@ std::optional<Measurement> measure(const MeasureFeature &a, const MeasureFeature
     const auto pointA = a.kind == FeatureKind::Point || centerA, pointB = b->kind == FeatureKind::Point || centerB;
     const auto planeA = a.kind == FeatureKind::Plane, planeB = b->kind == FeatureKind::Plane;
     const auto lineA = a.kind == FeatureKind::Edge && norm(da) > 0, lineB = b->kind == FeatureKind::Edge && norm(db) > 0;
+    const auto axisContact = (lineA || centerA) && (lineB || centerB) && norm(da) > 0 && norm(db) > 0
+        ? std::optional(closestLinePoints(pa, da, pb, db)) : std::nullopt;
 
     std::optional<Measurement> result;
     const auto distance = [&](double value, Vector from, Vector to, DistanceReference reference) {
@@ -457,12 +519,7 @@ std::optional<Measurement> measure(const MeasureFeature &a, const MeasureFeature
         const auto from = planeA ? pb - da * dot(delta, da) : pa + da * dot(delta, da);
         distance(norm(pb - from), from, pb, planeA ? DistanceReference::Plane : DistanceReference::Line);
     } else if (lineA && lineB) {
-        const auto alignment = dot(da, db);
-        const auto transverse = db - da * alignment;
-        const auto transverseSize = dot(transverse, transverse);
-        const auto stepB = transverseSize > 1e-14 ? -dot(delta, transverse) / transverseSize : 0.0;
-        const auto stepA = dot(delta, da) + stepB * alignment;
-        const auto from = pa + da * stepA, to = pb + db * stepB;
+        const auto &[from, to] = *axisContact;
         distance(norm(to - from), from, to, DistanceReference::Line);
     } else if (planeA && planeB && norm(cross(da, db)) <= 1e-7) {
         const auto offset = dot(delta, da);
@@ -470,21 +527,55 @@ std::optional<Measurement> measure(const MeasureFeature &a, const MeasureFeature
     }
 
     if ((planeA || centerA || lineA) && (planeB || centerB || lineB) && norm(da) > 0 && norm(db) > 0) {
-        const auto alignedB = db * (dot(da, db) < 0 ? -1 : 1);
-        auto u = da, v = alignedB;
-        if (planeA != planeB) {
-            u = planeA ? db : da;
+        const auto alignment = dot(da, db);
+        const auto sine = norm(cross(da, db));
+        Vector vertex{}, u{}, v{};
+        double angle = std::atan2(sine, std::abs(alignment)) * degrees;
+        if (axisContact && sine > 1e-7) {
+            // Coplanar axes share the same contact. Skew axes use the midpoint of their shortest connector.
+            const auto &[from, to] = *axisContact;
+            vertex = from + (to - from) * 0.5;
+            u = towardSelection(a, pa, da, from);
+            v = towardSelection(*b, pb, db, to);
+        } else if (planeA && planeB && sine > 1e-7) {
+            const auto around = cross(da, db) * (1 / sine);
+            const auto middle = pa + delta * 0.5;
+            const auto offsetA = dot(pa - middle, da), offsetB = dot(pb - middle, db);
+            const auto inverse = 1 / (sine * sine);
+            vertex = middle + da * ((offsetA - alignment * offsetB) * inverse)
+                            + db * ((offsetB - alignment * offsetA) * inverse);
+            u = towardSelection(a, pa, cross(around, da), vertex);
+            v = towardSelection(*b, pb, cross(around, db), vertex);
+        } else if (planeA != planeB) {
             const auto normal = planeA ? da : db;
-            const auto parallel = u - normal * dot(u, normal);
-            v = norm(parallel) > 1e-10 ? normalized(parallel) : perpendicular(normal);
+            const auto axis = planeA ? db : da;
+            const auto across = dot(axis, normal);
+            angle = std::atan2(std::abs(across), norm(cross(axis, normal))) * degrees;
+            if (std::abs(across) > 1e-7) {
+                const auto onPlane = planeA ? pa : pb, onLine = planeA ? pb : pa;
+                vertex = onLine + axis * (dot(onPlane - onLine, normal) / across);
+                u = towardSelection(planeA ? *b : a, onLine, axis, vertex);
+                const auto tangent = u - normal * dot(u, normal);
+                const auto inPlane = onPlane - vertex;
+                const auto towardPlane = inPlane - normal * dot(inPlane, normal);
+                if (norm(tangent) > 1e-7)
+                    v = normalized(tangent);
+                else if (norm(towardPlane) > 1e-7)
+                    v = normalized(towardPlane);
+                else
+                    v = perpendicular(normal);
+            }
         }
-        const auto angle = std::atan2(norm(cross(u, v)), std::abs(dot(u, v))) * degrees;
         if (!result)
             result = Measurement{MeasureKind::Angle, angle, {}, {}, approximate};
         else
             result->angleDegrees = angle;
-        const auto anchor = centerA ? a.anchor : a.snapPoint.value_or(a.anchor);
-        result->angleGeometry = AngleGeometry{anchor, point(u), point(v)};
+        if (norm(u) > 0 && norm(v) > 0 && validPoint(point(vertex))) {
+            // A small mesh deviation from perpendicular should not move the arc to the opposite sector.
+            if (dot(u, v) < -0.001)
+                v = v * -1;
+            result->angleGeometry = AngleGeometry{point(vertex), point(u), point(v)};
+        }
     }
     return result;
 }

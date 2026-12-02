@@ -88,6 +88,12 @@ void geometryTests()
     check(close(picked->plane.distance({0.2f,0.3f,0}), 0), "picked plane lies on the face");
     const auto edge = pickMeasureFeature(scene, {0.5f,0.01f,1}, {0,0,-1}, {}, nullptr, 0.03f);
     check(edge && edge->kind == FeatureKind::Edge && close(measure(*edge)->value, 1), "welded edge length");
+    const auto outside = pickMeasureFeature(scene, {0.5f,-0.028f,1}, {0,0,-1}, {}, nullptr, 0.03f);
+    check(outside && outside->kind == FeatureKind::Edge && close(outside->size, 1),
+          "Auto snaps to an edge throughout the screen-space pick radius");
+    const auto diagonalCorner = pickMeasureFeature(scene, {1.012f,1.012f,1}, {0,0,-1}, {}, nullptr, 0.03f);
+    check(diagonalCorner && diagonalCorner->kind == FeatureKind::Point && diagonalCorner->anchor == QVector3D(1,1,0),
+          "Auto snaps from diagonally outside the silhouette");
     const auto point = pickMeasureFeature(scene, {0.005f,0.005f,1}, {0,0,-1}, {}, nullptr, 0.03f);
     const auto otherPoint = pickMeasureFeature(scene, {0.995f,0.995f,1}, {0,0,-1}, {}, nullptr, 0.03f);
     check(point && otherPoint && point->kind == FeatureKind::Point && otherPoint->kind == FeatureKind::Point
@@ -103,15 +109,52 @@ void geometryTests()
     const auto intersecting = measure(*edge, &orthogonal);
     check(intersecting && intersecting->angleDegrees && close(*intersecting->angleDegrees, 90)
           && close(intersecting->value, 0), "intersecting straight lines give zero distance and a right angle");
+    MeasureFeature horizontal{FeatureKind::Edge, {0,0,0}, {1,0,0}, 4};
+    MeasureFeature vertical{FeatureKind::Edge, {5,4,0}, {0,-1,0}, 3};
+    horizontal.snapPoint = QVector3D(2,0,0);
+    vertical.snapPoint = QVector3D(5,3,0);
+    const auto roundedCorner = measure(horizontal, &vertical);
+    const auto reversedCorner = measure(vertical, &horizontal);
+    check(roundedCorner && reversedCorner && roundedCorner->angleDegrees
+          && roundedCorner->angleGeometry && reversedCorner->angleGeometry
+          && close(*roundedCorner->angleDegrees, 90)
+          && roundedCorner->angleGeometry->anchor == QVector3D(5,0,0)
+          && reversedCorner->angleGeometry->anchor == roundedCorner->angleGeometry->anchor
+          && roundedCorner->angleGeometry->first == QVector3D(-1,0,0)
+          && roundedCorner->angleGeometry->second == QVector3D(0,1,0)
+          && reversedCorner->angleGeometry->first == roundedCorner->angleGeometry->second
+          && reversedCorner->angleGeometry->second == roundedCorner->angleGeometry->first,
+          "the angle at a rounded corner is placed at the intersection of the extended edges");
+    auto nearlyPerpendicular = vertical;
+    nearlyPerpendicular.direction = {-0.0002f,-1,0};
+    const auto nearRightAngle = measure(horizontal, &nearlyPerpendicular);
+    check(nearRightAngle && nearRightAngle->angleGeometry && nearRightAngle->angleGeometry->second.y() > 0,
+          "small mesh deviations do not flip the arc to the other side of a right-angle corner");
     auto parallelEdge = *edge;
     parallelEdge.anchor = {8,3,0};
     parallelEdge.direction = -parallelEdge.direction;
     const auto spacing = measure(*edge, &parallelEdge);
-    check(spacing && spacing->angleDegrees && close(*spacing->angleDegrees, 0) && close(spacing->value, 3)
+    check(spacing && spacing->angleDegrees && !spacing->angleGeometry && close(*spacing->angleDegrees, 0) && close(spacing->value, 3)
           && close(spacing->first.x(), spacing->second.x()), "straight-line distance ignores endpoint offsets");
     orthogonal.anchor = {5,2,4};
     const auto skew = measure(*edge, &orthogonal);
-    check(skew && close(skew->value, 4), "shortest distance on skew lines");
+    check(skew && close(skew->value, 4) && skew->angleGeometry && skew->angleGeometry->anchor == QVector3D(5,0,2),
+          "the skew angle uses the midpoint of the shortest connector");
+
+    const MeasureFeature floor{FeatureKind::Plane, {3,4,0}, {0,0,1}};
+    const MeasureFeature wallPlane{FeatureKind::Plane, {6,0,2}, {0,1,0}};
+    const auto planeCorner = measure(floor, &wallPlane);
+    check(planeCorner && planeCorner->angleGeometry && close(planeCorner->value, 90)
+          && planeCorner->angleGeometry->anchor == QVector3D(4.5f,0,0)
+          && planeCorner->angleGeometry->first == QVector3D(0,1,0)
+          && planeCorner->angleGeometry->second == QVector3D(0,0,1),
+          "plane angle is drawn along the selected sides of their shared intersection");
+    const MeasureFeature slopedEdge{FeatureKind::Edge, {1,1,3}, {1,0,-1}, 5};
+    const auto slopedContact = measure(slopedEdge, &floor);
+    check(slopedContact && slopedContact->angleGeometry && close(slopedContact->value, 45)
+          && (slopedContact->angleGeometry->anchor - QVector3D(4,1,0)).length() < 1e-5f
+          && slopedContact->angleGeometry->first.z() > 0 && close(slopedContact->angleGeometry->second.z(), 0),
+          "the angle between an edge and a plane starts at their intersection");
 
     Scene disk;
     auto &plate = disk.meshes.emplace_back();
@@ -185,6 +228,41 @@ void geometryTests()
     const auto tubeRim = pickMeasureFeature(tube, {5,0.1f,1.98f}, {-1,0,0}, {}, nullptr, 0.08f);
     check(tubeRim && tubeRim->kind == FeatureKind::Circle && close(tubeRim->size, 4)
           && close(tubeRim->anchor.z(), 2), "an open tube rim snaps from the curved side without a planar cap");
+
+    Scene rounded;
+    auto &rim = rounded.meshes.emplace_back();
+    constexpr int radialSteps = 48, roundSteps = 24;
+    std::vector<std::pair<double, double>> profile{{2.6, -2}};
+    for (int i = 0; i <= roundSteps; ++i) {
+        const auto angle = i * std::numbers::pi / roundSteps;
+        profile.emplace_back(2.3 + 0.3 * std::cos(angle), 0.3 * std::sin(angle));
+    }
+    profile.emplace_back(2.0, -2);
+    for (const auto &[radius, height] : profile)
+        for (int i = 0; i < radialSteps; ++i) {
+            const auto angle = i * 2 * std::numbers::pi / radialSteps;
+            rim.vertices.push_back({float(radius * std::cos(angle)), float(radius * std::sin(angle)), float(height)});
+        }
+    for (std::size_t row = 0; row < profile.size(); ++row)
+        for (int i = 0; i < radialSteps; ++i) {
+            const auto next = (i + 1) % radialSteps;
+            const auto upper = (row + 1) % profile.size();
+            const auto a = Index(row * radialSteps + i), b = Index(row * radialSteps + next);
+            const auto c = Index(upper * radialSteps + i), d = Index(upper * radialSteps + next);
+            rim.triangles.insert(rim.triangles.end(), {a,b,c,b,d,c});
+        }
+    rounded.instances.push_back({0, {}});
+    finalize(rounded);
+    const auto angle = std::numbers::pi / radialSteps;
+    const auto radial = 2.45 * std::cos(angle) + 0.003;
+    const QVector3D overRim(float(radial * std::cos(angle)), float(radial * std::sin(angle)), 1);
+    const auto softRim = pickMeasureFeature(rounded, overRim, {0,0,-1}, {}, nullptr, 0.02f);
+    check(softRim && softRim->kind == FeatureKind::Circle && softRim->approximate
+          && close(softRim->size, 4.9), "Auto snaps to a rounded rim in a closed mesh");
+    rounded.instances.front().transform.scale(1.3f, 1, 1);
+    finalize(rounded);
+    check(!pickMeasureFeature(rounded, {overRim.x() * 1.3f, overRim.y(), 1}, {0,0,-1}, {}, nullptr, 0.02f, MeasureFilter::Circle),
+          "a rounded elliptical rim does not snap as a circle");
 
     const MeasureFeature p1{FeatureKind::Point, {2,0,0}}, p2{FeatureKind::Point, {0,2,0}}, p3{FeatureKind::Point, {-2,0,0}};
     const auto manual = circleThrough({p1, p2, p3});

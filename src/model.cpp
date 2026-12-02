@@ -17,13 +17,16 @@ struct MeshAnalysis {
         Index first, end, right = 0;
     };
     struct Adjacency { std::uint64_t edge; Index triangle; };
-    std::once_flag spatial, topology, boundaries;
+    std::once_flag spatial, topology, boundaries, creases;
     std::vector<Node> nodes;
     std::vector<Index> order, welded;
     std::vector<Adjacency> edges;
     std::mutex measureMutex;
     std::unordered_map<Index, std::shared_ptr<const MeshMeasurePatch>> measurePatches;
     std::unordered_map<std::uint64_t, MeasureLoop> boundaryLoops;
+    std::vector<std::pair<Index, Index>> creaseEdges;
+    std::vector<Index> creaseVertices;
+    std::unordered_map<std::uint64_t, MeasureLoop> creaseLoops;
 };
 
 void Bounds::add(QVector3D p)
@@ -621,6 +624,145 @@ std::vector<MeasureLoop> meshMeasureLoops(const Scene &scene, const SurfaceHit &
         if (const auto it = analysis.boundaryLoops.find(key); it != analysis.boundaryLoops.end()
             && std::ranges::find(result, it->second) == result.end())
             result.push_back(it->second);
+    }
+    return result;
+}
+
+namespace {
+constexpr float creaseAlignment = 0.99863f;
+
+void buildMeasureCreases(const Mesh &mesh, MeshAnalysis &analysis)
+{
+    auto &vertices = analysis.creaseVertices;
+    vertices.resize(mesh.vertices.size());
+    for (Index i = 0; i < mesh.vertices.size(); ++i)
+        vertices[analysis.welded[i]] = i;
+    std::vector<QVector3D> normals;
+    normals.reserve(mesh.triangles.size() / 3);
+    for (std::size_t i = 0; i < mesh.triangles.size(); i += 3) {
+        const auto p = triangle(mesh, i);
+        normals.push_back(QVector3D::normal(p[0], p[1], p[2]));
+    }
+    const auto &edges = analysis.edges;
+    for (std::size_t first = 0; first < edges.size();) {
+        std::size_t next = first + 1;
+        while (next < edges.size() && edges[first].edge == edges[next].edge)
+            ++next;
+        if (next == first + 2) {
+            const auto u = normals[edges[first].triangle], v = normals[edges[first + 1].triangle];
+            const auto key = edges[first].edge;
+            const auto a = Index(key >> 32), b = Index(key);
+            if (a != b && !u.isNull() && !v.isNull()
+                && std::abs(QVector3D::dotProduct(u, v)) < creaseAlignment) {
+                analysis.creaseEdges.emplace_back(a, b);
+                analysis.creaseEdges.emplace_back(b, a);
+            }
+        }
+        first = next;
+    }
+    std::ranges::sort(analysis.creaseEdges);
+}
+
+MeasureLoop traceMeasureRim(const Mesh &mesh, MeshAnalysis &analysis, std::uint64_t key)
+{
+    const auto position = [&](Index id) { return mesh.vertices[analysis.creaseVertices[id]].point(); };
+    const auto trace = [&](Index start, Index first) -> MeasureLoop {
+        std::vector<Index> chain{start, first};
+        const auto base = position(start);
+        const auto step = position(first) - base;
+        const float planeTolerance = std::max(step.length() * 0.025f, mesh.bounds.radius() * 1e-6f);
+        QVector3D normal;
+        // A near-planar tangent continuation follows the rim through junctions with other creases.
+        while (chain.size() < 2048) {
+            const auto id = chain.back();
+            const auto at = position(id);
+            const auto before = chain[chain.size() - 2];
+            const auto tangent = (at - position(before)).normalized();
+            const auto neighbors = std::ranges::equal_range(analysis.creaseEdges, id, {},
+                &std::pair<Index, Index>::first);
+            std::optional<Index> next;
+            float best = 0.55f;
+            for (const auto &[from, to] : neighbors) {
+                if (to == before || (to == start && chain.size() < 8))
+                    continue;
+                const auto point = position(to);
+                if (!normal.isNull() && std::abs(QVector3D::dotProduct(normal, point - base)) > planeTolerance)
+                    continue;
+                const auto alignment = QVector3D::dotProduct(tangent, (point - at).normalized());
+                if (alignment > best) {
+                    best = alignment;
+                    next = to;
+                }
+            }
+            if (!next)
+                return {};
+            if (*next == start) {
+                chain.push_back(start);
+                auto result = std::make_shared<std::vector<QVector3D>>();
+                result->reserve(chain.size());
+                for (std::size_t i = 0; i < chain.size(); ++i) {
+                    result->push_back(position(chain[i]));
+                    if (i) {
+                        auto &cached = analysis.creaseLoops[edge(chain[i - 1], chain[i])];
+                        if (!cached)
+                            cached = result;
+                    }
+                }
+                return result;
+            }
+            if (std::ranges::find(chain, *next) != chain.end())
+                return {};
+            if (normal.isNull() && best < 0.99999f)
+                normal = QVector3D::crossProduct(tangent, (position(*next) - at).normalized()).normalized();
+            chain.push_back(*next);
+        }
+        return {};
+    };
+    const auto a = Index(key >> 32), b = Index(key);
+    if (auto result = trace(a, b))
+        return result;
+    return trace(b, a);
+}
+}
+
+std::vector<MeasureLoop> meshMeasureRims(const Scene &scene, const SurfaceHit &hit, float tolerance)
+{
+    const auto &instance = scene.instances[hit.instance];
+    const auto &mesh = scene.meshes[instance.mesh];
+    auto &analysis = *mesh.analysis;
+    std::call_once(analysis.topology, [&] { buildAdjacency(mesh, analysis); });
+    const auto offset = std::size_t(hit.triangle) * 3;
+    const auto local = triangle(mesh, offset);
+    const auto normal = QVector3D::normal(local[0], local[1], local[2]);
+    std::vector<MeasureLoop> result;
+    for (int i = 0; i < 3; ++i) {
+        const auto a = instance.transform.map(local[i]);
+        const auto step = instance.transform.map(local[(i + 1) % 3]) - a;
+        const auto length = step.lengthSquared();
+        if (length <= 0)
+            continue;
+        const auto along = std::clamp(QVector3D::dotProduct(hit.point - a, step) / length, 0.f, 1.f);
+        if ((hit.point - (a + along * step)).lengthSquared() > tolerance * tolerance)
+            continue;
+        const auto key = edge(analysis.welded[mesh.triangles[offset + i]],
+                              analysis.welded[mesh.triangles[offset + (i + 1) % 3]]);
+        const auto adjacent = std::ranges::equal_range(analysis.edges, key, {}, &MeshAnalysis::Adjacency::edge);
+        if (std::ranges::distance(adjacent) != 2 || normal.isNull())
+            continue;
+        const auto &other = adjacent[adjacent.front().triangle == hit.triangle ? 1 : 0];
+        const auto p = triangle(mesh, std::size_t(other.triangle) * 3);
+        const auto n = QVector3D::normal(p[0], p[1], p[2]);
+        if (n.isNull() || std::abs(QVector3D::dotProduct(normal, n)) >= creaseAlignment)
+            continue;
+        std::call_once(analysis.creases, [&] { buildMeasureCreases(mesh, analysis); });
+        const std::lock_guard lock(analysis.measureMutex);
+        if (analysis.creaseLoops.size() >= 32768)
+            analysis.creaseLoops.clear();
+        auto it = analysis.creaseLoops.find(key);
+        const auto loop = it != analysis.creaseLoops.end() ? it->second : traceMeasureRim(mesh, analysis, key);
+        analysis.creaseLoops.try_emplace(key, loop);
+        if (loop && std::ranges::find(result, loop) == result.end())
+            result.push_back(loop);
     }
     return result;
 }
