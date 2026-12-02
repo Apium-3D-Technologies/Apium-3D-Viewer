@@ -10,14 +10,14 @@ Check dimensions and review parts before sharing a model or preparing it for 3D 
 
 
 ## Features
-
 - Switch between Solid, Mesh, and X-ray views and show or hide individual parts.
 - Inspect cross-sections with a movable plane aligned to an axis or a selected face.
 - Compare two models with linked or independent cameras.
-- Measure lengths, distances, angles, and diameters directly on the model.
+- Measure lengths, distances, angles, and diameters with feature snapping on CAD and meshes. Use a three-point circle on rounded surfaces and set measurement units and precision independently in Compare.
 - Check bounding dimensions, surface area, volume, and mesh diagnostics.
 - Export to common mesh formats or STEP for CAD models. Open files in supported slicers.
 - Navigate with the mouse or a SpaceMouse.
+
 
 ## Supported File Formats
 | Formats | Preview support |
@@ -27,7 +27,7 @@ Check dimensions and review parts before sharing a model or preparing it for 3D 
 | `.fbx`, `.dae`, `.gltf`, `.glb` | Static meshes and basic colors. No textures and animations. |
 | `.ply` | Meshes with faces. Point clouds are unsupported. |
 | `.step`, `.stp`, `.iges`, `.igs`, `.brep` | CAD geometry |
-| *`.sat`, `.sab`, `.f3d`* | *Limited support* |
+| _`.sat`, `.sab`, `.f3d`_ | *Limited support* |
 
 
 ## Build
