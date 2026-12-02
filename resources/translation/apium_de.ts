@@ -36,6 +36,34 @@
         <translation>Slicer</translation>
     </message>
     <message>
+        <source>Add slicer</source>
+        <translation>Slicer hinzufügen</translation>
+    </message>
+    <message>
+        <source>Remove custom slicers</source>
+        <translation>Eigene Slicer entfernen</translation>
+    </message>
+    <message>
+        <source>Remove %1</source>
+        <translation>%1 entfernen</translation>
+    </message>
+    <message>
+        <source>Applications</source>
+        <translation>Anwendungen</translation>
+    </message>
+    <message>
+        <source>Choose a slicer application</source>
+        <translation>Slicer-Anwendung auswählen</translation>
+    </message>
+    <message>
+        <source>Select an executable slicer application.</source>
+        <translation>Wähle eine ausführbare Slicer-Anwendung aus.</translation>
+    </message>
+    <message>
+        <source>%1 is already in the slicer list.</source>
+        <translation>%1 ist bereits in der Slicer-Liste.</translation>
+    </message>
+    <message>
         <source>No installed slicers found.</source>
         <translation>Keine installierten Slicer gefunden.</translation>
     </message>

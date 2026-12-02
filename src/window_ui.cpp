@@ -9,6 +9,8 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
+#include <QDir>
 #include <QEvent>
 #include <QFont>
 #include <QFrame>
@@ -354,6 +356,16 @@ void caption(QToolButton *control, const QString &text)
     control->setToolTip(text);
 }
 
+QToolButton *slicerSettingsButton(QWidget *parent, const char *name, bool checkable = false)
+{
+    auto *action = button(parent, name, checkable);
+    action->setProperty("slicerSettingsAction", true);
+    action->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    action->setFixedSize(28, 28);
+    action->setIconSize(QSize(16, 16));
+    return action;
+}
+
 QIcon toolbarLogo(const QIcon &icon)
 {
     constexpr int scale = 3;
@@ -442,6 +454,13 @@ void ViewerWindow::buildOverlays()
     std::ranges::stable_sort(slicers_, [](const auto &first, const auto &second) {
         return first.name.compare(second.name, Qt::CaseInsensitive) < 0;
     });
+    for (const auto &path : settings_.value(QStringLiteral("customSlicers")).toStringList()) {
+        if (!QDir::isAbsolutePath(path))
+            continue;
+        auto app = SlicerApplication::fromCustomPath(path);
+        if (!slicerById(app.id))
+            slicers_.push_back(std::move(app));
+    }
     if (settings_.contains(QStringLiteral("shownSlicers"))) {
         shownSlicers_ = settings_.value(QStringLiteral("shownSlicers")).toStringList();
     } else if (settings_.contains(QStringLiteral("hiddenSlicers"))) {
@@ -568,7 +587,8 @@ void ViewerWindow::buildOverlays()
         form->setColumnStretch(0, 1);
         auto *title = new QLabel;
         title->setProperty("heading", true);
-        form->addWidget(title, 0, 0, 1, 2);
+        if (i != 3)
+            form->addWidget(title, 0, 0, 1, 2);
         settingsCards_[i] = card;
         settingsCardTitles_[i] = title;
         forms[i] = form;
@@ -687,6 +707,23 @@ void ViewerWindow::buildOverlays()
         decimals_->addItem(QString::number(places));
     for (const auto &unit : units)
         assumedUnit_->addItem(unit.isEmpty() ? QStringLiteral("—") : unit, unit);
+    auto *slicerHeader = new QFrame;
+    slicerHeader->setObjectName(QStringLiteral("slicerSettingsHeader"));
+    auto *slicerHeaderLayout = new QHBoxLayout(slicerHeader);
+    slicerHeaderLayout->setContentsMargins(0, 0, 0, 4);
+    slicerHeaderLayout->setSpacing(4);
+    slicerHeaderLayout->addWidget(settingsCardTitles_[3], 1);
+    addSlicer_ = slicerSettingsButton(slicerHeader, "addSlicer");
+    manageSlicers_ = slicerSettingsButton(slicerHeader, "manageSlicers", true);
+    slicerHeaderLayout->addWidget(addSlicer_);
+    slicerHeaderLayout->addWidget(manageSlicers_);
+    forms[3]->addWidget(slicerHeader, 0, 0, 1, 2);
+    connect(addSlicer_, &QToolButton::clicked, this, &ViewerWindow::chooseSlicer);
+    connect(manageSlicers_, &QToolButton::toggled, this, [this] {
+        updateSlicerRemovalControls();
+        layoutOverlays();
+    });
+
     auto *slicerList = new QFrame;
     slicerList->setObjectName(QStringLiteral("slicerSettingsList"));
     slicerSettingsLayout_ = new QGridLayout(slicerList);
@@ -700,6 +737,7 @@ void ViewerWindow::buildOverlays()
     slicerSettingsLayout_->addWidget(noInstalledSlicers_, 0, 0);
     for (const auto &app : slicers_)
         addSlicerControls(app);
+    updateSlicerRemovalControls();
     layoutSlicerSettings(1);
     settingsPage->addStretch();
     connect(theme_, &QComboBox::currentIndexChanged, this, [this](int at) {
@@ -1147,6 +1185,7 @@ void ViewerWindow::addSlicerControls(const SlicerApplication &app)
     name->setTextFormat(Qt::PlainText);
     name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     name->setWordWrap(true);
+    name->setToolTip(app.customPath);
     auto *option = new SettingsSwitch;
     option->setObjectName(QStringLiteral("slicerSetting") + app.id);
     option->setAccessibleName(app.name);
@@ -1154,8 +1193,16 @@ void ViewerWindow::addSlicerControls(const SlicerApplication &app)
     name->setBuddy(option);
     rowLayout->addWidget(logo);
     rowLayout->addWidget(name, 1);
+    QToolButton *remove = nullptr;
+    if (!app.customPath.isEmpty()) {
+        remove = slicerSettingsButton(row, "removeSlicer");
+        remove->setObjectName(QStringLiteral("removeSlicer") + app.id);
+        remove->setVisible(manageSlicers_->isChecked());
+        rowLayout->addWidget(remove);
+        connect(remove, &QToolButton::clicked, this, [this, id = app.id] { removeCustomSlicer(id); });
+    }
     rowLayout->addWidget(option);
-    slicerControls_.push_back({tool, row, logo});
+    slicerControls_.push_back({tool, row, logo, remove});
     connect(option, &QCheckBox::toggled, this, [this, id = app.id](bool shown) {
         if (shown) {
             shownSlicers_.append(id);
@@ -1167,6 +1214,53 @@ void ViewerWindow::addSlicerControls(const SlicerApplication &app)
         settings_.setValue(QStringLiteral("shownSlicers"), shownSlicers_);
         refreshUi();
     });
+}
+
+void ViewerWindow::removeCustomSlicer(const QString &id)
+{
+    const auto app = std::ranges::find(slicers_, id, &SlicerApplication::id);
+    if (app == slicers_.end() || app->customPath.isEmpty())
+        return;
+    if (pendingModelAction_ && pendingModelAction_->slicerId == id)
+        setPendingModelAction(std::nullopt);
+    shownSlicers_.removeAll(id);
+    const auto controls = slicerControls_.begin() + (app - slicers_.begin());
+    toolbar_->layout()->removeWidget(controls->tool);
+    slicerSettingsLayout_->removeWidget(controls->row);
+    controls->tool->hide();
+    controls->row->hide();
+    controls->tool->deleteLater();
+    controls->row->deleteLater();
+    slicerControls_.erase(controls);
+    slicers_.erase(app);
+    saveSlicerSettings();
+    updateSlicerRemovalControls();
+    (manageSlicers_->isEnabled() ? manageSlicers_ : addSlicer_)->setFocus(Qt::OtherFocusReason);
+    layoutSlicerSettings(settingsColumns_);
+    refreshUi();
+}
+
+void ViewerWindow::saveSlicerSettings()
+{
+    QStringList paths;
+    for (const auto &app : slicers_)
+        if (!app.customPath.isEmpty())
+            paths.append(app.customPath);
+    settings_.setValue(QStringLiteral("customSlicers"), paths);
+    settings_.setValue(QStringLiteral("shownSlicers"), shownSlicers_);
+}
+
+void ViewerWindow::updateSlicerRemovalControls()
+{
+    const bool hasCustom = std::ranges::any_of(slicerControls_, [](const auto &controls) { return controls.remove; });
+    manageSlicers_->setEnabled(hasCustom);
+    if (!hasCustom) {
+        const QSignalBlocker blocker(manageSlicers_);
+        manageSlicers_->setChecked(false);
+    }
+    for (const auto &controls : slicerControls_)
+        if (controls.remove)
+            controls.remove->setVisible(manageSlicers_->isChecked());
 }
 
 void ViewerWindow::layoutSlicerSettings(int columns)
@@ -1185,6 +1279,8 @@ void ViewerWindow::layoutSlicerSettings(int columns)
 
 void ViewerWindow::translateSlicerControls()
 {
+    caption(addSlicer_, tr("Add slicer"));
+    caption(manageSlicers_, tr("Remove custom slicers"));
     for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
         const auto &controls = slicerControls_[i];
         const auto &name = slicers_[i].name;
@@ -1192,17 +1288,25 @@ void ViewerWindow::translateSlicerControls()
         controls.tool->setText(name);
         controls.tool->setAccessibleName(action);
         controls.tool->setToolTip(action);
+        if (controls.remove)
+            caption(controls.remove, tr("Remove %1").arg(name));
     }
 }
 
 void ViewerWindow::styleSlicerControls()
 {
+    const int size = addSlicer_->iconSize().width();
+    addSlicer_->setIcon(ui::icon(ui::Icon::Plus, colors_, size));
+    manageSlicers_->setIcon(ui::icon(ui::Icon::Trash, colors_, size, true));
+    const auto trash = ui::icon(ui::Icon::Trash, colors_, size);
     const auto open = ui::icon(ui::Icon::Open, colors_);
     for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
         const auto &controls = slicerControls_[i];
         if (slicers_[i].icon.isNull() || controls.tool->icon().isNull())
             controls.tool->setIcon(open);
         controls.logo->setPixmap(controls.tool->icon().pixmap(QSize(20, 20), controls.logo->devicePixelRatioF()));
+        if (controls.remove)
+            controls.remove->setIcon(trash);
     }
 }
 
@@ -1342,6 +1446,10 @@ void ViewerWindow::styleUi()
         QFrame[modelSetting="true"] QComboBox { background: %6; }
         QToolButton#settingsClose { padding: 4px; }
         QToolButton#settingsClose:hover { border-color: %2; }
+        QFrame#slicerSettingsHeader { border-bottom: 1px solid %2; }
+        QFrame#slicerSettingsHeader QLabel[heading="true"] { border: none; padding: 0; }
+        QToolButton[slicerSettingsAction="true"] { padding: 3px; }
+        QToolButton[slicerSettingsAction="true"]:hover:enabled { background: %1; border-color: %2; }
         QWidget[slicerRow="true"] { border-radius: 6px; }
         QWidget[slicerRow="true"]:hover { background: %1; }
         QWidget[dropdown="true"] { color: %3; background: %1; border: 1px solid %2; border-radius: 9px; padding: 4px; }
@@ -2091,6 +2199,7 @@ void ViewerWindow::setSettingsOpen(bool open)
         view_->clearSpaceMouseMotion();
         settingsClose_->setFocus(Qt::OtherFocusReason);
     } else {
+        manageSlicers_->setChecked(false);
         tools_[0]->setFocus(Qt::OtherFocusReason);
     }
     refreshUi();

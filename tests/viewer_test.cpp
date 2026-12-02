@@ -427,6 +427,115 @@ void exerciseResolution(QElapsedTimer timer, bool native)
     }
 }
 
+void exerciseCustomSlicers(QElapsedTimer timer, const QTemporaryDir &directory)
+{
+#if defined(Q_OS_MACOS)
+    const auto path = directory.filePath(QStringLiteral("Custom Slicer.app"));
+    check(QDir().mkpath(path + QStringLiteral("/Contents/MacOS")), "create custom slicer bundle");
+    QFile plist(path + QStringLiteral("/Contents/Info.plist"));
+    check(plist.open(QIODevice::WriteOnly) && plist.write(R"(
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>slicer</string>
+<key>CFBundleIdentifier</key><string>com.apium.test-slicer</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+</dict></plist>)") > 0, "write custom slicer bundle metadata");
+    plist.close();
+    QFile executable(path + QStringLiteral("/Contents/MacOS/slicer"));
+#elif defined(Q_OS_WIN)
+    const auto path = directory.filePath(QStringLiteral("Custom Slicer.exe"));
+    QFile executable(path);
+#else
+    const auto path = directory.filePath(QStringLiteral("Custom Slicer"));
+    QFile executable(path);
+#endif
+    check(executable.open(QIODevice::WriteOnly), "create a custom slicer fixture");
+    executable.close();
+#ifndef Q_OS_WIN
+    check(executable.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ExeOwner),
+          "the custom slicer fixture is executable");
+#endif
+    const auto slicer = SlicerApplication::fromCustomPath(path);
+    check(slicer.isAvailable() && slicer.name == QStringLiteral("Custom Slicer"), "recognize the custom slicer");
+    const auto optionName = QStringLiteral("slicerSetting") + slicer.id;
+    const auto toolName = QStringLiteral("slicerTool") + slicer.id;
+    const auto removeName = QStringLiteral("removeSlicer") + slicer.id;
+    const auto openSettings = [](ViewerWindow &window) {
+        auto *viewport = dynamic_cast<Viewport *>(&control<QWidget>(window, "viewport"));
+        check(viewport != nullptr, "viewport");
+        viewport->setApi(QRhiWidget::Api::Null);
+        window.show();
+        control<QToolButton>(window, "settingsTool").click();
+    };
+    {
+        ViewerWindow window(timer, {});
+        openSettings(window);
+        auto &add = control<QToolButton>(window, "addSlicer");
+        auto &manage = control<QToolButton>(window, "manageSlicers");
+        check(add.isVisible() && manage.isVisible() && !manage.isEnabled()
+                  && !add.icon().isNull() && !manage.icon().isNull(),
+              "settings shows an add button and disables removal for an empty custom list");
+        const auto choose = [&] {
+            add.click();
+            auto &dialog = control<QFileDialog>(window, "slicerFileDialog");
+#if defined(Q_OS_MACOS)
+            // The minimal platform lacks the Cocoa picker that selects app bundles as files.
+            Q_EMIT dialog.fileSelected(path);
+            dialog.reject();
+#else
+            auto &fileName = control<QLineEdit>(dialog, "fileNameEdit");
+            fileName.setText(QDir::toNativeSeparators(path));
+            QMetaObject::invokeMethod(&dialog, "accept", Qt::DirectConnection);
+#endif
+            check(!dialog.isVisible(), "the slicer picker accepts the selected application");
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+            check(!window.findChild<QFileDialog *>(QStringLiteral("slicerFileDialog")), "the slicer picker closes");
+            QApplication::processEvents();
+        };
+        choose();
+        auto *option = window.findChild<QCheckBox *>(optionName);
+        auto *tool = window.findChild<QToolButton *>(toolName);
+        auto *remove = window.findChild<QToolButton *>(removeName);
+        check(option && option->isChecked() && tool && tool->text() == slicer.name && !tool->isHidden()
+                  && remove && remove->isHidden() && manage.isEnabled(),
+              "the selected slicer is enabled immediately with its row and toolbar action");
+        choose();
+        check(window.findChildren<QCheckBox *>(optionName).size() == 1
+                  && QSettings().value(QStringLiteral("customSlicers")).toStringList() == QStringList{path},
+              "the same application can only be added once");
+        manage.click();
+        check(remove->isVisible(), "the header trash shows the custom row's removal action");
+        for (const auto &installed : installedSlicers())
+            check(!window.findChild<QToolButton *>(QStringLiteral("removeSlicer") + installed.id),
+                  "detected slicers stay outside removal mode");
+        control<QToolButton>(window, "settingsClose").click();
+        control<QToolButton>(window, "settingsTool").click();
+        check(!manage.isChecked() && remove->isHidden(), "reopening settings resets removal mode");
+        option->setChecked(false);
+    }
+    {
+        ViewerWindow window(timer, {});
+        openSettings(window);
+        auto *option = window.findChild<QCheckBox *>(optionName);
+        const auto *tool = window.findChild<QToolButton *>(toolName);
+        check(option && !option->isChecked() && tool && tool->isHidden(),
+              "a new viewer restores the custom slicer and its toolbar preference");
+        option->setChecked(true);
+        auto &manage = control<QToolButton>(window, "manageSlicers");
+        manage.click();
+        auto *remove = window.findChild<QToolButton *>(removeName);
+        check(remove && remove->isVisible(), "the restored slicer can be removed");
+        remove->click();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        check(!window.findChild<QCheckBox *>(optionName) && !window.findChild<QToolButton *>(toolName)
+                  && !manage.isEnabled() && !manage.isChecked() && QFileInfo::exists(path)
+                  && QSettings().value(QStringLiteral("customSlicers")).toStringList().isEmpty()
+                  && !QSettings().value(QStringLiteral("shownSlicers")).toStringList().contains(slicer.id),
+              "removing the custom slicer updates the settings and leaves the application on disk");
+    }
+    ViewerWindow restarted(timer, {});
+    check(!restarted.findChild<QCheckBox *>(optionName), "the deleted entry stays removed after restart");
+}
+
 void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths, bool native, bool measurementOnly)
 {
     auto &compare = control<QToolButton>(window, "compareTool");
@@ -1777,6 +1886,10 @@ int main(int argc, char **argv)
         timer.start();
         const bool native = app.platformName() != QStringLiteral("minimal");
         const auto args = app.arguments();
+        if (args.contains(QStringLiteral("--custom-slicers"))) {
+            exerciseCustomSlicers(timer, directory);
+            return 0;
+        }
         if (args.contains(QStringLiteral("--resolution"))) {
             exerciseResolution(timer, native);
             return 0;

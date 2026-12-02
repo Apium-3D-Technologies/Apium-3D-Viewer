@@ -11,7 +11,7 @@
 
 namespace apium::ui {
 
-enum class Icon { Settings, Globe, Section, Compare, Stats, Measure, Align, Select, Invert, Eye, Hidden,
+enum class Icon { Settings, Globe, Section, Compare, Stats, Measure, Align, Select, Invert, Eye, Hidden, Plus, Trash,
                   Part, Left, Right, Open, Check, Clear, Copy, Export, SolidModel, MeshModel, XrayModel, ChevronDown, More };
 
 QIcon icon(Icon shape, const Colors &colors, int size = 24, bool accentWhenChecked = false);

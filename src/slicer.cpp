@@ -712,10 +712,44 @@ std::vector<SlicerApplication> installedSlicers()
     return result;
 }
 
+SlicerApplication SlicerApplication::fromCustomPath(const QString &path)
+{
+    const QFileInfo file(QDir::cleanPath(path));
+    const auto absolutePath = file.absoluteFilePath();
+    const auto name = file.suffix().compare(u"app"_s, Qt::CaseInsensitive) == 0
+        || file.suffix().compare(u"exe"_s, Qt::CaseInsensitive) == 0
+        || file.suffix().compare(u"appimage"_s, Qt::CaseInsensitive) == 0
+        ? file.completeBaseName() : file.fileName();
+#if defined(Q_OS_MACOS)
+    return {u"custom:"_s + absolutePath, name, u"/usr/bin/open"_s, {u"-a"_s, absolutePath},
+            nativeIcon(absolutePath), {}, absolutePath};
+#elif defined(Q_OS_WIN)
+    return {u"custom:"_s + absolutePath.toCaseFolded(), name, absolutePath, {},
+            nativeIcon(absolutePath), file.absolutePath(), absolutePath};
+#else
+    return {u"custom:"_s + absolutePath, name, absolutePath, {},
+            nativeIcon(absolutePath), file.absolutePath(), absolutePath};
+#endif
+}
+
+bool SlicerApplication::isAvailable() const
+{
+    if (customPath.isEmpty())
+        return true;
+    const QFileInfo file(customPath);
+#if defined(Q_OS_MACOS)
+    return file.isDir() && file.isBundle() && file.suffix().compare(u"app"_s, Qt::CaseInsensitive) == 0;
+#elif defined(Q_OS_WIN)
+    return file.isFile() && file.suffix().compare(u"exe"_s, Qt::CaseInsensitive) == 0;
+#else
+    return file.isFile() && file.isExecutable();
+#endif
+}
+
 bool SlicerApplication::open(const QString &model) const
 {
     const QFileInfo file(model);
-    if (!file.isFile())
+    if (!file.isFile() || !isAvailable())
         return false;
     const auto path = file.absoluteFilePath();
     auto args = arguments;

@@ -36,6 +36,34 @@
         <translation>Trancheurs</translation>
     </message>
     <message>
+        <source>Add slicer</source>
+        <translation>Ajouter un trancheur</translation>
+    </message>
+    <message>
+        <source>Remove custom slicers</source>
+        <translation>Retirer des trancheurs personnalisés</translation>
+    </message>
+    <message>
+        <source>Remove %1</source>
+        <translation>Retirer %1</translation>
+    </message>
+    <message>
+        <source>Applications</source>
+        <translation>Applications</translation>
+    </message>
+    <message>
+        <source>Choose a slicer application</source>
+        <translation>Choisir une application de tranchage</translation>
+    </message>
+    <message>
+        <source>Select an executable slicer application.</source>
+        <translation>Sélectionnez une application de tranchage exécutable.</translation>
+    </message>
+    <message>
+        <source>%1 is already in the slicer list.</source>
+        <translation>%1 figure déjà dans la liste des trancheurs.</translation>
+    </message>
+    <message>
         <source>No installed slicers found.</source>
         <translation>Aucun trancheur installé n’a été détecté.</translation>
     </message>

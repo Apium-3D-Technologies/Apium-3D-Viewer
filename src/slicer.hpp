@@ -11,7 +11,10 @@ struct SlicerApplication {
     QStringList arguments;
     QIcon icon;
     QString workingDirectory{};
+    QString customPath{};
 
+    static SlicerApplication fromCustomPath(const QString &path);
+    bool isAvailable() const;
     bool open(const QString &model) const;
 };
 

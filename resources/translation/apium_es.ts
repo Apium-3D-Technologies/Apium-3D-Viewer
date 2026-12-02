@@ -36,6 +36,34 @@
         <translation>Laminadores</translation>
     </message>
     <message>
+        <source>Add slicer</source>
+        <translation>Añadir laminador</translation>
+    </message>
+    <message>
+        <source>Remove custom slicers</source>
+        <translation>Quitar laminadores personalizados</translation>
+    </message>
+    <message>
+        <source>Remove %1</source>
+        <translation>Quitar %1</translation>
+    </message>
+    <message>
+        <source>Applications</source>
+        <translation>Aplicaciones</translation>
+    </message>
+    <message>
+        <source>Choose a slicer application</source>
+        <translation>Seleccionar una aplicación de laminado</translation>
+    </message>
+    <message>
+        <source>Select an executable slicer application.</source>
+        <translation>Selecciona una aplicación de laminado ejecutable.</translation>
+    </message>
+    <message>
+        <source>%1 is already in the slicer list.</source>
+        <translation>%1 ya está en la lista de laminadores.</translation>
+    </message>
+    <message>
         <source>No installed slicers found.</source>
         <translation>No se encontraron laminadores instalados.</translation>
     </message>

@@ -154,8 +154,10 @@ private:
         QToolButton *tool;
         QWidget *row;
         QLabel *logo;
+        QToolButton *remove;
     };
     std::vector<SlicerControls> slicerControls_;
+    QToolButton *addSlicer_ = nullptr, *manageSlicers_ = nullptr;
     QLabel *settingsTitle_ = nullptr;
     QToolButton *settingsClose_ = nullptr;
     QGridLayout *settingsCardsLayout_ = nullptr;
@@ -216,7 +218,11 @@ private:
 
     void buildOverlays();
     const SlicerApplication *slicerById(const QString &id) const;
+    void chooseSlicer();
     void addSlicerControls(const SlicerApplication &app);
+    void removeCustomSlicer(const QString &id);
+    void saveSlicerSettings();
+    void updateSlicerRemovalControls();
     void layoutSlicerSettings(int columns);
     void translateSlicerControls();
     void styleSlicerControls();

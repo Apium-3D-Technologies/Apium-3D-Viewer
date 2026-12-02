@@ -120,6 +120,34 @@
             <translation>برامج التقطيع</translation>
         </message>
         <message>
+            <source>Add slicer</source>
+            <translation>إضافة برنامج تقطيع</translation>
+        </message>
+        <message>
+            <source>Remove custom slicers</source>
+            <translation>إزالة برامج التقطيع المخصصة</translation>
+        </message>
+        <message>
+            <source>Remove %1</source>
+            <translation>إزالة %1</translation>
+        </message>
+        <message>
+            <source>Applications</source>
+            <translation>التطبيقات</translation>
+        </message>
+        <message>
+            <source>Choose a slicer application</source>
+            <translation>اختيار تطبيق تقطيع</translation>
+        </message>
+        <message>
+            <source>Select an executable slicer application.</source>
+            <translation>اختر تطبيق تقطيع قابلاً للتشغيل.</translation>
+        </message>
+        <message>
+            <source>%1 is already in the slicer list.</source>
+            <translation>%1 موجود بالفعل في قائمة برامج التقطيع.</translation>
+        </message>
+        <message>
             <source>No installed slicers found.</source>
             <translation>لم يُعثر على أي برامج تقطيع مثبّتة.</translation>
         </message>

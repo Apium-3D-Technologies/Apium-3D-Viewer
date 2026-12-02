@@ -120,6 +120,34 @@
             <translation>स्लाइसर</translation>
         </message>
         <message>
+            <source>Add slicer</source>
+            <translation>स्लाइसर जोड़ें</translation>
+        </message>
+        <message>
+            <source>Remove custom slicers</source>
+            <translation>कस्टम स्लाइसर हटाएँ</translation>
+        </message>
+        <message>
+            <source>Remove %1</source>
+            <translation>%1 हटाएँ</translation>
+        </message>
+        <message>
+            <source>Applications</source>
+            <translation>ऐप्लिकेशन</translation>
+        </message>
+        <message>
+            <source>Choose a slicer application</source>
+            <translation>स्लाइसर ऐप्लिकेशन चुनें</translation>
+        </message>
+        <message>
+            <source>Select an executable slicer application.</source>
+            <translation>चलाने योग्य स्लाइसर ऐप्लिकेशन चुनें।</translation>
+        </message>
+        <message>
+            <source>%1 is already in the slicer list.</source>
+            <translation>%1 पहले से स्लाइसर सूची में है।</translation>
+        </message>
+        <message>
             <source>No installed slicers found.</source>
             <translation>कोई इंस्टॉल किया हुआ स्लाइसर नहीं मिला।</translation>
         </message>

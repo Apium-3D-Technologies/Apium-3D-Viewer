@@ -36,6 +36,34 @@
         <translation>切片软件</translation>
     </message>
     <message>
+        <source>Add slicer</source>
+        <translation>添加切片软件</translation>
+    </message>
+    <message>
+        <source>Remove custom slicers</source>
+        <translation>移除自定义切片软件</translation>
+    </message>
+    <message>
+        <source>Remove %1</source>
+        <translation>移除 %1</translation>
+    </message>
+    <message>
+        <source>Applications</source>
+        <translation>应用程序</translation>
+    </message>
+    <message>
+        <source>Choose a slicer application</source>
+        <translation>选择切片应用程序</translation>
+    </message>
+    <message>
+        <source>Select an executable slicer application.</source>
+        <translation>请选择可执行的切片应用程序。</translation>
+    </message>
+    <message>
+        <source>%1 is already in the slicer list.</source>
+        <translation>%1 已在切片软件列表中。</translation>
+    </message>
+    <message>
         <source>No installed slicers found.</source>
         <translation>未找到已安装的切片软件。</translation>
     </message>

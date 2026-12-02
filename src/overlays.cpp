@@ -137,6 +137,12 @@ void drawIcon(QPainter &p, Icon shape)
     case Icon::Open: poly({{2,20},{2,5},{9,5},{12,8},{21,8},{21,10}}); poly({{2,20},{6,11},{23,11},{19,20},{2,20}}); break;
     case Icon::Check: poly({{4,12},{9,17},{20,6}}); break;
     case Icon::Clear: line(5,5,19,19); line(19,5,5,19); break;
+    case Icon::Plus: line(5,12,19,12); line(12,5,12,19); break;
+    case Icon::Trash:
+        line(4,6,20,6); poly({{9,6},{9,3},{15,3},{15,6}});
+        poly({{6,6},{7,21},{17,21},{18,6}});
+        line(10,10,10,17); line(14,10,14,17);
+        break;
     case Icon::Export:
         poly({{3,12},{3,21},{21,21},{21,12}});
         line(12,15,12,3);

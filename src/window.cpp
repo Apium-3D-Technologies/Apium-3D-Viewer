@@ -334,6 +334,55 @@ void ViewerWindow::chooseFile(int side)
         open(side, path);
 }
 
+void ViewerWindow::chooseSlicer()
+{
+#if defined(Q_OS_MACOS)
+    const auto directory = QStringLiteral("/Applications");
+    const auto filter = tr("Applications") + QStringLiteral(" (*.app)");
+#elif defined(Q_OS_WIN)
+    const auto directory = QDir::homePath();
+    const auto filter = tr("Applications") + QStringLiteral(" (*.exe)");
+#else
+    const auto directory = QDir::homePath();
+    const auto filter = QString{};
+#endif
+    auto *dialog = new QFileDialog(this, tr("Choose a slicer application"), directory, filter);
+    dialog->setObjectName(QStringLiteral("slicerFileDialog"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setFileMode(QFileDialog::ExistingFile);
+    connect(dialog, &QFileDialog::fileSelected, this, [this](const QString &path) {
+        auto app = SlicerApplication::fromCustomPath(path);
+        if (!app.isAvailable()) {
+            showNotice(tr("Select an executable slicer application."));
+            return;
+        }
+        const auto canonicalPath = QFileInfo(app.customPath).canonicalFilePath();
+        const bool duplicate = std::ranges::any_of(slicers_, [&](const auto &existing) {
+#if defined(Q_OS_MACOS)
+            const auto existingPath = existing.arguments.value(1);
+#else
+            const auto &existingPath = existing.executable;
+#endif
+            return existing.id == app.id || (!canonicalPath.isEmpty()
+                && QFileInfo(existingPath).canonicalFilePath() == canonicalPath);
+        });
+        if (duplicate) {
+            showNotice(tr("%1 is already in the slicer list.").arg(app.name));
+            return;
+        }
+        shownSlicers_.append(app.id);
+        slicers_.push_back(std::move(app));
+        addSlicerControls(slicers_.back());
+        translateSlicerControls();
+        styleSlicerControls();
+        saveSlicerSettings();
+        updateSlicerRemovalControls();
+        layoutSlicerSettings(settingsColumns_);
+        refreshUi();
+    });
+    dialog->open();
+}
+
 const SlicerApplication *ViewerWindow::slicerById(const QString &id) const
 {
     const auto app = std::ranges::find(slicers_, id, &SlicerApplication::id);
