@@ -19,6 +19,7 @@
 #include <QHeaderView>
 #include <QHelpEvent>
 #include <QImage>
+#include <QInputDialog>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
@@ -41,6 +42,8 @@
 #include <QVariantAnimation>
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <numeric>
 
 namespace apium {
 namespace {
@@ -53,6 +56,23 @@ constexpr int endRole = Qt::UserRole + 1;
 constexpr int unnamedRole = Qt::UserRole + 2;
 const std::array units{QString{}, QStringLiteral("µm"), QStringLiteral("mm"), QStringLiteral("cm"),
                        QStringLiteral("m"), QStringLiteral("in"), QStringLiteral("ft")};
+
+class EditableSlicerName final : public QLabel {
+public:
+    using QLabel::QLabel;
+    std::function<void()> edit;
+
+protected:
+    void mouseDoubleClickEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton && edit) {
+            edit();
+            event->accept();
+            return;
+        }
+        QLabel::mouseDoubleClickEvent(event);
+    }
+};
 
 class OverlayComboBox final : public QComboBox {
 public:
@@ -451,9 +471,6 @@ void ViewerWindow::buildOverlays()
 
     connect(tools_[6], &QToolButton::clicked, this, [this] { requestModelAction({}); });
     slicers_ = installedSlicers();
-    std::ranges::stable_sort(slicers_, [](const auto &first, const auto &second) {
-        return first.name.compare(second.name, Qt::CaseInsensitive) < 0;
-    });
     for (const auto &path : settings_.value(QStringLiteral("customSlicers")).toStringList()) {
         if (!QDir::isAbsolutePath(path))
             continue;
@@ -461,6 +478,15 @@ void ViewerWindow::buildOverlays()
         if (!slicerById(app.id))
             slicers_.push_back(std::move(app));
     }
+    const auto savedNames = settings_.value(QStringLiteral("slicerNames")).toMap();
+    for (auto &app : slicers_) {
+        const auto name = savedNames.value(app.id).toString().trimmed();
+        if (!name.isEmpty())
+            app.name = name;
+    }
+    std::ranges::stable_sort(slicers_, [](const auto &first, const auto &second) {
+        return first.name.compare(second.name, Qt::CaseInsensitive) < 0;
+    });
     if (settings_.contains(QStringLiteral("shownSlicers"))) {
         shownSlicers_ = settings_.value(QStringLiteral("shownSlicers")).toStringList();
     } else if (settings_.contains(QStringLiteral("hiddenSlicers"))) {
@@ -1181,11 +1207,31 @@ void ViewerWindow::addSlicerControls(const SlicerApplication &app)
     logo->setProperty("slicerLogo", true);
     logo->setFixedSize(30, 30);
     logo->setAlignment(Qt::AlignCenter);
-    auto *name = new QLabel(app.name);
+    auto *name = new EditableSlicerName(app.name);
+    name->setObjectName(QStringLiteral("slicerName") + app.id);
     name->setTextFormat(Qt::PlainText);
     name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     name->setWordWrap(true);
     name->setToolTip(app.customPath);
+    name->setCursor(Qt::IBeamCursor);
+    name->edit = [this, id = app.id] {
+        auto slicer = std::ranges::find(slicers_, id, &SlicerApplication::id);
+        if (slicer == slicers_.end())
+            return;
+        bool accepted = false;
+        const auto entered = QInputDialog::getText(this, tr("Rename slicer"), tr("Display name"),
+                                                    QLineEdit::Normal, slicer->name, &accepted).trimmed();
+        if (!accepted || entered.isEmpty() || entered == slicer->name)
+            return;
+        slicer->name = entered;
+        auto names = settings_.value(QStringLiteral("slicerNames")).toMap();
+        names.insert(id, entered);
+        settings_.setValue(QStringLiteral("slicerNames"), names);
+        sortSlicerControls();
+        translateSlicerControls();
+        layoutSlicerSettings(settingsColumns_);
+        refreshUi();
+    };
     auto *option = new SettingsSwitch;
     option->setObjectName(QStringLiteral("slicerSetting") + app.id);
     option->setAccessibleName(app.name);
@@ -1202,7 +1248,7 @@ void ViewerWindow::addSlicerControls(const SlicerApplication &app)
         connect(remove, &QToolButton::clicked, this, [this, id = app.id] { removeCustomSlicer(id); });
     }
     rowLayout->addWidget(option);
-    slicerControls_.push_back({tool, row, logo, remove});
+    slicerControls_.push_back({tool, row, logo, name, option, remove});
     connect(option, &QCheckBox::toggled, this, [this, id = app.id](bool shown) {
         if (shown) {
             shownSlicers_.append(id);
@@ -1216,6 +1262,28 @@ void ViewerWindow::addSlicerControls(const SlicerApplication &app)
     });
 }
 
+void ViewerWindow::sortSlicerControls()
+{
+    std::vector<std::size_t> order(slicers_.size());
+    std::iota(order.begin(), order.end(), 0);
+    std::ranges::stable_sort(order, [this](std::size_t first, std::size_t second) {
+        return slicers_[first].name.compare(slicers_[second].name, Qt::CaseInsensitive) < 0;
+    });
+    std::vector<SlicerApplication> sortedSlicers;
+    std::vector<SlicerControls> sortedControls;
+    sortedSlicers.reserve(order.size());
+    sortedControls.reserve(order.size());
+    for (const auto index : order) {
+        sortedSlicers.push_back(std::move(slicers_[index]));
+        sortedControls.push_back(slicerControls_[index]);
+    }
+    slicers_ = std::move(sortedSlicers);
+    slicerControls_ = std::move(sortedControls);
+    auto *layout = static_cast<QBoxLayout *>(toolbar_->layout());
+    for (const auto &controls : slicerControls_)
+        layout->insertWidget(layout->indexOf(slicerOverflow_), controls.tool);
+}
+
 void ViewerWindow::removeCustomSlicer(const QString &id)
 {
     const auto app = std::ranges::find(slicers_, id, &SlicerApplication::id);
@@ -1224,6 +1292,9 @@ void ViewerWindow::removeCustomSlicer(const QString &id)
     if (pendingModelAction_ && pendingModelAction_->slicerId == id)
         setPendingModelAction(std::nullopt);
     shownSlicers_.removeAll(id);
+    auto names = settings_.value(QStringLiteral("slicerNames")).toMap();
+    names.remove(id);
+    settings_.setValue(QStringLiteral("slicerNames"), names);
     const auto controls = slicerControls_.begin() + (app - slicers_.begin());
     toolbar_->layout()->removeWidget(controls->tool);
     slicerSettingsLayout_->removeWidget(controls->row);
@@ -1284,6 +1355,8 @@ void ViewerWindow::translateSlicerControls()
     for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
         const auto &controls = slicerControls_[i];
         const auto &name = slicers_[i].name;
+        controls.name->setText(name);
+        controls.option->setAccessibleName(name);
         const auto action = tr("Open in %1").arg(name);
         controls.tool->setText(name);
         controls.tool->setAccessibleName(action);

@@ -6,6 +6,7 @@
 #include <STEPControl_Writer.hxx>
 #include <lib3mf_implicit.hpp>
 #include <QApplication>
+#include <QBoxLayout>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QClipboard>
@@ -20,6 +21,7 @@
 #include <QFrame>
 #include <QGraphicsEffect>
 #include <QHelpEvent>
+#include <QInputDialog>
 #include <QLabel>
 #include <QKeyEvent>
 #include <QLineEdit>
@@ -39,6 +41,7 @@
 #include <QStyleHints>
 #include <QTemporaryDir>
 #include <QThread>
+#include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QWheelEvent>
@@ -499,6 +502,21 @@ void exerciseCustomSlicers(QElapsedTimer timer, const QTemporaryDir &directory)
         check(option && option->isChecked() && tool && tool->text() == slicer.name && !tool->isHidden()
                   && remove && remove->isHidden() && manage.isEnabled(),
               "the selected slicer is enabled immediately with its row and toolbar action");
+        auto *label = window.findChild<QLabel *>(QStringLiteral("slicerName") + slicer.id);
+        check(label && label->text() == slicer.name, "the slicer settings show its display name");
+        QTimer::singleShot(0, &window, [&window] {
+            auto *dialog = window.findChild<QInputDialog *>();
+            check(dialog != nullptr, "double-click opens the slicer name editor");
+            dialog->setTextValue(QStringLiteral("AAA Custom Slicer"));
+            dialog->accept();
+        });
+        QMouseEvent doubleClick(QEvent::MouseButtonDblClick, QPointF(5, 5),
+                                Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QApplication::sendEvent(label, &doubleClick);
+        check(label->text() == QStringLiteral("AAA Custom Slicer")
+                  && tool->text() == label->text()
+                  && QSettings().value(QStringLiteral("slicerNames")).toMap().value(slicer.id).toString() == label->text(),
+              "renaming a slicer updates the settings, toolbar, and saved display name");
         choose();
         check(window.findChildren<QCheckBox *>(optionName).size() == 1
                   && QSettings().value(QStringLiteral("customSlicers")).toStringList() == QStringList{path},
@@ -539,8 +557,9 @@ void exerciseCustomSlicers(QElapsedTimer timer, const QTemporaryDir &directory)
         openSettings(window);
         auto *option = window.findChild<QCheckBox *>(optionName);
         const auto *tool = window.findChild<QToolButton *>(toolName);
-        check(option && !option->isChecked() && tool && tool->isHidden(),
-              "a new viewer restores the custom slicer and its toolbar preference");
+        check(option && !option->isChecked() && tool && tool->isHidden()
+                  && tool->text() == QStringLiteral("AAA Custom Slicer"),
+              "a new viewer restores the custom slicer name and toolbar preference");
         option->setChecked(true);
         auto &manage = control<QToolButton>(window, "manageSlicers");
         manage.click();
@@ -551,11 +570,29 @@ void exerciseCustomSlicers(QElapsedTimer timer, const QTemporaryDir &directory)
         check(!window.findChild<QCheckBox *>(optionName) && !window.findChild<QToolButton *>(toolName)
                   && !manage.isEnabled() && !manage.isChecked() && QFileInfo::exists(path)
                   && QSettings().value(QStringLiteral("customSlicers")).toStringList().isEmpty()
+                  && !QSettings().value(QStringLiteral("slicerNames")).toMap().contains(slicer.id)
                   && !QSettings().value(QStringLiteral("shownSlicers")).toStringList().contains(slicer.id),
               "removing the custom slicer updates the settings and leaves the application on disk");
     }
     ViewerWindow restarted(timer, {});
     check(!restarted.findChild<QCheckBox *>(optionName), "the deleted entry stays removed after restart");
+    const auto secondPath = directory.filePath(QStringLiteral("Another Slicer.exe"));
+    QFile secondExecutable(secondPath);
+    check(secondExecutable.open(QIODevice::WriteOnly), "create a second custom slicer fixture");
+    secondExecutable.close();
+    QSettings().setValue(QStringLiteral("customSlicers"), QStringList{path, secondPath});
+    QSettings().setValue(QStringLiteral("shownSlicers"), QStringList{slicer.id,
+        SlicerApplication::fromCustomPath(secondPath).id});
+    QSettings().setValue(QStringLiteral("slicerNames"), QVariantMap{
+        {slicer.id, QStringLiteral("Zulu Slicer")},
+        {SlicerApplication::fromCustomPath(secondPath).id, QStringLiteral("Alpha Slicer")}});
+    ViewerWindow sorted(timer, {});
+    auto *toolbarLayout = control<QWidget>(sorted, "toolbar").layout();
+    auto *firstTool = sorted.findChild<QToolButton *>(toolName);
+    auto *secondTool = sorted.findChild<QToolButton *>(QStringLiteral("slicerTool")
+        + SlicerApplication::fromCustomPath(secondPath).id);
+    check(firstTool && secondTool && toolbarLayout->indexOf(secondTool) < toolbarLayout->indexOf(firstTool),
+          "slicer toolbar order follows saved display names across custom applications");
 }
 
 void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths, bool native, bool measurementOnly)

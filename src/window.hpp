@@ -156,6 +156,8 @@ private:
         QToolButton *tool;
         QWidget *row;
         QLabel *logo;
+        QLabel *name;
+        QCheckBox *option;
         QToolButton *remove;
     };
     std::vector<SlicerControls> slicerControls_;

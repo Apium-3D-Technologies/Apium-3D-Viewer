@@ -376,6 +376,7 @@ void ViewerWindow::chooseSlicer()
         shownSlicers_.append(app.id);
         slicers_.push_back(std::move(app));
         addSlicerControls(slicers_.back());
+        sortSlicerControls();
         translateSlicerControls();
         styleSlicerControls();
         saveSlicerSettings();
