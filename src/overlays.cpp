@@ -13,7 +13,7 @@
 
 namespace apium::ui {
 namespace {
-void drawIcon(QPainter &p, Icon shape)
+void drawIcon(QPainter &p, Icon shape, const QColor &baseColor)
 {
     const auto line = [&](qreal x, qreal y, qreal u, qreal v) { p.drawLine(QPointF(x,y), QPointF(u,v)); };
     const auto poly = [&](std::initializer_list<QPointF> points) { p.drawPolyline(QPolygonF(points)); };
@@ -52,9 +52,8 @@ void drawIcon(QPainter &p, Icon shape)
         break;
     case Icon::SolidModel: {
         p.save();
-        const auto ink = p.pen().color();
         auto face = [&](qreal opacity, std::initializer_list<QPointF> points) {
-            auto fill = ink;
+            auto fill = baseColor;
             fill.setAlphaF(opacity);
             p.setBrush(fill);
             p.drawPolygon(QPolygonF(points));
@@ -169,7 +168,7 @@ const std::array<Face, 6> faces{{
 }};
 }
 
-QIcon icon(Icon shape, const Colors &colors, int size)
+QIcon icon(Icon shape, const Colors &colors, int size, bool accentWhenChecked)
 {
     QIcon result;
     for (const int scale : {1, 2}) {
@@ -181,10 +180,10 @@ QIcon icon(Icon shape, const Colors &colors, int size)
                 QPainter painter(&pixmap);
                 painter.setRenderHint(QPainter::Antialiasing);
                 painter.scale(size / 24.0, size / 24.0);
-                painter.setPen(QPen(mode == QIcon::Disabled ? colors.secondary
-                    : shape == Icon::Compare && state == QIcon::On ? accent : colors.text,
-                    1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                drawIcon(painter, shape);
+                const auto baseColor = mode == QIcon::Disabled ? colors.secondary : colors.text;
+                const bool accented = mode != QIcon::Disabled && accentWhenChecked && state == QIcon::On;
+                painter.setPen(QPen(accented ? accent : baseColor, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                drawIcon(painter, shape, baseColor);
                 painter.end();
                 result.addPixmap(pixmap, mode, state);
             }

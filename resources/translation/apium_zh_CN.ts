@@ -32,6 +32,14 @@
         <translation>更多切片软件</translation>
     </message>
     <message>
+        <source>Slicers</source>
+        <translation>切片软件</translation>
+    </message>
+    <message>
+        <source>No installed slicers found.</source>
+        <translation>未找到已安装的切片软件。</translation>
+    </message>
+    <message>
         <source>Could not open %1 in %2.</source>
         <translation>无法在 %2 中打开 %1。</translation>
     </message>
@@ -122,8 +130,8 @@ Licensed under GNU GPL version 3.</source>
         <translation>帮助</translation>
     </message>
     <message>
-        <source>Display</source>
-        <translation>显示</translation>
+        <source>Default Display</source>
+        <translation>默认显示模式</translation>
     </message>
     <message>
         <source>Section</source>

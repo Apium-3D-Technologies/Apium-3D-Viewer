@@ -14,7 +14,7 @@ namespace apium::ui {
 enum class Icon { Settings, Section, Compare, Stats, Measure, Align, Select, Invert, Eye, Hidden,
                   Part, Left, Right, Open, Check, Clear, Copy, Export, SolidModel, MeshModel, XrayModel, ChevronDown, More };
 
-QIcon icon(Icon shape, const Colors &colors, int size = 24);
+QIcon icon(Icon shape, const Colors &colors, int size = 24, bool accentWhenChecked = false);
 void prepareDropdown(QWidget &popup);
 
 class OrientationCube final : public QWidget {

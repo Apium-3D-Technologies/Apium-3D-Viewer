@@ -104,6 +104,7 @@ private:
     Panel panel_ = Panel::None;
     Pick pick_ = Pick::None;
     Resolution resolution_ = Resolution::Adaptive;
+    Display defaultDisplay_ = Display::Solid;
     Theme themeMode_ = Theme::Dark;
     static constexpr int maxDecimalPlaces = 6;
     int decimalPlaces_ = 3;
@@ -117,6 +118,7 @@ private:
     QFrame *toolbar_ = nullptr;
     QFrame *displayTools_ = nullptr;
     QScrollArea *inspector_ = nullptr;
+    QWidget *settingsBackdrop_ = nullptr;
     QScrollArea *settingsOverlay_ = nullptr;
     std::array<QWidget *, 2> pages_{};
     ui::OrientationCube *cube_ = nullptr;
@@ -128,10 +130,13 @@ private:
     std::vector<QToolButton *> slicerTools_;
     QToolButton *slicerOverflow_ = nullptr;
     std::vector<SlicerApplication> slicers_;
+    QStringList shownSlicers_;
+    std::vector<QLabel *> slicerLogos_;
     std::array<QLabel *, 2> panelTitles_{};
     QLabel *settingsTitle_ = nullptr;
+    QLabel *slicerSettingsTitle_ = nullptr, *noInstalledSlicers_ = nullptr;
     std::array<QLabel *, 7> settingLabels_{};
-    QComboBox *theme_ = nullptr, *locale_ = nullptr, *display_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;
+    QComboBox *theme_ = nullptr, *locale_ = nullptr, *defaultDisplayControl_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;
     QComboBox *decimals_ = nullptr;
     QCheckBox *linked_ = nullptr;
     QToolButton *settingsOk_ = nullptr;

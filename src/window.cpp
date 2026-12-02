@@ -101,8 +101,9 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
     defaultUnit_ = settings_.value(QStringLiteral("defaultUnit")).toString();
     resolution_ = Resolution(std::clamp(settings_.value(QStringLiteral("resolution"), 0).toInt(), 0, 2));
     decimalPlaces_ = std::clamp(settings_.value(QStringLiteral("decimalPlaces"), 3).toInt(), 0, maxDecimalPlaces);
+    defaultDisplay_ = Display(std::clamp(settings_.value(QStringLiteral("displayMode"), 0).toInt(), 0, 2));
     buildUi();
-    setDisplay(Display(std::clamp(settings_.value(QStringLiteral("displayMode"), 0).toInt(), 0, 2)));
+    setDisplay(defaultDisplay_);
     resolutionTimer_.setSingleShot(true);
     resolutionTimer_.setInterval(150);
     connect(&resolutionTimer_, &QTimer::timeout, this, [this] {
@@ -275,7 +276,7 @@ bool ViewerWindow::canUseModel(int side, ModelAction action) const
     if (!doc.scene || doc.loading)
         return false;
     if (action.slicer)
-        return !doc.path.isEmpty();
+        return !doc.path.isEmpty() && shownSlicers_.contains(slicers_[*action.slicer].id);
     return !exporting_ && (!doc.preview || doc.refinement);
 }
 

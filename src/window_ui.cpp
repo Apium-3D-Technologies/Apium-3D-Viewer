@@ -330,6 +330,20 @@ void ViewerWindow::buildOverlays()
 
     connect(tools_[6], &QToolButton::clicked, this, [this] { requestModelAction({}); });
     slicers_ = installedSlicers();
+    std::ranges::stable_sort(slicers_, [](const auto &first, const auto &second) {
+        return first.name.compare(second.name, Qt::CaseInsensitive) < 0;
+    });
+    if (settings_.contains(QStringLiteral("shownSlicers"))) {
+        shownSlicers_ = settings_.value(QStringLiteral("shownSlicers")).toStringList();
+    } else if (settings_.contains(QStringLiteral("hiddenSlicers"))) {
+        const auto hidden = settings_.value(QStringLiteral("hiddenSlicers")).toStringList();
+        for (const auto &app : slicers_)
+            if (!hidden.contains(app.id))
+                shownSlicers_.append(app.id);
+        settings_.setValue(QStringLiteral("shownSlicers"), shownSlicers_);
+    } else if (!slicers_.empty()) {
+        shownSlicers_.append(slicers_.front().id);
+    }
     for (std::size_t i = 0; i < slicers_.size(); ++i) {
         const auto &app = slicers_[i];
         auto *tool = button(toolbar_, "slicerTool");
@@ -351,7 +365,7 @@ void ViewerWindow::buildOverlays()
         ui::prepareDropdown(menu);
         for (std::size_t i = 0; i < slicerTools_.size(); ++i) {
             const auto *tool = slicerTools_[i];
-            if (tool->isHidden()) {
+            if (tool->isHidden() && shownSlicers_.contains(slicers_[i].id)) {
                 auto *action = menu.addAction(tool->icon(), tool->text());
                 action->setEnabled(tool->isEnabled());
                 action->setData(int(i));
@@ -398,7 +412,17 @@ void ViewerWindow::buildOverlays()
         return scroll;
     };
     inspector_ = makeInspector("inspector");
+    settingsBackdrop_ = new QWidget(stage_);
+    settingsBackdrop_->setObjectName(QStringLiteral("settingsBackdrop"));
+    settingsBackdrop_->setAttribute(Qt::WA_StyledBackground);
+    settingsBackdrop_->setAttribute(Qt::WA_TransparentForMouseEvents);
+    settingsBackdrop_->hide();
     settingsOverlay_ = makeInspector("settingsOverlay");
+    auto *settingsShadow = new QGraphicsDropShadowEffect(settingsOverlay_);
+    settingsShadow->setBlurRadius(36);
+    settingsShadow->setOffset(0, 10);
+    settingsShadow->setColor(QColor(0, 0, 0, 135));
+    settingsOverlay_->setGraphicsEffect(settingsShadow);
     settingsOverlay_->hide();
     const auto page = [&](QScrollArea *parent, const char *name, QLabel *&title) {
         auto *widget = new QWidget(parent);
@@ -416,6 +440,8 @@ void ViewerWindow::buildOverlays()
     };
 
     auto *settingsPage = page(settingsOverlay_, "settingsPanel", settingsTitle_);
+    settingsPage->setContentsMargins(18, 16, 18, 16);
+    settingsPage->setSpacing(12);
     settingsOverlay_->setWidget(settingsPage->parentWidget());
     settingsPage->parentWidget()->setAutoFillBackground(false);
     auto *settingsForm = new QGridLayout;
@@ -424,7 +450,8 @@ void ViewerWindow::buildOverlays()
     settingsForm->setColumnStretch(1, 1);
     theme_ = new OverlayComboBox;
     locale_ = new OverlayComboBox;
-    display_ = new OverlayComboBox;
+    defaultDisplayControl_ = new OverlayComboBox;
+    defaultDisplayControl_->setObjectName(QStringLiteral("defaultDisplaySetting"));
     assumedUnit_ = new OverlayComboBox;
     resolutionControl_ = new OverlayComboBox;
     resolutionControl_->setObjectName(QStringLiteral("resolutionSetting"));
@@ -432,7 +459,8 @@ void ViewerWindow::buildOverlays()
     decimals_->setObjectName(QStringLiteral("decimalPlacesSetting"));
     linked_ = new SettingsSwitch;
     linked_->setObjectName(QStringLiteral("linkedCamerasSwitch"));
-    const std::array<QWidget *, 7> settingControls{theme_, locale_, display_, assumedUnit_, resolutionControl_, decimals_, linked_};
+    const std::array<QWidget *, 7> settingControls{
+        theme_, locale_, defaultDisplayControl_, assumedUnit_, resolutionControl_, decimals_, linked_};
     for (std::size_t i = 0; i < settingControls.size(); ++i) {
         auto *control = settingControls[i];
         if (auto *combo = qobject_cast<QComboBox *>(control))
@@ -444,15 +472,67 @@ void ViewerWindow::buildOverlays()
         settingsForm->addWidget(control, int(i), 1, control == linked_ ? Qt::AlignRight : Qt::Alignment{});
     }
     theme_->addItems({QString(), QString(), QString()});
-    locale_->addItems({QStringLiteral("English"), QStringLiteral("Deutsch"), QStringLiteral("Español"),
-                      QStringLiteral("Français"), QStringLiteral("简体中文")});
-    display_->addItems({QString(), QString(), QString()});
+    locale_->addItems({QStringLiteral("English"), QStringLiteral("Deutsch"),
+                      QStringLiteral("Español"), QStringLiteral("Français"), QStringLiteral("简体中文")});
+    defaultDisplayControl_->addItems({QString(), QString(), QString()});
     resolutionControl_->addItems({QString(), QString(), QString()});
     for (int places = 0; places <= maxDecimalPlaces; ++places)
         decimals_->addItem(QString::number(places));
     for (const auto &unit : units)
         assumedUnit_->addItem(unit.isEmpty() ? QStringLiteral("—") : unit, unit);
     settingsPage->addLayout(settingsForm);
+    slicerSettingsTitle_ = new QLabel;
+    slicerSettingsTitle_->setProperty("heading", true);
+    settingsPage->addWidget(slicerSettingsTitle_);
+    auto *slicerList = new QFrame;
+    slicerList->setObjectName(QStringLiteral("slicerSettingsList"));
+    auto *slicerRows = new QVBoxLayout(slicerList);
+    slicerRows->setContentsMargins(5, 5, 5, 5);
+    slicerRows->setSpacing(3);
+    settingsPage->addWidget(slicerList);
+    if (slicers_.empty()) {
+        noInstalledSlicers_ = new QLabel;
+        noInstalledSlicers_->setProperty("secondary", true);
+        noInstalledSlicers_->setMargin(6);
+        noInstalledSlicers_->setWordWrap(true);
+        slicerRows->addWidget(noInstalledSlicers_);
+    }
+    for (std::size_t i = 0; i < slicers_.size(); ++i) {
+        const auto &app = slicers_[i];
+        auto *row = new QWidget;
+        row->setAttribute(Qt::WA_StyledBackground);
+        row->setProperty("slicerRow", true);
+        auto *rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(7, 4, 7, 4);
+        rowLayout->setSpacing(9);
+        auto *logo = new QLabel;
+        logo->setProperty("slicerLogo", true);
+        logo->setFixedSize(30, 30);
+        logo->setAlignment(Qt::AlignCenter);
+        auto *name = new QLabel(app.name);
+        auto *option = new SettingsSwitch;
+        option->setObjectName(QStringLiteral("slicerSetting") + app.id);
+        option->setAccessibleName(app.name);
+        option->setChecked(shownSlicers_.contains(app.id));
+        name->setBuddy(option);
+        rowLayout->addWidget(logo);
+        rowLayout->addWidget(name, 1);
+        rowLayout->addWidget(option);
+        slicerRows->addWidget(row);
+        slicerLogos_.push_back(logo);
+        connect(option, &QCheckBox::toggled, this, [this, i](bool shown) {
+            const auto &id = slicers_[i].id;
+            if (shown) {
+                shownSlicers_.append(id);
+            } else {
+                shownSlicers_.removeAll(id);
+                if (pendingModelAction_ && pendingModelAction_->slicer == i)
+                    pendingModelAction_.reset();
+            }
+            settings_.setValue(QStringLiteral("shownSlicers"), shownSlicers_);
+            refreshUi();
+        });
+    }
     settingsOk_ = button(nullptr, "settingsOk");
     surface(settingsOk_);
     settingsPage->addWidget(settingsOk_, 0, Qt::AlignRight);
@@ -469,9 +549,11 @@ void ViewerWindow::buildOverlays()
         if (!syncingUi_ && at >= 0)
             setLanguage(languages[at]);
     });
-    connect(display_, &QComboBox::currentIndexChanged, this, [this](int at) {
-        if (!syncingUi_ && at >= 0)
-            setDisplay(Display(at));
+    connect(defaultDisplayControl_, &QComboBox::currentIndexChanged, this, [this](int at) {
+        if (!syncingUi_ && at >= 0) {
+            defaultDisplay_ = Display(at);
+            settings_.setValue(QStringLiteral("displayMode"), at);
+        }
     });
     connect(assumedUnit_, &QComboBox::currentIndexChanged, this, [this](int at) {
         if (!syncingUi_ && at >= 0) {
@@ -798,7 +880,10 @@ void ViewerWindow::translateUi()
     }
     caption(slicerOverflow_, tr("More slicers"));
     settingsTitle_->setText(names[0]);
-    const auto settings = std::array{tr("Theme"), tr("Language"), tr("Display"), tr("Default unit"),
+    slicerSettingsTitle_->setText(tr("Slicers"));
+    if (noInstalledSlicers_)
+        noInstalledSlicers_->setText(tr("No installed slicers found."));
+    const auto settings = std::array{tr("Theme"), tr("Language"), tr("Default Display"), tr("Default unit"),
                                      tr("Resolution"), tr("Decimal places"), tr("Link cameras")};
     for (std::size_t i = 0; i < settings.size(); ++i) {
         settingLabels_[i]->setText(settings[i]);
@@ -807,11 +892,11 @@ void ViewerWindow::translateUi()
     theme_->setItemText(0, tr("Dark"));
     theme_->setItemText(1, tr("Light"));
     theme_->setItemText(2, tr("System"));
-    display_->setItemText(0, tr("Solid"));
-    display_->setItemText(1, tr("Mesh"));
-    display_->setItemText(2, tr("X-ray"));
-    for (std::size_t i = 0; i < displayModes_.size(); ++i)
-        caption(displayModes_[i], display_->itemText(int(i)));
+    const auto displayNames = std::array{tr("Solid"), tr("Mesh"), tr("X-ray")};
+    for (std::size_t i = 0; i < displayModes_.size(); ++i) {
+        defaultDisplayControl_->setItemText(int(i), displayNames[i]);
+        caption(displayModes_[i], displayNames[i]);
+    }
     resolutionControl_->setItemText(0, tr("Adaptive"));
     resolutionControl_->setItemText(1, tr("Medium"));
     resolutionControl_->setItemText(2, tr("High"));
@@ -874,10 +959,16 @@ void ViewerWindow::styleUi()
     stage_->setStyleSheet(QStringLiteral(R"(
         QWidget#compareDivider { background: %2; }
         QWidget[surface="true"] { background: %1; border: 1px solid %2; border-radius: 9px; }
+        QWidget#settingsBackdrop { background: rgba(9, 13, 19, 125); }
+        QScrollArea#settingsOverlay { border: 1px solid %2; border-radius: 14px; }
+        QFrame#slicerSettingsList { background: %6; border: 1px solid %2; border-radius: 10px; }
+        QWidget[slicerRow="true"] { border-radius: 6px; }
+        QWidget[slicerRow="true"]:hover { background: %1; }
         QWidget[dropdown="true"] { color: %3; background: %1; border: 1px solid %2; border-radius: 9px; padding: 4px; }
         QLabel { border: none; background: transparent; color: %3; }
         QLabel[heading="true"] { font-weight: 600; }
         QLabel[secondary="true"] { color: %4; }
+        QLabel[slicerLogo="true"] { background: %1; border: 1px solid %2; border-radius: 7px; }
         QLabel[statsHeading="true"] { color: %8; font-weight: 600; padding: 6px 0 4px;
                                       border-bottom: 1px solid %2; }
         QLabel#notice { padding: 5px 10px; }
@@ -888,7 +979,7 @@ void ViewerWindow::styleUi()
         QToolButton:checked, QTreeView::item:selected { background: %5; color: %3; }
         QToolButton[modelSelection="true"]:enabled { background: %5; }
         QToolButton[modelSelection="true"]:hover:enabled { border-color: %7; }
-        QToolButton#compareTool:checked, QToolButton#compareTool:checked:hover { background: transparent; }
+        QWidget#toolbar QToolButton:checked, QWidget#displayTools QToolButton:checked { background: transparent; }
         QToolButton:focus { border-color: %2; }
         QTreeWidget:focus { border: 1px solid %7; }
         QToolButton:disabled { color: %4; }
@@ -915,11 +1006,11 @@ void ViewerWindow::styleUi()
     constexpr std::array shapes{ui::Icon::Settings, ui::Icon::Section, ui::Icon::Compare, ui::Icon::Stats,
                                 ui::Icon::Measure, ui::Icon::Align, ui::Icon::Export};
     for (std::size_t i = 0; i < tools_.size(); ++i)
-        tools_[i]->setIcon(ui::icon(shapes[i], colors_));
+        tools_[i]->setIcon(ui::icon(shapes[i], colors_, toolbarIconSize.width(), tools_[i]->isCheckable()));
     slicerOverflow_->setIcon(ui::icon(ui::Icon::More, colors_));
     constexpr std::array displayShapes{ui::Icon::SolidModel, ui::Icon::MeshModel, ui::Icon::XrayModel};
     for (std::size_t i = 0; i < displayModes_.size(); ++i)
-        displayModes_[i]->setIcon(ui::icon(displayShapes[i], colors_));
+        displayModes_[i]->setIcon(ui::icon(displayShapes[i], colors_, displayModes_[i]->iconSize().width(), true));
     unit_->setIcon(ui::icon(ui::Icon::ChevronDown, colors_));
     select_->setIcon(ui::icon(ui::Icon::Select, colors_));
     invert_->setIcon(ui::icon(ui::Icon::Invert, colors_));
@@ -933,9 +1024,13 @@ void ViewerWindow::styleUi()
         for (auto &row : stats.rows)
             row.copy->setIcon(copy);
     const auto open = ui::icon(ui::Icon::Open, colors_);
-    for (auto *tool : slicerTools_)
-        if (tool->icon().isNull())
+    for (std::size_t i = 0; i < slicerTools_.size(); ++i) {
+        auto *tool = slicerTools_[i];
+        if (slicers_[i].icon.isNull() || tool->icon().isNull())
             tool->setIcon(open);
+        auto *logo = slicerLogos_[i];
+        logo->setPixmap(tool->icon().pixmap(QSize(20, 20), logo->devicePixelRatioF()));
+    }
     const auto dropIcon = ui::icon(ui::Icon::Open, colors_, 66);
     for (auto &pane : panes_) {
         pane.open->setIcon(dropIcon);
@@ -968,23 +1063,32 @@ void ViewerWindow::layoutOverlays()
     constexpr int toolbarPadding = 12;
     const int availableSlots = (toolbarSpace - toolbarPadding + toolSpacing) / (minToolWidth + toolSpacing);
     const int availableSlicerSlots = std::max(0, availableSlots - int(tools_.size()));
-    const bool overflow = int(slicerTools_.size()) > availableSlicerSlots;
-    const int visibleSlicers = overflow ? std::max(0, availableSlicerSlots - 1) : int(slicerTools_.size());
+    const int selectedSlicers = int(std::ranges::count_if(slicers_, [this](const auto &slicer) {
+        return shownSlicers_.contains(slicer.id);
+    }));
+    const bool overflow = selectedSlicers > availableSlicerSlots;
+    const int visibleSlicers = overflow ? std::max(0, availableSlicerSlots - 1) : selectedSlicers;
     slicerOverflow_->setVisible(overflow);
     bool overflowEnabled = false;
-    for (int i = 0; i < int(slicerTools_.size()); ++i) {
+    int remainingSlots = visibleSlicers;
+    int slicerWidth = 0;
+    for (std::size_t i = 0; i < slicerTools_.size(); ++i) {
         auto *tool = slicerTools_[i];
-        tool->setVisible(i < visibleSlicers);
-        overflowEnabled |= i >= visibleSlicers && tool->isEnabled();
+        const bool selected = shownSlicers_.contains(slicers_[i].id);
+        const bool visible = selected && remainingSlots > 0;
+        tool->setVisible(visible);
+        if (visible) {
+            --remainingSlots;
+            slicerWidth += expandedWidth(tool);
+        }
+        overflowEnabled |= selected && !visible && tool->isEnabled();
     }
     slicerOverflow_->setEnabled(overflowEnabled);
     const int toolCount = int(tools_.size()) + visibleSlicers + int(overflow);
     const int toolbarMargins = toolbarPadding + (toolCount - 1) * toolSpacing;
-    int fullWidth = toolbarMargins;
+    int fullWidth = toolbarMargins + slicerWidth;
     for (const auto *tool : tools_)
         fullWidth += expandedWidth(tool);
-    for (int i = 0; i < visibleSlicers; ++i)
-        fullWidth += expandedWidth(slicerTools_[i]);
     if (overflow)
         fullWidth += expandedWidth(slicerOverflow_);
     compact_ = toolbarSpace < fullWidth;
@@ -1122,6 +1226,7 @@ void ViewerWindow::layoutOverlays()
         placeInspector(inspector_, view_->paneRect(side), paneWidth(side), paneTop[side]);
     }
     if (settingsOpen_) {
+        settingsBackdrop_->setGeometry(stage_->rect());
         auto *page = settingsOverlay_->widget();
         page->layout()->activate();
         const int frame = 2 * settingsOverlay_->frameWidth();
@@ -1197,6 +1302,7 @@ void ViewerWindow::layoutOverlays()
     displayTools_->raise();
     unit_->raise();
     cube_->raise();
+    settingsBackdrop_->raise();
     settingsOverlay_->raise();
 }
 
@@ -1221,7 +1327,7 @@ void ViewerWindow::refreshUi()
     theme_->setCurrentIndex(int(themeMode_));
     const auto locale = std::ranges::find(languages, language_);
     locale_->setCurrentIndex(locale != languages.end() ? int(locale - languages.begin()) : 0);
-    display_->setCurrentIndex(int(view_->display()));
+    defaultDisplayControl_->setCurrentIndex(int(defaultDisplay_));
     for (std::size_t i = 0; i < displayModes_.size(); ++i)
         displayModes_[i]->setChecked(i == std::size_t(view_->display()));
     assumedUnit_->setCurrentIndex(std::max(0, assumedUnit_->findData(defaultUnit_)));
@@ -1394,6 +1500,7 @@ void ViewerWindow::setPanel(Panel panel)
 void ViewerWindow::setSettingsOpen(bool open)
 {
     settingsOpen_ = open;
+    settingsBackdrop_->setVisible(open);
     settingsOverlay_->setVisible(open);
     if (open)
         settingsOverlay_->verticalScrollBar()->setValue(0);
@@ -1405,7 +1512,6 @@ void ViewerWindow::setSettingsOpen(bool open)
 void ViewerWindow::setDisplay(Display mode)
 {
     view_->setDisplay(mode);
-    settings_.setValue(QStringLiteral("displayMode"), int(mode));
     refreshUi();
 }
 

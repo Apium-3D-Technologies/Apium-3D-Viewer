@@ -204,11 +204,53 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     auto &compare = control<QToolButton>(window, "compareTool");
     auto &exportTool = control<QToolButton>(window, "exportTool");
     check(!exportTool.isEnabled(), "export requires an active model");
+    for (const auto *name : {"settingsTool", "sectionTool", "compareTool", "statsTool", "measureTool", "alignTool",
+                             "solidDisplay", "meshDisplay", "xrayDisplay"}) {
+        auto &tool = control<QToolButton>(window, name);
+        const bool wasChecked = tool.isChecked();
+        const bool wasEnabled = tool.isEnabled();
+        tool.setEnabled(true);
+        for (const bool checked : {false, true}) {
+            tool.setChecked(checked);
+            const auto picture = tool.grab().toImage();
+            bool hasRedIcon = false;
+            bool hasSelectionBackground = false;
+            for (int y = 0; y < picture.height(); ++y)
+                for (int x = 0; x < picture.width(); ++x) {
+                    const auto color = picture.pixelColor(x, y);
+                    hasRedIcon |= color.red() > 150 && color.green() < 55 && color.blue() < 55;
+                    hasSelectionBackground |= color == ui::dark.selection;
+                }
+            check(hasRedIcon == checked && !hasSelectionBackground,
+                  "top toolbar uses red icons for checked tools without a selection background");
+        }
+        tool.setChecked(wasChecked);
+        tool.setEnabled(wasEnabled);
+    }
+    const auto &solid = control<QToolButton>(window, "solidDisplay");
+    const auto solidOff = solid.icon().pixmap(solid.iconSize(), QIcon::Normal, QIcon::Off).toImage();
+    const auto solidOn = solid.icon().pixmap(solid.iconSize(), QIcon::Normal, QIcon::On).toImage();
+    const auto sampleFace = [](const QImage &image) {
+        return image.pixelColor(image.width() / 2, image.height() * 7 / 24);
+    };
+    check(sampleFace(solidOn).alpha() > 0 && sampleFace(solidOn) == sampleFace(solidOff),
+          "the active solid icon keeps its neutral face fill");
+    auto slicers = installedSlicers();
+    std::ranges::stable_sort(slicers, [](const auto &first, const auto &second) {
+        return first.name.compare(second.name, Qt::CaseInsensitive) < 0;
+    });
+    std::vector<QCheckBox *> slicerOptions;
     std::vector<QToolButton *> slicerButtons;
-    for (const auto &slicer : installedSlicers()) {
+    for (const auto &slicer : slicers) {
         auto *tool = window.findChild<QToolButton *>(QStringLiteral("slicerTool") + slicer.id);
+        auto *option = window.findChild<QCheckBox *>(QStringLiteral("slicerSetting") + slicer.id);
+        const bool first = slicerButtons.empty();
+        check(option && option->isChecked() == first && option->accessibleName() == slicer.name,
+              "only the alphabetically first slicer is selected by default");
+        slicerOptions.push_back(option);
         check(tool && tool->iconSize() == exportTool.iconSize() && !tool->isEnabled(),
               "installed slicer matches the toolbar icon size and needs an active file");
+        check(tool->isHidden() != first, "only the default slicer appears in the toolbar");
         check(tool->text() == slicer.name && tool->toolTip().contains(slicer.name), "installed slicer displays its name");
         slicerButtons.push_back(tool);
         if (native)
@@ -275,6 +317,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     auto &emptyCard = control<QWidget>(window, "placeholderA");
     const auto &openModel = control<QToolButton>(window, "openModelA");
     const auto &settingsOverlay = control<QScrollArea>(window, "settingsOverlay");
+    const auto &settingsBackdrop = control<QWidget>(window, "settingsBackdrop");
+    const auto &stage = control<QWidget>(window, "stage");
     check(openModel.focusPolicy() == Qt::TabFocus, "open model uses keyboard focus");
     auto &tooltip = control<QLabel>(window, "overlayTooltip");
     const auto cursor = settingsTool.mapToGlobal(settingsTool.rect().center());
@@ -309,12 +353,17 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         const auto center = emptyCard.geometry().center();
         check((center - viewport.paneRect(0).center()).manhattanLength() <= 2, "empty pane card is centered");
         settingsTool.click();
+        check(settingsBackdrop.isVisible() && settingsBackdrop.geometry() == stage.rect()
+                  && stage.children().indexOf(&settingsBackdrop) > stage.children().indexOf(&viewport)
+                  && stage.children().indexOf(&settingsBackdrop) < stage.children().indexOf(&settingsOverlay)
+                  && settingsOverlay.graphicsEffect(),
+              "settings dims the scene and appears above it with a shadow");
         check(settingsOverlay.width() > settingsOverlay.widget()->sizeHint().width(),
               "settings has additional room beyond its content hint");
         check(emptyCard.geometry().center() == center, "Settings leaves the empty card centered");
         checkLayout(window);
         settingsOk.click();
-        check(!settingsTool.isChecked(), "OK closes Settings");
+        check(!settingsTool.isChecked() && settingsBackdrop.isHidden(), "OK closes settings and clears the backdrop");
     }
     check(!window.findChild<QToolButton *>(QStringLiteral("paneA"))
           && !window.findChild<QToolButton *>(QStringLiteral("paneB")), "compare uses no pane badges");
@@ -768,6 +817,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
 
     control<QToolButton>(window, "settingsTool").click();
     auto &settings = control<QWidget>(window, "settingsPanel");
+    check(settings.findChildren<QCheckBox *>().size() == qsizetype(slicers.size()) + 1,
+          "settings offers only installed slicers alongside the camera switch");
     const auto combos = settings.findChildren<QComboBox *>();
     check(combos.size() == 6, "settings controls");
     auto &linked = control<QCheckBox>(window, "linkedCamerasSwitch");
@@ -799,22 +850,29 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     appearance->unsetColorScheme();
     theme->setCurrentIndex(0);
     auto &meshDisplay = control<QToolButton>(window, "meshDisplay");
+    auto &defaultDisplay = control<QComboBox>(window, "defaultDisplaySetting");
     meshDisplay.click();
     viewport.activate(1);
-    check(viewport.display() == Display::Mesh && combos[2]->currentIndex() == int(Display::Mesh)
-          && meshDisplay.isChecked(), "display mode follows both panels and syncs settings");
+    check(viewport.display() == Display::Mesh && meshDisplay.isChecked()
+              && defaultDisplay.accessibleName() == QStringLiteral("Default Display")
+              && defaultDisplay.currentIndex() == int(Display::Solid),
+          "quick display mode applies to both panels and leaves the startup mode selected");
     bool styledDropdown = false;
     QTimer::singleShot(0, &window, [&] {
         if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
             styledDropdown = menu->property("dropdown").toBool() && menu->actions().size() == 3;
-            menu->setActiveAction(menu->actions().front());
+            menu->setActiveAction(menu->actions().back());
             QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
             QApplication::sendEvent(menu, &enter);
         }
     });
-    combos[2]->showPopup();
+    defaultDisplay.showPopup();
     check(styledDropdown, "display settings uses the shared styled dropdown");
-    check(control<QToolButton>(window, "solidDisplay").isChecked(), "settings updates quick display toolbar");
+    check(viewport.display() == Display::Mesh && defaultDisplay.currentIndex() == int(Display::Xray),
+          "choosing a startup mode leaves the current display active");
+    control<QToolButton>(window, "solidDisplay").click();
+    check(viewport.display() == Display::Solid && QSettings().value(QStringLiteral("displayMode")).toInt() == int(Display::Xray),
+          "changing the current display preserves the saved startup mode");
     auto &decimals = control<QComboBox>(window, "decimalPlacesSetting");
     check(decimals.currentIndex() == 3, "three decimal places by default");
     decimals.setCurrentIndex(2);
@@ -893,6 +951,20 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         QApplication::processEvents();
         escape(selectFirstModel);
         check(!selectSecondModel.isVisible(), "Escape cancels the model selection");
+        slicerButtons.front()->click();
+        settingsTool.click();
+        for (auto *option : slicerOptions)
+            if (option->isChecked())
+                option->click();
+        check(slicerButtons.front()->isHidden() && !slicerButtons.front()->isEnabled()
+                  && control<QToolButton>(window, "slicerOverflow").isHidden() && !selectSecondModel.isVisible(),
+              "deselecting all slicers hides the tools and cancels pending slicer selection");
+        window.resize(1440, 840);
+        slicerOptions.front()->click();
+        check(slicerButtons.front()->isVisible() && slicerButtons.front()->isEnabled(),
+              "reselecting a slicer restores its toolbar action");
+        slicerOptions.front()->click();
+        settingsOk.click();
     }
     exportTool.click();
     checkModelSelection();
@@ -954,15 +1026,27 @@ int main(int argc, char **argv)
         const auto paths = fixtures(directory);
         QElapsedTimer timer;
         timer.start();
-        ViewerWindow window(timer, {});
-        auto *viewport = dynamic_cast<Viewport *>(window.findChild<QWidget *>(QStringLiteral("viewport")));
-        check(viewport != nullptr, "viewport");
-        const bool native = app.platformName() != QStringLiteral("minimal");
-        if (!native)
-            viewport->setApi(QRhiWidget::Api::Null);
-        window.show();
-        settle();
-        exercise(window, *viewport, paths, native);
+        {
+            ViewerWindow window(timer, {});
+            auto *viewport = dynamic_cast<Viewport *>(window.findChild<QWidget *>(QStringLiteral("viewport")));
+            check(viewport != nullptr, "viewport");
+            const bool native = app.platformName() != QStringLiteral("minimal");
+            if (!native)
+                viewport->setApi(QRhiWidget::Api::Null);
+            window.show();
+            settle();
+            exercise(window, *viewport, paths, native);
+        }
+        ViewerWindow restarted(timer, {});
+        check(control<QToolButton>(restarted, "xrayDisplay").isChecked()
+                  && control<QComboBox>(restarted, "defaultDisplaySetting").currentIndex() == int(Display::Xray),
+              "a new viewer opens in the saved startup display mode");
+        for (const auto &slicer : installedSlicers()) {
+            const auto *option = restarted.findChild<QCheckBox *>(QStringLiteral("slicerSetting") + slicer.id);
+            const auto *tool = restarted.findChild<QToolButton *>(QStringLiteral("slicerTool") + slicer.id);
+            check(option && !option->isChecked() && tool && tool->isHidden(),
+                  "deselected slicers stay hidden in a new viewer");
+        }
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

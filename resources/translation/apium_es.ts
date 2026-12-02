@@ -32,6 +32,14 @@
         <translation>Más laminadores</translation>
     </message>
     <message>
+        <source>Slicers</source>
+        <translation>Laminadores</translation>
+    </message>
+    <message>
+        <source>No installed slicers found.</source>
+        <translation>No se encontraron laminadores instalados.</translation>
+    </message>
+    <message>
         <source>Could not open %1 in %2.</source>
         <translation>No se pudo abrir %1 en %2.</translation>
     </message>
@@ -122,8 +130,8 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
         <translation>Ayuda</translation>
     </message>
     <message>
-        <source>Display</source>
-        <translation>Visualización</translation>
+        <source>Default Display</source>
+        <translation>Visualización predeterminada</translation>
     </message>
     <message>
         <source>Section</source>

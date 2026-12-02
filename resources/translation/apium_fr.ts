@@ -32,6 +32,14 @@
         <translation>Plus de trancheurs</translation>
     </message>
     <message>
+        <source>Slicers</source>
+        <translation>Trancheurs</translation>
+    </message>
+    <message>
+        <source>No installed slicers found.</source>
+        <translation>Aucun trancheur installé n’a été détecté.</translation>
+    </message>
+    <message>
         <source>Could not open %1 in %2.</source>
         <translation>Impossible d’ouvrir %1 dans %2.</translation>
     </message>
@@ -122,8 +130,8 @@ Distribué sous licence GNU GPL version 3.</translation>
         <translation>Aide</translation>
     </message>
     <message>
-        <source>Display</source>
-        <translation>Rendu</translation>
+        <source>Default Display</source>
+        <translation>Rendu par défaut</translation>
     </message>
     <message>
         <source>Section</source>

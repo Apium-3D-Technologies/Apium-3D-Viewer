@@ -32,6 +32,14 @@
         <translation>Weitere Slicer</translation>
     </message>
     <message>
+        <source>Slicers</source>
+        <translation>Slicer</translation>
+    </message>
+    <message>
+        <source>No installed slicers found.</source>
+        <translation>Keine installierten Slicer gefunden.</translation>
+    </message>
+    <message>
         <source>Could not open %1 in %2.</source>
         <translation>%1 konnte in %2 nicht geöffnet werden.</translation>
     </message>
@@ -122,8 +130,8 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <translation>Hilfe</translation>
     </message>
     <message>
-        <source>Display</source>
-        <translation>Darstellung</translation>
+        <source>Default Display</source>
+        <translation>Standardansicht</translation>
     </message>
     <message>
         <source>Section</source>
