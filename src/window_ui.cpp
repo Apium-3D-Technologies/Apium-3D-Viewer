@@ -2393,6 +2393,15 @@ void ViewerWindow::showFileAssociations()
     explanation->setWordWrap(true);
     explanation->setProperty("secondary", true);
     layout->addWidget(explanation);
+    auto *bulkActions = new QHBoxLayout;
+    auto *enableAll = new QPushButton(tr("Enable all"));
+    enableAll->setObjectName(QStringLiteral("fileAssociationsEnableAll"));
+    auto *disableAll = new QPushButton(tr("Disable all"));
+    disableAll->setObjectName(QStringLiteral("fileAssociationsDisableAll"));
+    bulkActions->addWidget(enableAll);
+    bulkActions->addWidget(disableAll);
+    bulkActions->addStretch();
+    layout->addLayout(bulkActions);
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     auto *list = new QWidget;
@@ -2405,6 +2414,8 @@ void ViewerWindow::showFileAssociations()
         QLabel *detail;
     };
     std::vector<AssociationRow> associationRows;
+    bool batchChange = false;
+    QStringList batchErrors;
     const auto refreshRows = [this, &associationRows] {
         for (const auto &row : associationRows) {
             const QSignalBlocker block(row.toggle);
@@ -2453,7 +2464,8 @@ void ViewerWindow::showFileAssociations()
         toggle->setChecked(fileAssociationRegistered(extension));
         rowLayout->addWidget(toggle);
         associationRows.push_back({extension, toggle, detail});
-        connect(toggle, &QCheckBox::toggled, &dialog, [this, toggle, extension, &refreshRows](bool enabled) {
+        connect(toggle, &QCheckBox::toggled, &dialog,
+                [this, toggle, extension, &refreshRows, &batchChange, &batchErrors](bool enabled) {
             const auto previousKey = QStringLiteral("fileAssociations/previous/") + fileAssociationGroup(extension);
             if (enabled) {
                 const auto previous = currentFileAssociation(extension);
@@ -2465,14 +2477,19 @@ void ViewerWindow::showFileAssociations()
                                               settings_.value(previousKey).toString(), &error)) {
                 const QSignalBlocker block(toggle);
                 toggle->setChecked(!enabled);
-                QMessageBox::warning(this, tr("File associations"),
-                                     tr("Could not update %1: %2").arg(extension, error));
-                refreshRows();
+                if (batchChange)
+                    batchErrors.push_back(tr("Could not update %1: %2").arg(extension, error));
+                else {
+                    QMessageBox::warning(this, tr("File associations"),
+                                         tr("Could not update %1: %2").arg(extension, error));
+                    refreshRows();
+                }
                 return;
             }
-            refreshRows();
+            if (!batchChange)
+                refreshRows();
 #ifdef Q_OS_WIN
-            if (!enabled && currentFileAssociation(extension) == QStringLiteral("Apium3DViewer.Model")) {
+            if (!batchChange && !enabled && currentFileAssociation(extension) == QStringLiteral("Apium3DViewer.Model")) {
                 QMessageBox notice(this);
                 notice.setWindowTitle(tr("Restore the previous default"));
                 notice.setText(tr("Windows still uses Apium 3D Viewer for %1. "
@@ -2490,6 +2507,25 @@ void ViewerWindow::showFileAssociations()
         });
         rows->addWidget(row);
     }
+    const auto applyAll = [this, &associationRows, &batchChange, &batchErrors, &refreshRows](bool enabled) {
+        batchChange = true;
+        batchErrors.clear();
+        QStringList processedGroups;
+        for (const auto &row : associationRows) {
+            const auto group = fileAssociationGroup(row.extension);
+            if (processedGroups.contains(group))
+                continue;
+            processedGroups.push_back(group);
+            if (fileAssociationRegistered(row.extension) != enabled)
+                row.toggle->setChecked(enabled);
+        }
+        batchChange = false;
+        refreshRows();
+        if (!batchErrors.isEmpty())
+            QMessageBox::warning(this, tr("File associations"), batchErrors.join(u'\n'));
+    };
+    connect(enableAll, &QPushButton::clicked, &dialog, [applyAll] { applyAll(true); });
+    connect(disableAll, &QPushButton::clicked, &dialog, [applyAll] { applyAll(false); });
     refreshRows();
     rows->addStretch();
     scroll->setWidget(list);

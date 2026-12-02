@@ -16,6 +16,14 @@
         <translation>Dateizuordnungen</translation>
     </message>
     <message>
+        <source>Enable all</source>
+        <translation>Alle aktivieren</translation>
+    </message>
+    <message>
+        <source>Disable all</source>
+        <translation>Alle deaktivieren</translation>
+    </message>
+    <message>
         <source>Choose which model types appear under Open with. Windows controls the default app for each type separately.</source>
         <translation>Wählen Sie, welche Modelltypen unter „Öffnen mit“ erscheinen. Das Standardprogramm wird für jeden Typ separat in Windows festgelegt.</translation>
     </message>
