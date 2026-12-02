@@ -181,6 +181,7 @@ private:
     QSlider *spaceMouseRotation_ = nullptr, *spaceMouseZoom_ = nullptr;
     QToolButton *surfaceColorSetting_ = nullptr;
     QToolButton *fileAssociationsButton_ = nullptr;
+    QLabel *fileAssociationsLabel_ = nullptr;
     void showFileAssociations();
     struct SectionUi {
         QScrollArea *inspector = nullptr;

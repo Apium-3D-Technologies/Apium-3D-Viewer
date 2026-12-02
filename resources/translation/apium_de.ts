@@ -8,6 +8,10 @@
         <translation>Dateizuordnungen verwalten</translation>
     </message>
     <message>
+        <source>Manage</source>
+        <translation>Verwalten</translation>
+    </message>
+    <message>
         <source>File associations</source>
         <translation>Dateizuordnungen</translation>
     </message>

@@ -626,9 +626,25 @@ void ViewerWindow::buildOverlays()
     modelSettingsLayout_ = new QHBoxLayout;
     modelSettingsLayout_->setSpacing(12);
     forms[2]->addLayout(modelSettingsLayout_, 1, 0, 1, 2);
+    auto *associationsField = new QFrame;
+    associationsField->setObjectName(QStringLiteral("fileAssociationsSetting"));
+    associationsField->setProperty("modelSetting", true);
+    auto *associationsLayout = new QGridLayout(associationsField);
+    associationsLayout->setContentsMargins(10, 8, 10, 8);
+    associationsLayout->setVerticalSpacing(6);
+    associationsLayout->setRowStretch(0, 1);
+    associationsLayout->setRowMinimumHeight(1, settingRowHeight);
+    fileAssociationsLabel_ = new QLabel;
+    fileAssociationsLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    fileAssociationsLabel_->setWordWrap(true);
     fileAssociationsButton_ = button(nullptr, "fileAssociationsButton");
     fileAssociationsButton_->setToolButtonStyle(Qt::ToolButtonTextOnly);
-    forms[2]->addWidget(fileAssociationsButton_, 2, 0, 1, 2);
+    fileAssociationsButton_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    fileAssociationsButton_->setMinimumHeight(settingRowHeight);
+    fileAssociationsLabel_->setBuddy(fileAssociationsButton_);
+    associationsLayout->addWidget(fileAssociationsLabel_, 0, 0, Qt::AlignTop);
+    associationsLayout->addWidget(fileAssociationsButton_, 1, 0);
+    modelSettingsLayout_->addWidget(associationsField, 1);
     connect(fileAssociationsButton_, &QToolButton::clicked, this, &ViewerWindow::showFileAssociations);
     theme_ = new OverlayComboBox;
     locale_ = new OverlayComboBox;
@@ -1406,7 +1422,9 @@ void ViewerWindow::translateUi()
     for (std::size_t i = 0; i < cards.size(); ++i)
         settingsCardTitles_[i]->setText(cards[i]);
     noInstalledSlicers_->setText(tr("No installed slicers found."));
-    fileAssociationsButton_->setText(tr("Manage file associations"));
+    fileAssociationsLabel_->setText(tr("File associations"));
+    caption(fileAssociationsButton_, tr("Manage file associations"));
+    fileAssociationsButton_->setText(tr("Manage"));
     const auto settings = std::array{tr("Language"), tr("Theme"), tr("Default Display"), tr("Default surface color"), tr("Default unit"),
                                      tr("Resolution"), tr("Decimal places"), tr("Link cameras"),
                                      tr("Rotation speed"), tr("Zoom speed"), tr("Legacy mode")};
@@ -1524,7 +1542,9 @@ void ViewerWindow::styleUi()
         QToolButton#defaultSurfaceColorSetting { border-radius: 7px; padding: 3px 8px; }
         QToolButton#defaultSurfaceColorSetting:hover, QToolButton#defaultSurfaceColorSetting:focus { border-color: %4; }
         QFrame[modelSetting="true"] { background: %1; border: 1px solid %2; border-radius: 8px; }
-        QFrame[modelSetting="true"] QComboBox { background: %6; }
+        QFrame[modelSetting="true"] QComboBox, QToolButton#fileAssociationsButton { background: %6; }
+        QToolButton#fileAssociationsButton { border: 1px solid %2; border-radius: 7px; padding: 5px 8px; }
+        QToolButton#fileAssociationsButton:hover, QToolButton#fileAssociationsButton:focus { border-color: %4; }
         QToolButton#settingsClose { padding: 4px; }
         QToolButton#settingsClose:hover { border-color: %2; }
         QFrame#slicerSettingsHeader { border-bottom: 1px solid %2; }
