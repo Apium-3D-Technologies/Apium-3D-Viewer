@@ -1,22 +1,20 @@
 ![ApiumLogo](doc/resource/apium_logo.png?raw=true)
 
 # Apium 3D Viewer
-Open and inspect 3D models, create sections, and compare two models side by side.
+Preview CAD and mesh files on Windows, macOS, and Linux. Check dimensions and review parts before sharing a model or preparing it for 3D printing.
 
-Preview CAD and mesh files on Windows, macOS, and Linux.
-Check dimensions and review parts before sharing a model or preparing it for 3D printing.
-
-![](docs/preview.gif)
+![](doc/resource/showcase.gif)
 
 
 ## Features
 - Switch between Solid, Mesh, and X-ray views and show or hide individual parts.
 - Inspect cross-sections with a movable plane aligned to an axis or a selected face.
 - Compare two models with linked or independent cameras.
-- Measure lengths, distances, angles, and diameters with feature snapping on CAD and meshes. Use a three-point circle on rounded surfaces and set measurement units and precision independently in Compare.
+- Measure lengths, distances, angles, and diameters with feature snapping on CAD and meshes.
 - Check bounding dimensions, surface area, volume, and mesh diagnostics.
-- Export to common mesh formats or STEP for CAD models. Open files in supported slicers.
-- Navigate with the mouse or a SpaceMouse.
+- Export to common mesh formats or STEP for CAD models.
+- Open files in supported slicers.
+- Support for SpaceMouse navigation (including legacy versions).
 
 
 ## Supported File Formats
