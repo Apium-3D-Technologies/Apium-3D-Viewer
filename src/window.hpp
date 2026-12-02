@@ -89,7 +89,7 @@ private:
         MeasureState measure;
         std::optional<Statistics> stats;
         std::size_t visibleCount = 0;
-        bool statsRunning = false, statsPending = false, statsAfterFrame = false;
+        bool statsRunning = false, statsPending = false;
         bool loading = false, preview = false;
         std::shared_ptr<const Scene> scene;
         std::shared_ptr<const Scene> refinement;
@@ -245,7 +245,7 @@ private:
     void rebuildParts(int side);
     void refreshParts(int side);
     void setPartVisible(int side, const QTreeWidgetItem &item, bool visible);
-    void invalidateStats(int side, bool afterFrame = false);
+    void invalidateStats(int side);
     void updateRenderResolution();
     void computeStats(int side);
     QString effectiveUnit(int side) const;

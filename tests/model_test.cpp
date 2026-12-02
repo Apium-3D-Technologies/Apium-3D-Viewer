@@ -891,6 +891,27 @@ int main(int argc, char **argv)
     QCoreApplication app(argc, argv);
     // Emulate the standalone converter so the subprocess contract is tested on every platform.
     const auto args = app.arguments();
+    if (args.size() == 3 && args[1] == QStringLiteral("--load-performance")) {
+        QElapsedTimer timer;
+        timer.start();
+        std::vector<std::shared_ptr<const Scene>> scenes;
+        loadModel(args[2], std::make_shared<std::atomic_bool>(false), [&](LoadResult result) {
+            if (!result.scene)
+                return;
+            std::cout << (result.preview ? "preview" : "refined") << " ready_ms=" << timer.elapsed()
+                      << " import_ms=" << result.scene->importMs
+                      << " tessellation_ms=" << result.scene->tessellationMs
+                      << " triangles=" << result.scene->triangles << std::endl;
+            scenes.push_back(std::move(result.scene));
+        });
+        for (const auto &scene : scenes) {
+            timer.restart();
+            const auto stats = statistics(*scene);
+            std::cout << "statistics_ms=" << timer.nsecsElapsed() / 1e6 << " area=" << stats.area
+                      << " volume=" << stats.volume.value_or(0) << std::endl;
+        }
+        return scenes.empty() ? 1 : 0;
+    }
     if (args.size() == 7 && args[1] == QStringLiteral("convert") && args[3] == QStringLiteral("-o")
         && args[5] == QStringLiteral("--report")) {
         const QFileInfo input(args[2]);

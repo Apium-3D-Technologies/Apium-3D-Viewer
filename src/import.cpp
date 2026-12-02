@@ -68,6 +68,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <iostream>
 #include <map>
 #include <mutex>
 #include <numbers>
@@ -1008,8 +1009,8 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
             BRepBndLib::Add(part.shape, bounds, false);
             const double size = bounds.IsVoid() ? 1.0 : std::sqrt(bounds.SquareExtent());
             IMeshTools_Parameters parameters;
-            parameters.Deflection = std::max(size * (medium ? 0.0015 : 0.0002), 1e-6);
-            parameters.Angle = medium ? 0.24 : 0.10;
+            parameters.Deflection = std::max(size * (medium ? 0.006 : 0.0002), 1e-6);
+            parameters.Angle = medium ? 0.5 : 0.10;
             parameters.InParallel = true;
             occ::handle<ImportProgress> progress = new ImportProgress(cancel);
             BRepMesh_IncrementalMesh mesher(part.shape, parameters, progress->Start());
@@ -1170,9 +1171,13 @@ Statistics statistics(const Scene &scene, const InstanceMask *visibility)
     const std::lock_guard guard(scene.cad->mutex);
     try {
         const auto shape = visibleShape(*scene.cad, visibility);
+        Clock profile;
+        profile.start();
         GProp_GProps surface, volume;
-        BRepGProp::SurfaceProperties(shape, surface);
-        BRepGProp::VolumeProperties(shape, volume, true);
+        BRepGProp::SurfaceProperties(shape, surface, 1e-6);
+        std::cerr << "surface ms " << profile.restart() << std::endl;
+        BRepGProp::VolumeProperties(shape, volume, 1e-6, true);
+        std::cerr << "volume ms " << profile.restart() << std::endl;
         CadStatistics counts;
         for (TopExp_Explorer solids(shape, TopAbs_SOLID); solids.More(); solids.Next())
             ++counts.solids;
@@ -1181,6 +1186,7 @@ Statistics statistics(const Scene &scene, const InstanceMask *visibility)
         const bool hasFreeFaces = TopExp_Explorer(shape, TopAbs_FACE, TopAbs_SOLID).More();
         Bnd_Box box;
         BRepBndLib::AddOptimal(shape, box, false, false);
+        std::cerr << "bounds ms " << profile.restart() << std::endl;
         Bounds bounds;
         if (!box.IsVoid() && !box.IsOpen()) {
             double x0, y0, z0, x1, y1, z1;

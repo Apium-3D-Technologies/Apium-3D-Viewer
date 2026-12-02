@@ -569,14 +569,14 @@ void ViewerWindow::open(int side, const QString &path)
     updateMeasureLines(side);
     refreshUi();
     refreshDimensions();
-    const bool previewCad = resolution_ != Resolution::High && resolution_ != Resolution::ExtraHigh;
-    workers_.start([this, side, token, path = doc.pendingPath, previewCad] {
+    // Display resolution controls the render buffer, not the availability of a CAD preview.
+    workers_.start([this, side, token, path = doc.pendingPath] {
         loadModel(path, token, [this, side, token](LoadResult result) {
             if (!*token)
                 QMetaObject::invokeMethod(this, [this, side, token, result = std::move(result)]() mutable {
                     applyLoad(side, token, std::move(result));
                 }, Qt::QueuedConnection);
-        }, previewCad);
+        });
     }, 1);
 }
 
@@ -651,7 +651,10 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
         doc.cutRange = planeRange(*doc.scene, *doc.basePlane).value_or(std::pair{0.0f, 0.0f});
         updateCut(side);
     }
-    invalidateStats(side, true);
+    // Both tessellations share the same analytic CAD geometry and visibility.
+    // Keep completed or running statistics when only the display mesh changes.
+    if (replacing)
+        invalidateStats(side);
     updateRenderResolution();
     updateMeasurementProjection();
     cube_->setOrientation(view_->orientation(view_->activeSide()));
@@ -1147,14 +1150,13 @@ void ViewerWindow::completeMeasurement(int side, Measurement result, std::option
     refreshDimensions();
 }
 
-void ViewerWindow::invalidateStats(int side, bool afterFrame)
+void ViewerWindow::invalidateStats(int side)
 {
     auto &doc = documents_[side];
     ++doc.statsVersion;
     doc.stats.reset();
     doc.statsPending = false;
-    doc.statsAfterFrame = afterFrame;
-    if (!afterFrame && doc.scene)
+    if (doc.scene)
         computeStats(side);
 }
 
@@ -1180,6 +1182,7 @@ void ViewerWindow::computeStats(int side)
             if (doc.statsVersion == version) {
                 doc.stats = values;
                 doc.visibleCount = count;
+                refreshStats(side);
                 refreshUi();
             }
             if (doc.statsPending)
@@ -1194,13 +1197,6 @@ void ViewerWindow::presented(int side, double submitMs, double uploadMs, double 
     if (!doc.scene)
         return;
     Q_EMIT modelFramePresented(side, doc.path);
-    if (doc.statsAfterFrame && !doc.preview) {
-        doc.statsAfterFrame = false;
-        QTimer::singleShot(0, this, [this, side, version = doc.statsVersion] {
-            if (documents_[side].statsVersion == version)
-                computeStats(side);
-        });
-    }
     if (!report_.isEmpty() && doc.frameTimes.size() < 240)
         doc.frameTimes.push_back(submitMs);
     if (gpuMs > 0 && doc.gpuTimes.size() < 240)
