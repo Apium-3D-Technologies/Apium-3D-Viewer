@@ -5,6 +5,8 @@
           Type="string" Value="Apium 3D model" KeyPath="yes" />
       <RegistryValue Root="HKLM" Key="Software\Classes\Apium3DViewer.Model\shell\open\command"
           Type="string" Value="&quot;[INSTALL_ROOT]@CMAKE_INSTALL_BINDIR@\apium-3d-viewer.exe&quot; &quot;%1&quot;" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\Apium3DViewer.Model\DefaultIcon"
+          Type="string" Value="[INSTALL_ROOT]@CMAKE_INSTALL_BINDIR@\apium-3d-viewer.exe,0" />
       <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities"
           Name="ApplicationName" Type="string" Value="Apium 3D Viewer" />
       <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities"

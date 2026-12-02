@@ -38,6 +38,12 @@ wix extension add --global WixToolset.UI.wixext/4.0.6
 task bundle
 ```
 
+Run `task bundle -- msi` to build only the MSI. The feature selection page
+offers **Dateizuordnungen** as an optional checkbox for all 17 supported
+model extensions. Windows lists the viewer under **Open with** for those files
+when selected. The user can set it as the default app in Windows Settings;
+the MSI does not override existing defaults.
+
 Sign the finished `.exe` and `.msi` with your Authenticode certificate for public
 releases. Test both on a clean Windows machine, including opening a model from
 a path with spaces and launching the MSI-installed viewer from the Start menu.

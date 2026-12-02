@@ -1,5 +1,9 @@
 <CPackWiXPatch>
   <CPackWiXFragment Id="#PRODUCTFEATURE">
-    <ComponentRef Id="ApiumFileAssociations" />
+    <Feature Id="ApiumFileAssociationsFeature" Title="Dateizuordnungen"
+        Description="Apium 3D Viewer als Option zum Öffnen aller unterstützten 3D-Dateien registrieren."
+        Level="2" Display="expand">
+      <ComponentRef Id="ApiumFileAssociations" />
+    </Feature>
   </CPackWiXFragment>
 </CPackWiXPatch>

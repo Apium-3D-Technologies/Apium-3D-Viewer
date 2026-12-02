@@ -89,6 +89,8 @@
 !/packaging/**/*.nsi
 !/packaging/linux/AppRun
 !/packaging/linux/apium-3d-viewer.png
+!/packaging/windows/banner.bmp
+!/packaging/windows/dialog.bmp
 !/packaging/README.md
 
 # scripts
