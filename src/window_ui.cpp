@@ -104,7 +104,6 @@ public:
     SettingsSwitch()
     {
         setFixedSize(46, 28);
-        setCursor(Qt::PointingHandCursor);
         slide_.setDuration(140);
         slide_.setEasingCurve(QEasingCurve::OutCubic);
         connect(&slide_, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
@@ -169,7 +168,6 @@ public:
     {
         setMinimumSize(270, 158);
         setFocusPolicy(Qt::StrongFocus);
-        setCursor(Qt::CrossCursor);
     }
 
     void setChannels(qreal hue, qreal saturation, qreal value)
@@ -423,21 +421,20 @@ void ViewerWindow::buildOverlays()
     toolsLayout->setSpacing(4);
     constexpr std::array names{"settingsTool", "sectionTool", "compareTool", "statsTool", "measureTool", "alignTool", "exportTool"};
     for (std::size_t i = 0; i < tools_.size(); ++i) {
-        tools_[i] = button(toolbar_, names[i], i < names.size() - 1);
+        tools_[i] = button(toolbar_, names[i], true);
         tools_[i]->setIconSize(toolbarIconSize);
         tools_[i]->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
         toolsLayout->addWidget(tools_[i]);
     }
-    connect(tools_[0], &QToolButton::clicked, this, [this] { setSettingsOpen(!settingsOpen_); });
-    connect(tools_[1], &QToolButton::clicked, this, [this] { setPanel(Panel::Section); });
+    connect(tools_[0], &QToolButton::clicked, this, &ViewerWindow::setSettingsOpen);
+    connect(tools_[1], &QToolButton::clicked, this, [this](bool on) { setPanel(on ? Panel::Section : Panel::None); });
     connect(tools_[2], &QToolButton::clicked, this, &ViewerWindow::setSplit);
-    connect(tools_[3], &QToolButton::clicked, this, [this] { setPanel(Panel::Stats); });
-    connect(tools_[4], &QToolButton::clicked, this, [this] { setPanel(Panel::Measure); });
-    connect(tools_[5], &QToolButton::clicked, this, [this] {
-        const auto next = pick_ == Pick::Align ? Pick::None : Pick::Align;
-        if (panel_ != Panel::None)
+    connect(tools_[3], &QToolButton::clicked, this, [this](bool on) { setPanel(on ? Panel::Stats : Panel::None); });
+    connect(tools_[4], &QToolButton::clicked, this, [this](bool on) { setPanel(on ? Panel::Measure : Panel::None); });
+    connect(tools_[5], &QToolButton::clicked, this, [this](bool on) {
+        if (on)
             setPanel(Panel::None);
-        setPick(next);
+        setPick(on ? Pick::Align : Pick::None);
     });
 
     connect(tools_[6], &QToolButton::clicked, this, [this] { requestModelAction({}); });
@@ -456,18 +453,7 @@ void ViewerWindow::buildOverlays()
     } else if (!slicers_.empty()) {
         shownSlicers_.append(slicers_.front().id);
     }
-    for (std::size_t i = 0; i < slicers_.size(); ++i) {
-        const auto &app = slicers_[i];
-        auto *tool = button(toolbar_, "slicerTool");
-        tool->setObjectName(QStringLiteral("slicerTool") + app.id);
-        tool->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        tool->setIconSize(toolbarIconSize);
-        tool->setIcon(toolbarLogo(app.icon));
-        toolsLayout->addWidget(tool);
-        slicerTools_.push_back(tool);
-        connect(tool, &QToolButton::clicked, this, [this, i] { requestModelAction({i}); });
-    }
-    slicerOverflow_ = button(toolbar_, "slicerOverflow");
+    slicerOverflow_ = button(toolbar_, "slicerOverflow", true);
     slicerOverflow_->setIconSize(toolbarIconSize);
     toolsLayout->addWidget(slicerOverflow_);
     slicerOverflow_->hide();
@@ -475,18 +461,25 @@ void ViewerWindow::buildOverlays()
         QMenu menu(stage_);
         menu.setObjectName(QStringLiteral("slicerOverflowMenu"));
         ui::prepareDropdown(menu);
-        for (std::size_t i = 0; i < slicerTools_.size(); ++i) {
-            const auto *tool = slicerTools_[i];
-            if (tool->isHidden() && shownSlicers_.contains(slicers_[i].id)) {
+        for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
+            const auto *tool = slicerControls_[i].tool;
+            const auto &id = slicers_[i].id;
+            if (tool->isHidden() && shownSlicers_.contains(id)) {
+                if (pendingModelAction_ && pendingModelAction_->slicerId == id) {
+                    requestModelAction({id});
+                    return;
+                }
                 auto *action = menu.addAction(tool->icon(), tool->text());
                 action->setEnabled(tool->isEnabled());
-                action->setData(int(i));
+                action->setData(id);
             }
         }
         menu.ensurePolished();
         const auto anchor = slicerOverflow_->mapToGlobal(QPoint(slicerOverflow_->width(), slicerOverflow_->height() + 8));
         if (const auto *selected = menu.exec(anchor - QPoint(menu.sizeHint().width(), 0)))
-            requestModelAction({std::size_t(selected->data().toInt())});
+            requestModelAction({selected->data().toString()});
+        else
+            refreshUi();
     });
 
     unit_ = button(stage_, "unitBadge");
@@ -498,14 +491,9 @@ void ViewerWindow::buildOverlays()
     cube_ = new ui::OrientationCube(stage_);
     cube_->dragged = [this](QPointF delta) { view_->orbitFromCube(delta); };
     cube_->chosen = [this](QVector3D direction) {
-        if (pick_ == Pick::Section) {
-            const int side = view_->activeSide();
-            const auto &scene = documents_[side].scene;
-            if (!scene)
-                return;
-            documents_[side].flipped = false;
-            setPick(Pick::None);
-            setCutPlane(side, {scene->bounds.center(), direction.normalized()});
+        const int side = view_->activeSide();
+        if (pickFor(side) == Pick::Section) {
+            setCutPlane(side, {documents_[side].scene->bounds.center(), direction});
             return;
         }
         view_->orient(0, direction, true);
@@ -523,11 +511,9 @@ void ViewerWindow::buildOverlays()
         scroll->viewport()->setAutoFillBackground(false);
         return scroll;
     };
-    inspector_ = makeInspector("inspector");
     settingsBackdrop_ = new QWidget(stage_);
     settingsBackdrop_->setObjectName(QStringLiteral("settingsBackdrop"));
     settingsBackdrop_->setAttribute(Qt::WA_StyledBackground);
-    settingsBackdrop_->setAttribute(Qt::WA_TransparentForMouseEvents);
     settingsBackdrop_->hide();
     settingsOverlay_ = makeInspector("settingsOverlay");
     auto *settingsShadow = new QGraphicsDropShadowEffect(settingsOverlay_);
@@ -705,50 +691,13 @@ void ViewerWindow::buildOverlays()
     slicerSettingsLayout_->setHorizontalSpacing(16);
     slicerSettingsLayout_->setVerticalSpacing(4);
     forms[3]->addWidget(slicerList, 1, 0, 1, 2);
-    if (slicers_.empty()) {
-        noInstalledSlicers_ = new QLabel;
-        noInstalledSlicers_->setProperty("secondary", true);
-        noInstalledSlicers_->setWordWrap(true);
-        slicerSettingsLayout_->addWidget(noInstalledSlicers_, 0, 0);
-    }
-    for (std::size_t i = 0; i < slicers_.size(); ++i) {
-        const auto &app = slicers_[i];
-        auto *row = new QWidget;
-        row->setAttribute(Qt::WA_StyledBackground);
-        row->setProperty("slicerRow", true);
-        auto *rowLayout = new QHBoxLayout(row);
-        rowLayout->setContentsMargins(8, 4, 8, 4);
-        rowLayout->setSpacing(10);
-        auto *logo = new QLabel;
-        logo->setProperty("slicerLogo", true);
-        logo->setFixedSize(30, 30);
-        logo->setAlignment(Qt::AlignCenter);
-        auto *name = new QLabel(app.name);
-        name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-        name->setWordWrap(true);
-        auto *option = new SettingsSwitch;
-        option->setObjectName(QStringLiteral("slicerSetting") + app.id);
-        option->setAccessibleName(app.name);
-        option->setChecked(shownSlicers_.contains(app.id));
-        name->setBuddy(option);
-        rowLayout->addWidget(logo);
-        rowLayout->addWidget(name, 1);
-        rowLayout->addWidget(option);
-        slicerSettingsLayout_->addWidget(row, int(i), 0);
-        slicerLogos_.push_back(logo);
-        connect(option, &QCheckBox::toggled, this, [this, i](bool shown) {
-            const auto &id = slicers_[i].id;
-            if (shown) {
-                shownSlicers_.append(id);
-            } else {
-                shownSlicers_.removeAll(id);
-                if (pendingModelAction_ && pendingModelAction_->slicer == i)
-                    pendingModelAction_.reset();
-            }
-            settings_.setValue(QStringLiteral("shownSlicers"), shownSlicers_);
-            refreshUi();
-        });
-    }
+    noInstalledSlicers_ = new QLabel;
+    noInstalledSlicers_->setProperty("secondary", true);
+    noInstalledSlicers_->setWordWrap(true);
+    slicerSettingsLayout_->addWidget(noInstalledSlicers_, 0, 0);
+    for (const auto &app : slicers_)
+        addSlicerControls(app);
+    layoutSlicerSettings(1);
     settingsPage->addStretch();
     connect(theme_, &QComboBox::currentIndexChanged, this, [this](int at) {
         if (!syncingUi_ && at >= 0)
@@ -809,61 +758,86 @@ void ViewerWindow::buildOverlays()
         applySpaceMouseSettings();
     });
 
-    auto *sectionPage = page(inspector_, "sectionPanel", sectionTitle_);
-    inspector_->setWidget(sectionPage->parentWidget());
-    sectionPage->parentWidget()->setAutoFillBackground(false);
-    inspector_->hide();
-    auto *axisRow = new QHBoxLayout;
-    axisRow->setSpacing(4);
-    const auto axes = std::array{"YZ", "XZ", "XY"};
-    for (int i = 2; i >= 0; --i) {
-        cutAxes_[i] = button(nullptr, axes[i], true);
-        cutAxes_[i]->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        caption(cutAxes_[i], QString::fromLatin1(axes[i]));
-        axisRow->addWidget(cutAxes_[i]);
-        connect(cutAxes_[i], &QToolButton::clicked, this, [this, i] { axisCut(i); });
-    }
-    sectionPage->addLayout(axisRow);
-    auto *offsetRow = new QHBoxLayout;
-    offsetLabel_ = new QLabel;
-    offset_ = new QSlider(Qt::Horizontal);
-    offset_->setObjectName(QStringLiteral("sectionOffset"));
-    offset_->setRange(0, 1000);
-    offset_->setSingleStep(5);
-    offsetLabel_->setBuddy(offset_);
-    offsetRow->addWidget(offsetLabel_);
-    offsetRow->addWidget(offset_, 1);
-    sectionPage->addLayout(offsetRow);
-    connect(offset_, &QSlider::valueChanged, this, [this](int value) {
-        if (!syncingUi_) {
-            const auto side = view_->activeSide();
-            documents_[side].cutPosition = value / 1000.0f;
-            updateCut(side);
+    for (int side = 0; side < 2; ++side) {
+        auto &ui = sectionUi_[side];
+        const auto suffix = side ? QStringLiteral("B") : QString{};
+        ui.inspector = makeInspector(side ? "inspectorB" : "inspector");
+        auto *sectionPage = page(ui.inspector, side ? "sectionPanelB" : "sectionPanel", ui.title);
+        ui.inspector->setWidget(sectionPage->parentWidget());
+        sectionPage->parentWidget()->setAutoFillBackground(false);
+        ui.inspector->hide();
+
+        auto *axisRow = new QHBoxLayout;
+        axisRow->setSpacing(4);
+        constexpr std::array axes{"YZ", "XZ", "XY"};
+        for (int i = 2; i >= 0; --i) {
+            auto *axis = ui.axes[i] = button(nullptr, axes[i], true);
+            const auto name = QString::fromLatin1(axes[i]);
+            axis->setObjectName(name + suffix);
+            axis->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            caption(axis, name);
+            axisRow->addWidget(axis);
+            connect(axis, &QToolButton::clicked, this, [this, side, i] {
+                view_->activate(side);
+                axisCut(side, i);
+            });
         }
-    });
-    auto *sectionActions = new QHBoxLayout;
-    select_ = button(nullptr, "selectSectionFace", true);
-    invert_ = button(nullptr, "invertSection", true);
-    clearSection_ = button(nullptr, "clearSection");
-    clearSection_->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    for (auto *control : {select_, invert_}) {
-        control->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
-        control->setIconSize(QSize(24, 24));
-        sectionActions->addWidget(control, 1);
+        sectionPage->addLayout(axisRow);
+        auto *offsetRow = new QHBoxLayout;
+        ui.offsetLabel = new QLabel;
+        ui.offset = new QSlider(Qt::Horizontal);
+        ui.offset->setObjectName(QStringLiteral("sectionOffset") + suffix);
+        ui.offset->setRange(0, 1000);
+        ui.offset->setSingleStep(5);
+        ui.offsetLabel->setBuddy(ui.offset);
+        offsetRow->addWidget(ui.offsetLabel, 0, Qt::AlignVCenter);
+        offsetRow->addWidget(ui.offset, 1, Qt::AlignVCenter);
+        sectionPage->addLayout(offsetRow);
+        ui.offset->installEventFilter(this);
+        connect(ui.offset, &QSlider::valueChanged, this, [this, side](int value) {
+            if (!syncingUi_) {
+                view_->activate(side);
+                documents_[side].cutPosition = value / 1000.0f;
+                updateCut(side);
+            }
+        });
+
+        auto *sectionActions = new QHBoxLayout;
+        ui.select = button(nullptr, "selectSectionFace", true);
+        ui.invert = button(nullptr, "invertSection", true);
+        ui.clear = button(nullptr, "clearSection");
+        for (auto *control : {ui.select, ui.invert, ui.clear})
+            control->setObjectName(control->objectName() + suffix);
+        ui.clear->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        for (auto *control : {ui.select, ui.invert}) {
+            control->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+            control->setIconSize(QSize(24, 24));
+            sectionActions->addWidget(control, 1);
+        }
+        sectionActions->addWidget(ui.clear);
+        sectionPage->addLayout(sectionActions);
+        sectionPage->addStretch();
+        connect(ui.select, &QToolButton::clicked, this, [this, side](bool on) {
+            view_->activate(side);
+            setSectionPicking(side, on);
+        });
+        connect(ui.invert, &QToolButton::clicked, this, [this, side](bool on) {
+            view_->activate(side);
+            documents_[side].flipped = on;
+            updateCut(side);
+        });
+        connect(ui.clear, &QToolButton::clicked, this, [this, side] {
+            view_->activate(side);
+            clearCut(side);
+            if (split_) {
+                setSectionPicking(side, true);
+                refreshUi();
+                refreshDimensions();
+            } else {
+                setPanel(Panel::None);
+            }
+        });
     }
-    sectionActions->addWidget(clearSection_);
-    sectionPage->addLayout(sectionActions);
-    sectionPage->addStretch();
-    connect(select_, &QToolButton::clicked, this, [this](bool on) { setPick(on ? Pick::Section : Pick::None); });
-    connect(invert_, &QToolButton::clicked, this, [this](bool on) {
-        const auto side = view_->activeSide();
-        documents_[side].flipped = on;
-        updateCut(side);
-    });
-    connect(clearSection_, &QToolButton::clicked, this, [this] {
-        clearCut(view_->activeSide());
-        setPanel(Panel::None);
-    });
 
     for (int side = 0; side < 2; ++side) {
         auto &stats = statsUi_[side];
@@ -1075,6 +1049,7 @@ void ViewerWindow::buildOverlays()
         pane.tree->setObjectName(QStringLiteral("partTree") + id);
         pane.tree->setColumnCount(2);
         pane.tree->setHeaderHidden(true);
+        pane.tree->setSelectionMode(QAbstractItemView::NoSelection);
         pane.tree->setUniformRowHeights(true);
         pane.tree->setIconSize(QSize(16, 16));
         pane.tree->setFrameShape(QFrame::NoFrame);
@@ -1095,11 +1070,8 @@ void ViewerWindow::buildOverlays()
             refreshParts(side);
             layoutOverlays();
         });
-        connect(pane.tree, &QTreeWidget::itemSelectionChanged, this, [this, side] {
-            const auto selected = panes_[side].tree->selectedItems();
-            selectPart(side, selected.empty() ? nullptr : selected.front());
-        });
         connect(pane.tree, &QTreeWidget::itemClicked, this, [this, side](QTreeWidgetItem *item, int column) {
+            view_->activate(side);
             if (column == 1) {
                 const auto [first, end] = range(*item);
                 const auto mask = documents_[side].visibility.get();
@@ -1146,6 +1118,90 @@ void ViewerWindow::buildOverlays()
     translateUi();
 }
 
+void ViewerWindow::addSlicerControls(const SlicerApplication &app)
+{
+    auto *tool = button(toolbar_, "slicerTool", true);
+    tool->setObjectName(QStringLiteral("slicerTool") + app.id);
+    tool->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+    tool->setIconSize(toolbarIconSize);
+    tool->setIcon(toolbarLogo(app.icon));
+    auto *toolsLayout = static_cast<QBoxLayout *>(toolbar_->layout());
+    toolsLayout->insertWidget(toolsLayout->indexOf(slicerOverflow_), tool);
+    connect(tool, &QToolButton::clicked, this, [this, id = app.id] { requestModelAction({id}); });
+
+    auto *row = new QWidget(slicerSettingsLayout_->parentWidget());
+    row->setAttribute(Qt::WA_StyledBackground);
+    row->setProperty("slicerRow", true);
+    auto *rowLayout = new QHBoxLayout(row);
+    rowLayout->setContentsMargins(8, 4, 8, 4);
+    rowLayout->setSpacing(10);
+    auto *logo = new QLabel;
+    logo->setProperty("slicerLogo", true);
+    logo->setFixedSize(30, 30);
+    logo->setAlignment(Qt::AlignCenter);
+    auto *name = new QLabel(app.name);
+    name->setTextFormat(Qt::PlainText);
+    name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    name->setWordWrap(true);
+    auto *option = new SettingsSwitch;
+    option->setObjectName(QStringLiteral("slicerSetting") + app.id);
+    option->setAccessibleName(app.name);
+    option->setChecked(shownSlicers_.contains(app.id));
+    name->setBuddy(option);
+    rowLayout->addWidget(logo);
+    rowLayout->addWidget(name, 1);
+    rowLayout->addWidget(option);
+    slicerControls_.push_back({tool, row, logo});
+    connect(option, &QCheckBox::toggled, this, [this, id = app.id](bool shown) {
+        if (shown) {
+            shownSlicers_.append(id);
+        } else {
+            shownSlicers_.removeAll(id);
+            if (pendingModelAction_ && pendingModelAction_->slicerId == id)
+                setPendingModelAction(std::nullopt);
+        }
+        settings_.setValue(QStringLiteral("shownSlicers"), shownSlicers_);
+        refreshUi();
+    });
+}
+
+void ViewerWindow::layoutSlicerSettings(int columns)
+{
+    noInstalledSlicers_->setVisible(slicers_.empty());
+    const int slicerColumns = slicers_.size() > 1 ? std::max(1, columns) : 1;
+    for (int i = 0; i < int(slicerControls_.size()); ++i) {
+        auto *row = slicerControls_[i].row;
+        slicerSettingsLayout_->removeWidget(row);
+        slicerSettingsLayout_->addWidget(row, i / slicerColumns, i % slicerColumns);
+    }
+    slicerSettingsLayout_->setColumnStretch(0, 1);
+    slicerSettingsLayout_->setColumnStretch(1, slicerColumns == 2 ? 1 : 0);
+    settingsCards_[3]->updateGeometry();
+}
+
+void ViewerWindow::translateSlicerControls()
+{
+    for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
+        const auto &controls = slicerControls_[i];
+        const auto &name = slicers_[i].name;
+        const auto action = tr("Open in %1").arg(name);
+        controls.tool->setText(name);
+        controls.tool->setAccessibleName(action);
+        controls.tool->setToolTip(action);
+    }
+}
+
+void ViewerWindow::styleSlicerControls()
+{
+    const auto open = ui::icon(ui::Icon::Open, colors_);
+    for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
+        const auto &controls = slicerControls_[i];
+        if (slicers_[i].icon.isNull() || controls.tool->icon().isNull())
+            controls.tool->setIcon(open);
+        controls.logo->setPixmap(controls.tool->icon().pixmap(QSize(20, 20), controls.logo->devicePixelRatioF()));
+    }
+}
+
 void ViewerWindow::translateUi()
 {
     if (!notice_)
@@ -1154,22 +1210,14 @@ void ViewerWindow::translateUi()
                                   tr("Measure"), tr("Align view"), tr("Export")};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         caption(tools_[i], names[i]);
-    for (std::size_t i = 0; i < slicerTools_.size(); ++i) {
-        auto *tool = slicerTools_[i];
-        const auto &name = slicers_[i].name;
-        const auto action = tr("Open in %1").arg(name);
-        tool->setText(name);
-        tool->setAccessibleName(action);
-        tool->setToolTip(action);
-    }
+    translateSlicerControls();
     caption(slicerOverflow_, tr("More slicers"));
     settingsTitle_->setText(names[0]);
     caption(settingsClose_, tr("Close settings"));
     const auto cards = std::array{tr("Appearance"), tr("SpaceMouse"), tr("Models"), tr("Slicers")};
     for (std::size_t i = 0; i < cards.size(); ++i)
         settingsCardTitles_[i]->setText(cards[i]);
-    if (noInstalledSlicers_)
-        noInstalledSlicers_->setText(tr("No installed slicers found."));
+    noInstalledSlicers_->setText(tr("No installed slicers found."));
     const auto settings = std::array{tr("Language"), tr("Theme"), tr("Default Display"), tr("Default surface color"), tr("Default unit"),
                                      tr("Resolution"), tr("Decimal places"), tr("Link cameras"),
                                      tr("Rotation speed"), tr("Zoom speed"), tr("Legacy mode")};
@@ -1210,12 +1258,14 @@ void ViewerWindow::translateUi()
             caption(row.copy, tr("Copy %1").arg(labels[i]));
         }
     }
-    offsetLabel_->setText(tr("Offset"));
-    offset_->setAccessibleName(offsetLabel_->text());
-    caption(select_, tr("Select"));
-    caption(invert_, tr("Invert"));
-    caption(clearSection_, tr("Close section"));
-    sectionTitle_->setText(tr("Section"));
+    for (auto &section : sectionUi_) {
+        section.title->setText(tr("Section"));
+        section.offsetLabel->setText(tr("Offset"));
+        section.offset->setAccessibleName(section.offsetLabel->text());
+        caption(section.select, tr("Select"));
+        caption(section.invert, tr("Invert"));
+        caption(section.clear, tr("Close section"));
+    }
     for (auto &ui : measureUi_) {
         const QSignalBlocker filterSignals(ui.filter), unitSignals(ui.unit), decimalsSignals(ui.decimals);
         ui.filterLabel->setText(tr("Feature"));
@@ -1304,8 +1354,8 @@ void ViewerWindow::styleUi()
                       border-radius: 6px; padding: 3px 6px; }
         QToolButton:hover { background: %6; }
         QToolButton:checked, QTreeView::item:selected { background: %5; color: %3; }
-        QToolButton[modelSelection="true"]:enabled { background: %5; }
-        QToolButton[modelSelection="true"]:hover:enabled { border-color: %7; }
+        QToolButton[modelSelection="true"] { background: %1; border-color: %2; border-radius: 9px; }
+        QToolButton[modelSelection="true"]:hover:enabled { color: %8; }
         QWidget#toolbar QToolButton:checked, QWidget#displayTools QToolButton:checked { background: transparent; }
         QToolButton:focus { border-color: %2; }
         QTreeWidget:focus { border: 1px solid %7; }
@@ -1337,15 +1387,17 @@ void ViewerWindow::styleUi()
     const auto globe = ui::icon(ui::Icon::Globe, colors_, locale_->iconSize().width());
     for (int i = 0; i < locale_->count(); ++i)
         locale_->setItemIcon(i, globe);
-    slicerOverflow_->setIcon(ui::icon(ui::Icon::More, colors_));
+    slicerOverflow_->setIcon(ui::icon(ui::Icon::More, colors_, slicerOverflow_->iconSize().width(), true));
     constexpr std::array displayShapes{ui::Icon::SolidModel, ui::Icon::MeshModel, ui::Icon::XrayModel};
     for (std::size_t i = 0; i < displayModes_.size(); ++i)
         displayModes_[i]->setIcon(ui::icon(displayShapes[i], colors_, displayModes_[i]->iconSize().width(), true));
     unit_->setIcon(ui::icon(ui::Icon::ChevronDown, colors_));
-    select_->setIcon(ui::icon(ui::Icon::Select, colors_));
-    invert_->setIcon(ui::icon(ui::Icon::Invert, colors_));
     const auto clear = ui::icon(ui::Icon::Clear, colors_);
-    clearSection_->setIcon(clear);
+    for (auto &section : sectionUi_) {
+        section.select->setIcon(ui::icon(ui::Icon::Select, colors_));
+        section.invert->setIcon(ui::icon(ui::Icon::Invert, colors_));
+        section.clear->setIcon(clear);
+    }
     for (auto &ui : measureUi_) {
         ui.clear->setIcon(clear);
         ui.finish->setIcon(ui::icon(ui::Icon::Check, colors_));
@@ -1355,14 +1407,7 @@ void ViewerWindow::styleUi()
     for (auto &stats : statsUi_)
         for (auto &row : stats.rows)
             row.copy->setIcon(copy);
-    const auto open = ui::icon(ui::Icon::Open, colors_);
-    for (std::size_t i = 0; i < slicerTools_.size(); ++i) {
-        auto *tool = slicerTools_[i];
-        if (slicers_[i].icon.isNull() || tool->icon().isNull())
-            tool->setIcon(open);
-        auto *logo = slicerLogos_[i];
-        logo->setPixmap(tool->icon().pixmap(QSize(20, 20), logo->devicePixelRatioF()));
-    }
+    styleSlicerControls();
     const auto dropIcon = ui::icon(ui::Icon::Open, colors_, 66);
     for (auto &pane : panes_) {
         pane.open->setIcon(dropIcon);
@@ -1401,11 +1446,11 @@ void ViewerWindow::layoutOverlays()
     const bool overflow = selectedSlicers > availableSlicerSlots;
     const int visibleSlicers = overflow ? std::max(0, availableSlicerSlots - 1) : selectedSlicers;
     slicerOverflow_->setVisible(overflow);
-    bool overflowEnabled = false;
+    bool overflowEnabled = false, overflowChecked = false;
     int remainingSlots = visibleSlicers;
     int slicerWidth = 0;
-    for (std::size_t i = 0; i < slicerTools_.size(); ++i) {
-        auto *tool = slicerTools_[i];
+    for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
+        auto *tool = slicerControls_[i].tool;
         const bool selected = shownSlicers_.contains(slicers_[i].id);
         const bool visible = selected && remainingSlots > 0;
         tool->setVisible(visible);
@@ -1414,8 +1459,10 @@ void ViewerWindow::layoutOverlays()
             slicerWidth += expandedWidth(tool);
         }
         overflowEnabled |= selected && !visible && tool->isEnabled();
+        overflowChecked |= selected && !visible && tool->isChecked();
     }
     slicerOverflow_->setEnabled(overflowEnabled);
+    slicerOverflow_->setChecked(overflowChecked);
     const int toolCount = int(tools_.size()) + visibleSlicers + int(overflow);
     const int toolbarMargins = toolbarPadding + (toolCount - 1) * toolSpacing;
     int fullWidth = toolbarMargins + slicerWidth;
@@ -1429,12 +1476,12 @@ void ViewerWindow::layoutOverlays()
     const auto sizeTool = [&](QToolButton *tool) {
         if (tool->toolButtonStyle() != style)
             tool->setToolButtonStyle(style);
-        tool->setFixedSize(compact_ ? compactWidth : expandedWidth(tool), compact_ ? 36 : 52);
+        tool->setFixedSize(compact_ ? compactWidth : expandedWidth(tool), compact_ ? 36 : 58);
     };
     for (auto *tool : tools_)
         sizeTool(tool);
-    for (auto *tool : slicerTools_)
-        sizeTool(tool);
+    for (const auto &controls : slicerControls_)
+        sizeTool(controls.tool);
     if (overflow)
         sizeTool(slicerOverflow_);
     toolbar_->adjustSize();
@@ -1471,10 +1518,19 @@ void ViewerWindow::layoutOverlays()
         auto &top = paneTop[side];
         top = std::max(rect.top() + margin, panelTop);
         if (!pane.selectModel->isHidden()) {
-            const auto size = pane.selectModel->sizeHint().expandedTo(QSize(76, 30));
-            pane.selectModel->setGeometry(rect.x() + (rect.width() - size.width()) / 2,
-                                          top, size.width(), size.height());
-            top += size.height() + margin;
+            const int height = std::max(30, pane.selectModel->sizeHint().height());
+            const int bottomMargin = std::max(margin, rect.height() / 20);
+            const int y = rect.bottom() + 1 - bottomMargin - height;
+            const int center = rect.x() + rect.width() / 2;
+            int available = rect.width() - 2 * margin;
+            if (y + height > cube_->y() && y <= cube_->geometry().bottom())
+                available = std::min(available, 2 * (cube_->x() - margin - center));
+            constexpr int padding = 18;
+            const auto label = pane.selectModel->toolTip();
+            const auto metrics = pane.selectModel->fontMetrics();
+            const int width = std::min(std::max(76, metrics.horizontalAdvance(label) + padding), available);
+            pane.selectModel->setText(metrics.elidedText(label, Qt::ElideRight, width - padding));
+            pane.selectModel->setGeometry(rect.x() + (rect.width() - width) / 2, y, width, height);
         }
         if (pane.placeholder->isHidden())
             continue;
@@ -1503,7 +1559,7 @@ void ViewerWindow::layoutOverlays()
         if (documents_[side].scene)
             continue;
 
-        const int bottom = rect.y() + rect.height() - margin;
+        const int bottom = pane.selectModel->isHidden() ? rect.bottom() + 1 - margin : pane.selectModel->y() - margin;
         const int preferredWidth = std::max(pane.placeholder->sizeHint().width(), canOpen ? qRound(300 * scale) : 0);
         const int space = rect.width() - 2 * margin;
         const int cardSpace = panel_ == Panel::Measure
@@ -1568,9 +1624,10 @@ void ViewerWindow::layoutOverlays()
         scroll->setVerticalScrollBarPolicy(needsScroll ? scrollPolicy : Qt::ScrollBarAlwaysOff);
         geometry.setHeight(std::max(1, geometry.height()));
         scroll->setGeometry(geometry);
-        if (targetWidth) {
+        if (targetWidth || panel_ == Panel::Section) {
             const int contentWidth = std::max(1, scroll->viewport()->width());
             scroll->widget()->resize(contentWidth, heightFor(contentWidth + frame) - frame);
+            scroll->widget()->layout()->setGeometry(scroll->widget()->rect());
         }
     };
     if (panel_ == Panel::Stats) {
@@ -1586,14 +1643,14 @@ void ViewerWindow::layoutOverlays()
             placeInspector(ui.inspector, view_->paneRect(side), width, paneTop[side], measureWidth);
         }
     } else if (panel_ == Panel::Section) {
-        const int side = view_->activeSide();
-        placeInspector(inspector_, view_->paneRect(side), paneWidth(side), paneTop[side]);
+        for (int side = 0; side < paneCount; ++side)
+            placeInspector(sectionUi_[side].inspector, view_->paneRect(side), paneWidth(side), paneTop[side]);
     }
     if (settingsOpen_) {
         settingsBackdrop_->setGeometry(stage_->rect());
         auto *page = settingsOverlay_->widget();
         const int frame = 2 * settingsOverlay_->frameWidth();
-        const int inset = std::clamp(size.height() / 15, 16, 40);
+        const int inset = std::max(panelTop, std::clamp(size.height() / 15, 16, 40));
         const int maxHeight = size.height() - 2 * inset;
         const int width = std::min(std::clamp(size.width() * 4 / 5, 600, 1120), size.width() - 4 * margin);
         const int columns = width >= 720 ? 2 : 1;
@@ -1609,15 +1666,8 @@ void ViewerWindow::layoutOverlays()
             settingsCardsLayout_->setColumnStretch(0, 1);
             settingsCardsLayout_->setColumnStretch(1, columns == 2 ? 1 : 0);
             modelSettingsLayout_->setDirection(columns == 2 ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
-            const int slicerColumns = slicers_.size() > 1 ? columns : 1;
-            for (int i = 0; i < int(slicers_.size()); ++i) {
-                auto *item = slicerSettingsLayout_->takeAt(0);
-                slicerSettingsLayout_->addItem(item, i / slicerColumns, i % slicerColumns);
-            }
-            slicerSettingsLayout_->setColumnStretch(0, 1);
-            slicerSettingsLayout_->setColumnStretch(1, slicerColumns == 2 ? 1 : 0);
+            layoutSlicerSettings(columns);
             settingsCards_[2]->updateGeometry();
-            settingsCards_[3]->updateGeometry();
             settingsColumns_ = columns;
         }
         const std::array<QWidget *, 5> appearanceControls{
@@ -1647,12 +1697,19 @@ void ViewerWindow::layoutOverlays()
         pane.dimension->raise();
         const int left = rect.left() + margin;
         const int top = paneTop[side];
-        const int bottom = rect.bottom() - margin + 1;
+        int bottom = rect.bottom() - margin + 1;
+        if (!pane.selectModel->isHidden()) {
+            const auto selector = pane.selectModel->geometry();
+            if (selector.intersects(notice_->geometry()))
+                notice_->move(notice_->x(), selector.top() - margin - noticeHeight);
+            if (selector.left() < left + explorerWidth)
+                bottom = selector.top() - margin;
+        }
         const int right = rect.right() - margin + 1;
 
         int usableRight = right;
         const auto *overlay = panel_ == Panel::Stats ? statsUi_[side].inspector
-            : panel_ == Panel::Measure ? measureUi_[side].inspector : inspector_;
+            : panel_ == Panel::Measure ? measureUi_[side].inspector : sectionUi_[side].inspector;
         if (panel_ != Panel::None && overlay->geometry().intersects(rect))
             usableRight = std::min(usableRight, overlay->x() - margin);
         int partsBottom = bottom;
@@ -1685,16 +1742,17 @@ void ViewerWindow::layoutOverlays()
         pane.selectModel->raise();
     }
     notice_->raise();
-    inspector_->raise();
+    for (auto &section : sectionUi_)
+        section.inspector->raise();
     for (auto &stats : statsUi_)
         stats.inspector->raise();
     for (auto &measure : measureUi_)
         measure.inspector->raise();
-    toolbar_->raise();
     displayTools_->raise();
     unit_->raise();
     cube_->raise();
     settingsBackdrop_->raise();
+    toolbar_->raise();
     settingsOverlay_->raise();
 }
 
@@ -1702,17 +1760,31 @@ void ViewerWindow::refreshUi()
 {
     if (!notice_)
         return;
+    view_->setModelSelection(pendingModelAction_.has_value());
+    view_->setPicking({pickFor(0) != Pick::None, pickFor(1) != Pick::None});
+    for (int side : {0, 1})
+        updateFaceTargets(side);
     const int side = view_->activeSide();
+    cube_->setSectionPicking(pickFor(side) == Pick::Section);
     const auto &doc = documents_[side];
     syncingUi_ = true;
+    const bool exportPending = pendingModelAction_ && pendingModelAction_->slicerId.isEmpty();
     const std::array checked{settingsOpen_, panel_ == Panel::Section, split_, panel_ == Panel::Stats,
-                             panel_ == Panel::Measure, pick_ == Pick::Align, false};
+                             panel_ == Panel::Measure, pick_ == Pick::Align, exportPending};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         tools_[i]->setChecked(checked[i]);
-    tools_[5]->setEnabled(doc.scene || (split_ && documents_[1-side].scene));
-    tools_[6]->setEnabled(canUseModel(0, {}) || (split_ && canUseModel(1, {})));
-    for (std::size_t i = 0; i < slicerTools_.size(); ++i)
-        slicerTools_[i]->setEnabled(canUseModel(0, {i}) || (split_ && canUseModel(1, {i})));
+    const auto modelReady = [this](int pane) {
+        return documents_[pane].scene && !documents_[pane].loading;
+    };
+    tools_[5]->setEnabled(pick_ == Pick::Align || modelReady(0) || (split_ && modelReady(1)));
+    tools_[6]->setEnabled(exportPending || canUseModel(0, {}) || (split_ && canUseModel(1, {})));
+    for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
+        const ModelAction action{slicers_[i].id};
+        const bool pending = pendingModelAction_ && pendingModelAction_->slicerId == action.slicerId;
+        auto *tool = slicerControls_[i].tool;
+        tool->setChecked(pending);
+        tool->setEnabled(pending || canUseModel(0, action) || (split_ && canUseModel(1, action)));
+    }
     divider_->setVisible(split_);
     theme_->setCurrentIndex(int(themeMode_));
     locale_->setCurrentIndex(std::max(0, locale_->findData(language_)));
@@ -1723,18 +1795,24 @@ void ViewerWindow::refreshUi()
     resolutionControl_->setCurrentIndex(int(resolution_));
     decimals_->setCurrentIndex(decimalPlaces_);
     linked_->setChecked(settings_.value(QStringLiteral("linkedCameras"), true).toBool());
-    select_->setChecked(pick_ == Pick::Section);
-    select_->setEnabled(doc.scene || (split_ && documents_[1-side].scene));
-    invert_->setChecked(doc.flipped);
-    offset_->setValue(qRound(doc.cutPosition * 1000));
-    invert_->setEnabled(doc.basePlane.has_value());
-    offset_->setEnabled(doc.basePlane.has_value() && doc.cutRange.second > doc.cutRange.first);
-    for (int i = 0; i < 3; ++i) {
-        cutAxes_[i]->setEnabled(doc.scene != nullptr);
-        cutAxes_[i]->setChecked(doc.basePlane && std::abs(doc.basePlane->normal[i]) > 0.99999f);
+    for (int pane = 0; pane < 2; ++pane) {
+        auto &section = sectionUi_[pane];
+        const auto &model = documents_[pane];
+        const bool ready = modelReady(pane);
+        const bool hasCut = ready && model.basePlane.has_value();
+        section.select->setChecked(pickFor(pane) == Pick::Section);
+        section.select->setEnabled(ready);
+        section.clear->setEnabled(!model.loading && (!split_ || ready));
+        section.invert->setChecked(model.flipped);
+        section.offset->setValue(qRound(model.cutPosition * 1000));
+        section.invert->setEnabled(hasCut);
+        section.offset->setEnabled(hasCut && model.cutRange.second > model.cutRange.first);
+        for (int axis = 0; axis < 3; ++axis) {
+            section.axes[axis]->setEnabled(ready);
+            section.axes[axis]->setChecked(model.basePlane && std::abs(model.basePlane->normal[axis]) > 0.99999f);
+        }
+        section.inspector->setVisible(panel_ == Panel::Section && (pane == 0 || split_));
     }
-
-    inspector_->setVisible(panel_ == Panel::Section);
     for (int i = 0; i < int(measureUi_.size()); ++i) {
         const bool shown = panel_ == Panel::Measure && (i == 0 || split_);
         measureUi_[i].inspector->setVisible(shown);
@@ -1748,7 +1826,7 @@ void ViewerWindow::refreshUi()
     unit_->setText(unit.isEmpty() ? QStringLiteral("—") : unit);
     unit_->setToolTip(unitHint(side));
     unit_->setAccessibleName(tr("Unit") + QStringLiteral(" · ") + unitHint(side));
-    unit_->setEnabled(doc.scene != nullptr);
+    unit_->setEnabled(doc.scene && !doc.loading);
 
     for (int i = 0; i < 2; ++i) {
         auto &pane = panes_[i];
@@ -1757,13 +1835,15 @@ void ViewerWindow::refreshUi()
         pane.selectModel->setVisible(split_ && pendingModelAction_.has_value());
         if (pendingModelAction_) {
             pane.selectModel->setEnabled(canUseModel(i, *pendingModelAction_));
-            const auto slicer = pendingModelAction_->slicer;
-            pane.selectModel->setToolTip(slicer ? tr("Open in %1").arg(slicers_[*slicer].name) : tr("Export model"));
+            const auto *slicer = slicerById(pendingModelAction_->slicerId);
+            const auto action = slicer ? tr("Open in %1").arg(slicer->name) : tr("Export");
+            caption(pane.selectModel, action);
         }
         if (show && panel_ == Panel::Stats)
             refreshStats(i);
         statsUi_[i].inspector->setVisible(show && panel_ == Panel::Stats);
         pane.parts->setVisible(show && model.scene && model.scene->parts);
+        pane.parts->setEnabled(!model.loading);
         pane.placeholder->setVisible(show && (!model.scene || model.loading || !model.error.isEmpty()));
         pane.open->setVisible(!model.scene && !model.loading);
         const auto status = model.loading ? tr("Opening…") : !model.error.isEmpty() ? model.error
@@ -1780,13 +1860,13 @@ void ViewerWindow::refreshStats(int side)
 {
     const auto &doc = documents_[side];
     auto &ui = statsUi_[side];
-    const bool ready = doc.scene && doc.stats;
+    const bool ready = !doc.loading && doc.stats.has_value();
     const bool showMesh = ready && !doc.stats->cad;
     ui.title->setText(split_ ? tr("Model Statistics") :
         doc.scene && !doc.scene->isCad ? tr("Mesh Statistics") : tr("3D Model Statistics"));
     ui.status->setVisible(!ready);
     if (!ready)
-        ui.status->setText(doc.scene ? tr("Calculating…") : tr("No model"));
+        ui.status->setText(doc.loading ? tr("Loading…") : doc.scene ? tr("Calculating…") : tr("No model"));
     ui.headings[0]->setVisible(ready);
     ui.headings[1]->setVisible(ready);
     ui.headings[2]->setVisible(showMesh);
@@ -1840,22 +1920,31 @@ void ViewerWindow::refreshStats(int side)
 
 void ViewerWindow::setPanel(Panel panel)
 {
-    pendingModelAction_.reset();
-    const auto next = panel_ == panel ? Panel::None : panel;
-    if (next != panel_) {
-        panel_ = next;
-        inspector_->verticalScrollBar()->setValue(0);
-        if (next == Panel::Measure)
+    setPendingModelAction(std::nullopt);
+    if (settingsOpen_)
+        setSettingsOpen(false);
+    if (panel != panel_) {
+        if (panel_ == Panel::Section)
+            for (int side : {0, 1})
+                clearCut(side);
+        panel_ = panel;
+        if (panel == Panel::Section) {
+            for (int side = 0; side < 2; ++side) {
+                documents_[side].sectionPicking = true;
+                sectionUi_[side].inspector->verticalScrollBar()->setValue(0);
+            }
+        }
+        if (panel == Panel::Measure)
             for (auto &ui : measureUi_)
                 ui.inspector->verticalScrollBar()->setValue(0);
-        setPick(next == Panel::Measure ? Pick::Measure : next == Panel::Section ? Pick::Section : Pick::None);
-        if (next == Panel::Stats) {
+        if (panel == Panel::Stats) {
             for (int side = 0; side < (split_ ? 2 : 1); ++side) {
                 statsUi_[side].inspector->verticalScrollBar()->setValue(0);
                 computeStats(side);
             }
         }
     }
+    setPick(panel == Panel::Measure ? Pick::Measure : panel == Panel::Section ? Pick::Section : Pick::None);
     refreshUi();
     refreshDimensions();
 }
@@ -1982,13 +2071,21 @@ void ViewerWindow::chooseSurfaceColor()
 
 void ViewerWindow::setSettingsOpen(bool open)
 {
+    if (settingsOpen_ == open) {
+        refreshUi();
+        return;
+    }
+    if (open)
+        setPanel(Panel::None);
     settingsOpen_ = open;
     settingsBackdrop_->setVisible(open);
     settingsOverlay_->setVisible(open);
-    if (open)
+    if (open) {
         settingsOverlay_->verticalScrollBar()->setValue(0);
-    else
+        settingsClose_->setFocus(Qt::OtherFocusReason);
+    } else {
         tools_[0]->setFocus(Qt::OtherFocusReason);
+    }
     refreshUi();
 }
 
@@ -2024,11 +2121,16 @@ bool ViewerWindow::eventFilter(QObject *watched, QEvent *event)
         refreshDimensions();
     }
     if (event->type() == QEvent::LayoutRequest && notice_
-        && (watched == inspector_->widget() || watched == statsUi_[0].inspector->widget()
+        && (watched == sectionUi_[0].inspector->widget() || watched == sectionUi_[1].inspector->widget()
+            || watched == statsUi_[0].inspector->widget()
             || watched == statsUi_[1].inspector->widget() || watched == settingsOverlay_->widget()
             || watched == measureUi_[0].inspector->widget() || watched == measureUi_[1].inspector->widget())
         && static_cast<QWidget *>(watched)->isVisible() && !overlayLayoutTimer_.isActive())
         overlayLayoutTimer_.start();
+    if (panel_ == Panel::Section && event->type() == QEvent::MouseButtonPress)
+        for (int side = 0; side < (split_ ? 2 : 1); ++side)
+            if (watched == sectionUi_[side].offset || watched == sectionUi_[side].inspector->widget())
+                view_->activate(side);
     if (panel_ == Panel::Measure && (event->type() == QEvent::FocusIn || event->type() == QEvent::MouseButtonPress))
         for (int side = 0; side < (split_ ? 2 : 1); ++side) {
             const auto &ui = measureUi_[side];
@@ -2092,10 +2194,10 @@ void ViewerWindow::showUnits()
 {
     const auto side = view_->activeSide();
     const auto &doc = documents_[side];
-    if (!doc.scene)
+    if (!doc.scene || doc.loading)
         return;
     const bool unitless = doc.scene->unit.isEmpty();
-    const auto token = doc.cancel;
+    const auto token = doc.modelLoad;
     QMenu menu(stage_);
     menu.setObjectName(QStringLiteral("unitDropdown"));
     ui::prepareDropdown(menu);
@@ -2107,7 +2209,7 @@ void ViewerWindow::showUnits()
         action->setCheckable(true);
         action->setChecked(u == doc.unitOverride);
         connect(action, &QAction::triggered, this, [this, side, token, u] {
-            if (documents_[side].cancel != token)
+            if (documents_[side].modelLoad != token || documents_[side].loading || (side == 1 && !split_))
                 return;
             documents_[side].unitOverride = u;
             refreshUi();
@@ -2166,12 +2268,12 @@ void ViewerWindow::refreshMeasureUi(int side)
 
     const auto single = state.first ? measure(*state.first) : std::nullopt;
     const bool assembling = !state.circlePoints.empty();
-    const auto result = state.first ? single : assembling ? std::nullopt : state.result;
+    const auto result = state.first ? single : assembling || doc.loading ? std::nullopt : state.result;
     QString prompt;
-    if (!doc.scene)
-        prompt = tr("No model");
-    else if (doc.loading)
+    if (doc.loading)
         prompt = tr("Loading…");
+    else if (!doc.scene)
+        prompt = tr("No model");
     else if (state.notice == MeasureNotice::NoMatch)
         prompt = tr("No matching feature here.");
     else if (state.notice == MeasureNotice::Incompatible)
@@ -2189,7 +2291,7 @@ void ViewerWindow::refreshMeasureUi(int side)
     QStringList features;
     if (state.first)
         features << measurementFeatureName(*state.first);
-    else if (!assembling)
+    else if (!assembling && !doc.loading)
         for (const auto &feature : state.completed)
             if (feature)
                 features << measurementFeatureName(*feature);
@@ -2229,7 +2331,7 @@ void ViewerWindow::refreshMeasureUi(int side)
     ui.value->setVisible(!values.isEmpty());
     ui.finish->setVisible(single.has_value() && !assembling);
     ui.finish->setEnabled(single.has_value() && !assembling);
-    ui.clear->setVisible(state.first || assembling || state.result);
+    ui.clear->setVisible(!doc.loading && (state.first || assembling || state.result));
 }
 
 void ViewerWindow::refreshDimensions()
@@ -2247,7 +2349,7 @@ void ViewerWindow::refreshDimensions()
         std::vector<ui::Dimension::Path> paths;
         std::vector<ui::Dimension::Marker> markers;
         std::vector<ui::Dimension::Label> labels;
-        if (panel_ == Panel::Measure && (side == 0 || split_)) {
+        if (panel_ == Panel::Measure && (side == 0 || split_) && !doc.loading) {
             const auto clip = currentPlane(side);
             const auto visible = [&](const MeasureFeature &feature) {
                 return std::ranges::all_of(feature.sources, [&](const auto &source) {
@@ -2286,15 +2388,6 @@ void ViewerWindow::refreshDimensions()
                 const auto text = [&](MeasureKind kind, double value) {
                     return measurementText(side, kind, value, result->approximate);
                 };
-                if (result->kind != MeasureKind::Angle) {
-                    const auto from = at(result->first), to = at(result->second);
-                    if (from != to)
-                        paths.push_back({QPolygonF{from, to}, ink});
-                    markers.push_back({from, ink});
-                    if (from != to)
-                        markers.push_back({to, ink});
-                    labels.push_back({(from + to) * 0.5, text(result->kind, result->value)});
-                }
                 if (const auto &angle = result->angleGeometry) {
                     const auto size = view_->pickTolerance(side) * 5;
                     const auto anchor = at(angle->anchor);
@@ -2306,10 +2399,26 @@ void ViewerWindow::refreshDimensions()
                         arc.push_back(end(((1 - t) * angle->first + t * angle->second).normalized(), 0.65f));
                     }
                     paths.push_back({std::move(arc), ink});
-                    labels.push_back({end((angle->first + angle->second).normalized(), 1.05f),
-                                      text(MeasureKind::Angle, result->angleDegrees.value_or(result->value))});
+                    labels.push_back({end((angle->first + angle->second).normalized(), 0.65f),
+                                      text(MeasureKind::Angle, result->angleDegrees.value_or(result->value)), anchor});
+                }
+                if (result->kind != MeasureKind::Angle) {
+                    const auto from = at(result->first), to = at(result->second);
+                    const auto gap = to - from;
+                    if (!result->angleGeometry || QPointF::dotProduct(gap, gap) >= 0.25) {
+                        if (from != to)
+                            paths.push_back({QPolygonF{from, to}, ink});
+                        markers.push_back({from, ink});
+                        if (from != to)
+                            markers.push_back({to, ink});
+                        labels.push_back({(from + to) * 0.5, text(result->kind, result->value)});
+                    }
                 }
             }
+            if (state.hover && visible(*state.hover))
+                if (const auto preview = measure(*state.hover))
+                    labels.push_back({at(state.hover->snapPoint.value_or(state.hover->anchor)),
+                                      measurementText(side, preview->kind, preview->value, preview->approximate)});
         }
         const auto inspector = measureUi_[side].inspector->geometry().translated(-rect.topLeft());
         overlay.setData(colors_, std::move(paths), std::move(markers), std::move(labels), inspector);
@@ -2396,6 +2505,8 @@ void ViewerWindow::setPartVisible(int side, const QTreeWidgetItem &item, bool vi
     doc.visibility = std::move(mask);
     const auto &state = doc.measure;
     const auto hidden = [&](const MeasureFeature &feature) {
+        if (feature.kind == FeatureKind::Plane && feature.sources.empty())
+            return true;
         return std::ranges::any_of(feature.sources, [&](const auto &source) {
             return !visibleInstance(doc.visibility.get(), source.instance);
         });
@@ -2405,7 +2516,8 @@ void ViewerWindow::setPartVisible(int side, const QTreeWidgetItem &item, bool vi
         resetMeasurement(side, clearResult);
     else
         invalidatePick(side);
-    view_->setInstances(side, doc.visibility, doc.selected);
+    resetFaceTargets(side);
+    view_->setVisibility(side, doc.visibility);
     if (doc.basePlane)
         updateCut(side);
     invalidateStats(side);
@@ -2415,19 +2527,4 @@ void ViewerWindow::setPartVisible(int side, const QTreeWidgetItem &item, bool vi
     refreshDimensions();
 }
 
-void ViewerWindow::selectPart(int side, const QTreeWidgetItem *item)
-{
-    auto &doc = documents_[side];
-    if (item && doc.scene) {
-        const auto [first, end] = range(*item);
-        auto mask = std::make_shared<InstanceMask>(doc.scene->instances.size(), 0);
-        std::fill(mask->begin() + first, mask->begin() + end, 1);
-        doc.selected = std::move(mask);
-        view_->activate(side);
-    } else {
-        doc.selected.reset();
-    }
-    view_->setInstances(side, doc.visibility, doc.selected);
-    refreshDimensions();
-}
 }

@@ -43,15 +43,18 @@ public:
     void setClip(int side, std::optional<Plane> clip);
     void setContour(int side, std::vector<QVector3D> points);
     void setMeasureHighlights(int side, std::vector<MeasureHighlight> highlights);
+    void setFaceTargets(int side, std::shared_ptr<const std::vector<FaceTarget>> targets);
+    void setFaceTargetHover(int side, std::optional<std::size_t> index);
+    std::optional<std::pair<std::size_t, QVector3D>> faceTargetAt(int side, Ray ray) const;
     ui::MeasurementInk measurementInk(int side, const std::vector<MeasureSource> &sources) const;
-    void setFaceHover(int side, std::vector<QVector3D> triangles, QColor color = ui::lightFaceHover);
-    void setPicking(bool enabled);
+    void setPicking(std::array<bool, 2> enabled);
+    void setModelSelection(bool enabled);
+    void setModelHover(int side, bool hovered);
     void setSplit(bool enabled);
     void setLinked(bool enabled);
     void setColors(const ui::Colors &colors);
     void setDefaultSurfaceColor(QColor color);
-    void setInstances(int side, std::shared_ptr<const InstanceMask> visibility,
-                      std::shared_ptr<const InstanceMask> selection);
+    void setVisibility(int side, std::shared_ptr<const InstanceMask> visibility);
     void orient(int side, QVector3D towardViewer, bool animated = false);
     void orientActive(QVector3D towardViewer);
     void orbitFromCube(QPointF delta);
@@ -104,11 +107,12 @@ private:
         float radius = 1;
         Camera camera;
         std::optional<Plane> clip;
-        std::shared_ptr<const InstanceMask> visibility, selection;
-        std::vector<QVector3D> contour, faceHover;
+        std::shared_ptr<const InstanceMask> visibility;
+        std::vector<QVector3D> contour;
         std::vector<MeasureHighlight> measureHighlights;
+        std::shared_ptr<const std::vector<FaceTarget>> faceTargets;
+        std::optional<std::size_t> faceTargetHover;
         std::vector<QVector3D> navigationPoints;
-        QColor faceHoverColor = ui::lightFaceHover;
         std::uint64_t lineRevision = 0;
     };
 
@@ -118,6 +122,7 @@ private:
     std::array<QVariantAnimation, 2> snapAnimations_;
     std::array<Camera, 2> snapFrom_, snapTo_;
     void animateCamera(int side, const Camera &target);
+    void stopCameraAnimation(int side);
     QPointF lastMouse_;
     std::optional<QPointF> pickPress_;
     struct SpaceMouseStep {
@@ -139,7 +144,9 @@ private:
     int active_ = 0;
     bool split_ = false;
     bool linked_ = true;
-    bool picking_ = false;
+    std::array<bool, 2> picking_{};
+    bool modelSelection_ = false;
+    int modelHoverSide_ = -1;
     int hoverSide_ = -1, dragSide_ = 0;
     bool error_ = false;
     bool diagnostics_ = false;

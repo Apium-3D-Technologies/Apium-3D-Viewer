@@ -55,7 +55,7 @@ public:
     explicit Dimension(QWidget *parent);
     struct Path { QPolygonF points; MeasurementInk ink; };
     struct Marker { QPointF position; MeasurementInk ink; bool hover = false; };
-    struct Label { QPointF position; QString text; };
+    struct Label { QPointF position; QString text; std::optional<QPointF> awayFrom; };
     void setData(const Colors &colors, std::vector<Path> paths, std::vector<Marker> markers, std::vector<Label> labels,
                  QRect inspector);
 protected:

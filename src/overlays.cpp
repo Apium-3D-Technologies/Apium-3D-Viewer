@@ -13,7 +13,7 @@
 
 namespace apium::ui {
 namespace {
-void drawIcon(QPainter &p, Icon shape, const QColor &baseColor)
+void drawIcon(QPainter &p, Icon shape)
 {
     const auto line = [&](qreal x, qreal y, qreal u, qreal v) { p.drawLine(QPointF(x,y), QPointF(u,v)); };
     const auto poly = [&](std::initializer_list<QPointF> points) { p.drawPolyline(QPolygonF(points)); };
@@ -55,31 +55,17 @@ void drawIcon(QPainter &p, Icon shape, const QColor &baseColor)
         rect(2,5,8,14);
         rect(14,5,8,14);
         break;
-    case Icon::SolidModel: {
-        p.save();
-        auto face = [&](qreal opacity, std::initializer_list<QPointF> points) {
-            auto fill = baseColor;
-            fill.setAlphaF(opacity);
-            p.setBrush(fill);
-            p.drawPolygon(QPolygonF(points));
-        };
-        face(0.9, {{12,2},{22,7},{12,12},{2,7}});
-        face(0.55, {{2,7},{12,12},{12,22},{2,17}});
-        face(0.28, {{12,12},{22,7},{22,17},{12,22}});
-        p.restore();
+    case Icon::SolidModel:
+        cube();
         break;
-    }
     case Icon::MeshModel:
         poly({{12,2},{23,21},{1,21},{12,2}});
         poly({{6.5,11.5},{17.5,11.5},{12,21},{6.5,11.5}});
         break;
     case Icon::XrayModel:
-        cube();
         p.save();
-        p.setPen(QPen(p.pen().color(), 1.3, Qt::DotLine, Qt::FlatCap));
-        line(12,2,12,12);
-        line(12,12,3,17);
-        line(12,12,21,17);
+        p.setPen(QPen(p.pen().color(), 1.3, Qt::DotLine, Qt::RoundCap, Qt::RoundJoin));
+        cube();
         p.restore();
         break;
     case Icon::ChevronDown:
@@ -188,7 +174,7 @@ QIcon icon(Icon shape, const Colors &colors, int size, bool accentWhenChecked)
                 const auto baseColor = mode == QIcon::Disabled ? colors.secondary : colors.text;
                 const bool accented = mode != QIcon::Disabled && accentWhenChecked && state == QIcon::On;
                 painter.setPen(QPen(accented ? accent : baseColor, 1.55, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-                drawIcon(painter, shape, baseColor);
+                drawIcon(painter, shape);
                 painter.end();
                 result.addPixmap(pixmap, mode, state);
             }
@@ -347,7 +333,6 @@ int OrientationCube::tileAt(QPointF point) const
 void OrientationCube::hoverAt(QPointF position)
 {
     hovered_ = position;
-    setCursor(tileAt(position) >= 0 ? (sectionPicking_ ? Qt::CrossCursor : Qt::OpenHandCursor) : Qt::ArrowCursor);
     update();
 }
 
@@ -363,7 +348,6 @@ void OrientationCube::mouseMoveEvent(QMouseEvent *event)
     if (!moving_ && (position - pressPosition_).manhattanLength() < QApplication::startDragDistance())
         return;
     moving_ = true;
-    setCursor(Qt::ClosedHandCursor);
     const auto delta = position - lastPosition_;
     lastPosition_ = position;
     if (dragged && !delta.isNull())
@@ -498,6 +482,16 @@ void Dimension::paintEvent(QPaintEvent *)
                          std::clamp(qRound(y), 0, std::max(0, height()-h)), w, h);
         };
         auto box = boxAt(x, at.y() - h - 9);
+        if (label.awayFrom) {
+            const auto offset = at - *label.awayFrom;
+            const auto length = std::hypot(offset.x(), offset.y());
+            if (length >= 1) {
+                const auto outward = offset / length;
+                const auto margin = (w * std::abs(outward.x()) + h * std::abs(outward.y())) * 0.5 + 5;
+                const auto center = at + outward * margin;
+                box = boxAt(qRound(center.x() - w * 0.5), center.y() - h * 0.5);
+            }
+        }
         const auto overlaps = [&](const QRect &candidate) {
             return std::ranges::any_of(occupied, [&](const QRect &seen) { return seen.intersects(candidate); });
         };

@@ -19,6 +19,7 @@
 #include <cmath>
 #include <cstring>
 #include <numbers>
+#include <ranges>
 #include <utility>
 
 namespace apium {
@@ -65,7 +66,7 @@ constexpr int wirePass = 2;
 constexpr int overlayPass = 3;
 constexpr int planePass = 4;
 constexpr int highlightPass = 5;
-constexpr int facePass = 6;
+constexpr int faceTargetPass = 6;
 constexpr int stackBelowWidth = 960;
 
 struct alignas(16) Uniform {
@@ -136,8 +137,9 @@ struct GpuLines {
     std::vector<Vertex> vertices;
     std::vector<HighlightVertex> highlights;
     std::vector<std::pair<quint32, quint32>> highlightRanges;
+    std::vector<std::pair<quint32, quint32>> targetRanges;
     std::unique_ptr<QRhiBuffer> buffer, highlightBuffer;
-    quint32 contour = 0, plane = 0, planeOutline = 0, face = 0;
+    quint32 contour = 0, plane = 0, planeOutline = 0;
     std::uint64_t revision = std::numeric_limits<std::uint64_t>::max();
 };
 
@@ -158,7 +160,7 @@ struct Viewport::Graphics {
     QRhiRenderPassDescriptor *pass = nullptr;
     std::unique_ptr<QRhiBuffer> uniforms;
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
-    std::array<std::unique_ptr<QRhiGraphicsPipeline>, facePass + 1> pipelines;
+    std::array<std::unique_ptr<QRhiGraphicsPipeline>, faceTargetPass + 1> pipelines;
     QShader vertexShader, highlightShader, fragmentShader;
     std::vector<GpuScene> cache;
     std::array<GpuLines, 2> lines;
@@ -225,12 +227,12 @@ struct Viewport::Graphics {
         candidate->setShaderResourceBindings(bindings.get());
         candidate->setRenderPassDescriptor(pass);
         candidate->setCullMode(QRhiGraphicsPipeline::None);
-        candidate->setDepthTest(i == solidPass || i == wirePass || i == planePass || i == facePass);
+        candidate->setDepthTest(i == solidPass || i == wirePass || i == planePass || i == faceTargetPass);
         candidate->setDepthWrite(i == solidPass);
         candidate->setDepthOp(QRhiGraphicsPipeline::LessOrEqual);
         if (i == wirePass || i == overlayPass)
             candidate->setTopology(QRhiGraphicsPipeline::Lines);
-        if (i == xrayPass || i == planePass) {
+        if (i == xrayPass || i == planePass || i == faceTargetPass) {
             QRhiGraphicsPipeline::TargetBlend blend;
             blend.enable = true;
             blend.srcColor = QRhiGraphicsPipeline::SrcAlpha;
@@ -306,8 +308,15 @@ struct Viewport::Graphics {
             gpu.plane = 6;
             gpu.planeOutline = 8;
         }
-        append(view.faceHover);
-        gpu.face = quint32(view.faceHover.size());
+        gpu.targetRanges.clear();
+        if (view.faceTargets) {
+            for (const auto &target : *view.faceTargets) {
+                const auto first = quint32(gpu.vertices.size());
+                for (std::size_t i = 2; i < target.polygon.size(); ++i)
+                    append(std::array{target.polygon.front(), target.polygon[i - 1], target.polygon[i]});
+                gpu.targetRanges.emplace_back(first, quint32(gpu.vertices.size()) - first);
+            }
+        }
         gpu.buffer = upload(*rhi, updates, QRhiBuffer::VertexBuffer, gpu.vertices.data(),
                             int(gpu.vertices.size() * sizeof(Vertex)));
         gpu.highlights.clear();
@@ -350,6 +359,8 @@ Viewport::Viewport(bool diagnostics) : graphics_(std::make_unique<Graphics>()), 
             if (cameraUpdated)
                 cameraUpdated();
             update();
+        });
+        connect(&animation, &QVariantAnimation::finished, this, [this] {
         });
     }
     if (diagnostics_)
@@ -409,14 +420,13 @@ void Viewport::initialize(QRhiCommandBuffer *)
 
 void Viewport::setScene(int side, std::shared_ptr<const Scene> scene, bool keepCamera)
 {
-    snapAnimations_[side].stop();
+    stopCameraAnimation(side);
     views_[side].scene = std::move(scene);
     if (!keepCamera) {
         if (side == active_)
             clearSpaceMouseMotion();
         auto &view = views_[side];
         view.visibility.reset();
-        view.selection.reset();
         view.center = view.scene ? view.scene->bounds.center() : QVector3D{};
         view.radius = radius(view.scene.get());
         const auto &other = views_[1 - side];
@@ -469,6 +479,58 @@ void Viewport::setMeasureHighlights(int side, std::vector<MeasureHighlight> high
     update();
 }
 
+void Viewport::setFaceTargets(int side, std::shared_ptr<const std::vector<FaceTarget>> targets)
+{
+    auto &view = views_[side];
+    if (view.faceTargets == targets)
+        return;
+    view.faceTargets = std::move(targets);
+    view.faceTargetHover.reset();
+    ++view.lineRevision;
+    update();
+}
+
+void Viewport::setFaceTargetHover(int side, std::optional<std::size_t> index)
+{
+    auto &hover = views_[side].faceTargetHover;
+    if (hover != index) {
+        hover = index;
+        update();
+    }
+}
+
+std::optional<std::pair<std::size_t, QVector3D>> Viewport::faceTargetAt(int side, Ray ray) const
+{
+    const auto &view = views_[side];
+    if (!view.faceTargets)
+        return {};
+    std::optional<std::pair<std::size_t, QVector3D>> hit;
+    float nearest = std::numeric_limits<float>::max();
+    for (std::size_t index = 0; index < view.faceTargets->size(); ++index) {
+        const auto &target = (*view.faceTargets)[index];
+        const auto facing = QVector3D::dotProduct(ray.direction, target.plane.normal);
+        if (facing >= -0.0001f)
+            continue;
+        const auto distance = -target.plane.distance(ray.origin) / facing;
+        if (distance < 0 || distance >= nearest)
+            continue;
+        const auto point = ray.origin + distance * ray.direction;
+        if (view.clip && view.clip->distance(point) > view.radius * 1e-6f)
+            continue;
+        const auto &polygon = target.polygon;
+        const auto inside = [&](std::size_t i) {
+            const auto edge = polygon[(i + 1) % polygon.size()] - polygon[i];
+            const auto cross = QVector3D::crossProduct(edge, point - polygon[i]);
+            return QVector3D::dotProduct(cross, target.plane.normal) >= -view.radius * view.radius * 1e-7f;
+        };
+        if (std::ranges::all_of(std::views::iota(std::size_t{0}, polygon.size()), inside)) {
+            nearest = distance;
+            hit = std::pair(index, point);
+        }
+    }
+    return hit;
+}
+
 ui::MeasurementInk Viewport::measurementInk(int side, const std::vector<MeasureSource> &sources) const
 {
     const auto &view = views_[side];
@@ -478,8 +540,7 @@ ui::MeasurementInk Viewport::measurementInk(int side, const std::vector<MeasureS
     const auto scene = rgbVector(colors_.scene);
     QVector3D sample;
     for (const auto &source : sources) {
-        const auto color = !split_ && view.selection && visibleInstance(view.selection.get(), source.instance)
-            ? rgbVector(colors_.active) : source.color + source.fallbackWeight * rgbVector(defaultSurfaceColor_);
+        const auto color = source.color + source.fallbackWeight * rgbVector(defaultSurfaceColor_);
         auto normal = source.normal;
         if (QVector3D::dotProduct(normal, axes.towardViewer) < 0)
             normal = -normal;
@@ -492,35 +553,47 @@ ui::MeasurementInk Viewport::measurementInk(int side, const std::vector<MeasureS
     }
     return ui::measurementContrast(sources.empty() ? scene : sample / float(sources.size()));
 }
-void Viewport::setFaceHover(int side, std::vector<QVector3D> triangles, QColor color)
-{
-    if (triangles.empty() && views_[side].faceHover.empty())
-        return;
-    views_[side].faceHover = std::move(triangles);
-    views_[side].faceHoverColor = color;
-    ++views_[side].lineRevision;
-    update();
-}
-void Viewport::setPicking(bool enabled)
+void Viewport::setPicking(std::array<bool, 2> enabled)
 {
     if (picking_ == enabled)
         return;
     pickPress_.reset();
     picking_ = enabled;
     clearPickHover();
-    const auto at = mapFromGlobal(QCursor::pos());
-    setCursor(enabled && rect().contains(at) ? Qt::CrossCursor : Qt::ArrowCursor);
 }
+
+void Viewport::setModelSelection(bool enabled)
+{
+    if (modelSelection_ == enabled)
+        return;
+    modelSelection_ = enabled;
+    modelHoverSide_ = -1;
+    pickPress_.reset();
+    update();
+}
+
+void Viewport::setModelHover(int side, bool hovered)
+{
+    if (!modelSelection_ || hovered == (modelHoverSide_ == side))
+        return;
+    modelHoverSide_ = hovered ? side : -1;
+    update();
+}
+
 void Viewport::setSplit(bool enabled)
 {
     stopSnapping();
     clearSpaceMouseMotion();
+    pickPress_.reset();
+    clearPickHover();
     split_ = enabled;
     if (!split_)
         activate(0);
     constrainCamera(0);
     if (split_)
         constrainCamera(1);
+    if (cameraUpdated)
+        cameraUpdated();
     update();
 }
 void Viewport::setLinked(bool enabled)
@@ -534,14 +607,12 @@ void Viewport::setLinked(bool enabled)
 }
 void Viewport::setColors(const ui::Colors &colors) { colors_ = colors; update(); }
 void Viewport::setDefaultSurfaceColor(QColor color) { defaultSurfaceColor_ = color; update(); }
-void Viewport::setInstances(int side, std::shared_ptr<const InstanceMask> visibility,
-                            std::shared_ptr<const InstanceMask> selection)
+void Viewport::setVisibility(int side, std::shared_ptr<const InstanceMask> visibility)
 {
-    const bool visibilityChanged = views_[side].visibility != visibility;
+    if (views_[side].visibility == visibility)
+        return;
     views_[side].visibility = std::move(visibility);
-    views_[side].selection = std::move(selection);
-    if (visibilityChanged)
-        updateNavigationPoints(side);
+    updateNavigationPoints(side);
     update();
 }
 
@@ -555,7 +626,7 @@ void Viewport::orient(int side, QVector3D towardViewer, bool animated)
 {
     if (towardViewer.isNull())
         return;
-    snapAnimations_[side].stop();
+    stopCameraAnimation(side);
     towardViewer.normalize();
     const auto up = std::abs(towardViewer.z()) > 0.999f ? QVector3D(0, towardViewer.z(), 0) : worldUp;
     const auto right = QVector3D::crossProduct(up, towardViewer).normalized();
@@ -817,12 +888,11 @@ void Viewport::mousePressEvent(QMouseEvent *event)
     lastMouse_ = event->position();
     dragSide_ = side;
     pickPress_.reset();
-    if (picking_ && event->button() == Qt::LeftButton) {
+    if (picking_[side] && event->button() == Qt::LeftButton) {
         pickPress_ = lastMouse_;
         return;
     }
-    if (picking_)
-        clearPickHover();
+    clearPickHover();
     activate(side);
 }
 
@@ -832,13 +902,10 @@ void Viewport::mouseMoveEvent(QMouseEvent *event)
     auto delta = at - lastMouse_;
     lastMouse_ = at;
     const int side = paneAt(at);
-    const auto shape = picking_ ? Qt::CrossCursor : Qt::ArrowCursor;
-    if (cursor().shape() != shape)
-        setCursor(shape);
-    if (picking_ && !event->buttons()) {
+    if (!event->buttons()) {
         if (side != hoverSide_)
             clearPickHover();
-        if (faceRequested) {
+        if (picking_[side] && faceRequested) {
             hoverSide_ = side;
             faceRequested(side, rayAt(side, at), false);
         }
@@ -879,7 +946,10 @@ void Viewport::mouseReleaseEvent(QMouseEvent *event)
         || event->modifiers().testFlag(Qt::ShiftModifier)
         || (at - *start).manhattanLength() >= QApplication::startDragDistance())
         return;
-    activate(side);
+    if (modelSelection_ && side != hoverSide_)
+        clearPickHover();
+    if (!modelSelection_)
+        activate(side);
     hoverSide_ = side;
     faceRequested(side, rayAt(side, at), true);
 }
@@ -914,8 +984,13 @@ void Viewport::cameraChanged()
 
 void Viewport::stopSnapping()
 {
-    for (auto &animation : snapAnimations_)
-        animation.stop();
+    for (int side : {0, 1})
+        stopCameraAnimation(side);
+}
+
+void Viewport::stopCameraAnimation(int side)
+{
+    snapAnimations_[side].stop();
 }
 
 void Viewport::queueSpaceMouseMotion(QVector3D translation, QVector3D rotation)
@@ -1046,6 +1121,9 @@ void Viewport::render(QRhiCommandBuffer *commands)
         const auto vp = g.rhi->clipSpaceCorrMatrix() * viewProjection(side, paneRect(side));
         const auto axes = screenAxes(view.camera.rotation);
         const auto light = (-0.62f * axes.right + 0.68f * axes.up + 0.39f * axes.towardViewer).normalized();
+        const auto modelTint = modelSelection_
+            ? rgbVector(modelHoverSide_ == side ? ui::accent : ui::modelSelectionGray)
+            : QVector3D(-1, 0, 0);
         const auto uniforms = [&](const QMatrix4x4 &world, bool lit, bool clippable, float opacity, QVector3D tint) {
             Uniform result{};
             const auto mvp = vp * world;
@@ -1070,10 +1148,8 @@ void Viewport::render(QRhiCommandBuffer *commands)
                 continue;
             visible[side] = true;
             const bool xray = display_ == Display::Xray;
-            const auto color = !split_ && view.selection && visibleInstance(view.selection.get(), n)
-                ? rgbVector(colors_.active) : QVector3D(-1, 0, 0);
             draws.push_back({&mesh, nullptr, xray ? xrayPass : solidPass, side, mesh.indices, 0, false,
-                uniforms(instance.transform, true, true, xray ? 0.25f : 1.0f, color)});
+                uniforms(instance.transform, true, true, xray ? 0.25f : 1.0f, modelTint)});
         }
         if (display_ == Display::Mesh) {
             const auto ink = rgbVector(colors_.wire);
@@ -1085,18 +1161,26 @@ void Viewport::render(QRhiCommandBuffer *commands)
                 if (!mesh.vertices)
                     continue;
                 g.ensureEdges(mesh, view.scene->meshes[instance.mesh], *updates);
-                if (mesh.edges)
+                if (mesh.edges) {
+                    auto values = uniforms(instance.transform, false, true, 1, ink);
+                    if (!modelSelection_)
+                        values.options[0] = -2.0f;
                     draws.push_back({&mesh, nullptr, wirePass, side, mesh.edgeCount, 0, true,
-                        uniforms(instance.transform, false, true, 1, ink)});
+                        values});
+                }
             }
         }
         g.updateLines(side, view, *updates);
         auto &lines = g.lines[side];
         if (lines.buffer) {
-            if (lines.face)
-                draws.push_back({nullptr, &lines, facePass, side, lines.face,
-                    lines.contour + lines.plane + lines.planeOutline, false,
-                    uniforms({}, false, true, 1, rgbVector(view.faceHoverColor))});
+            for (std::size_t i = 0; i < lines.targetRanges.size(); ++i) {
+                if (QVector3D::dotProduct((*view.faceTargets)[i].plane.normal, axes.towardViewer) <= 0.0001f)
+                    continue;
+                const auto [first, count] = lines.targetRanges[i];
+                const float opacity = view.faceTargetHover == i ? 0.68f : 0.32f;
+                draws.push_back({nullptr, &lines, faceTargetPass, side, count, first, false,
+                    uniforms({}, false, true, opacity, rgbVector(ui::faceTarget))});
+            }
             if (lines.plane)
                 draws.push_back({nullptr, &lines, planePass, side, lines.plane, lines.contour,
                     false, uniforms({}, false, false, 0.16f, rgbVector(ui::accent))});

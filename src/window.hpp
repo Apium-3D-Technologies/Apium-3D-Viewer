@@ -42,6 +42,7 @@ Q_SIGNALS:
     void modelFramePresented(int side, const QString &path);
 
 protected:
+    void closeEvent(QCloseEvent *) override;
     void dragEnterEvent(QDragEnterEvent *) override;
     void dropEvent(QDropEvent *) override;
     void changeEvent(QEvent *) override;
@@ -49,11 +50,11 @@ protected:
 
 private:
     enum class Panel { None, Section, Measure, Stats };
-    enum class Pick { None, Section, Align, Measure };
+    enum class Pick { None, Section, Align, Measure, Model };
     enum class Resolution { Adaptive, Medium, High };
     enum class Theme { Dark, Light, System };
     struct ModelAction {
-        std::optional<std::size_t> slicer;
+        QString slicerId;
     };
     struct PickRequest {
         Ray ray;
@@ -63,6 +64,7 @@ private:
         std::uint64_t version, hoverVersion;
         MeasureFilter filter = MeasureFilter::Auto;
         std::optional<MeasureFeature> reference;
+        std::optional<std::pair<std::size_t, QVector3D>> faceTarget;
     };
 
     enum class MeasureNotice { None, NoMatch, Incompatible, InvalidCircle };
@@ -82,7 +84,7 @@ private:
     struct Document {
         QString path;
         QString pendingPath, error, unitOverride;
-        std::shared_ptr<const InstanceMask> visibility, selected;
+        std::shared_ptr<const InstanceMask> visibility;
         MeasureState measure;
         std::optional<Statistics> stats;
         std::size_t visibleCount = 0;
@@ -90,17 +92,19 @@ private:
         bool loading = false, preview = false;
         std::shared_ptr<const Scene> scene;
         std::shared_ptr<const Scene> refinement;
-        Cancel cancel;
+        Cancel modelLoad, pendingLoad;
+        Cancel faceTargetCancel;
+        std::shared_ptr<const std::vector<FaceTarget>> faceTargets;
         std::optional<Plane> basePlane;
         std::pair<float, float> cutRange{};
         float cutPosition = 0.5f;
         std::optional<PickRequest> pendingPick;
         std::vector<double> frameTimes, gpuTimes;
-        QElapsedTimer loadClock;
+        QElapsedTimer loadClock, pendingLoadClock;
         QTimer contourTimer, pickTimer, refinementTimer;
         std::uint64_t cutVersion = 0, pickVersion = 0, hoverVersion = 0, statsVersion = 0;
-        bool flipped = false, firstFrame = false;
-        bool pickRunning = false, pickCommitting = false, displayingLoad = false;
+        bool cutPositiveSide = false, flipped = false, sectionPicking = false, firstFrame = false;
+        bool pickRunning = false, pickCommitting = false;
         bool cutRunning = false, cutPending = false;
         double firstFrameMs = 0, processFrameMs = 0, importMs = 0, tessellationMs = 0;
         double uploadMs = 0, gpuSetupMs = 0;
@@ -117,6 +121,7 @@ private:
     Viewport *view_ = nullptr;
     bool split_ = false, mouseStarted_ = false, compact_ = false;
     bool syncingUi_ = false, exporting_ = false;
+    bool closeAfterExport_ = false;
     bool settingsOpen_ = false;
     Panel panel_ = Panel::None;
     Pick pick_ = Pick::None;
@@ -133,7 +138,6 @@ private:
     QWidget *stage_ = nullptr, *divider_ = nullptr;
     QFrame *toolbar_ = nullptr;
     QFrame *displayTools_ = nullptr;
-    QScrollArea *inspector_ = nullptr;
     QWidget *settingsBackdrop_ = nullptr;
     QScrollArea *settingsOverlay_ = nullptr;
     ui::OrientationCube *cube_ = nullptr;
@@ -142,12 +146,15 @@ private:
     QTimer noticeTimer_, overlayLayoutTimer_;
     std::array<QToolButton *, 7> tools_{};
     std::array<QToolButton *, 3> displayModes_{};
-    std::vector<QToolButton *> slicerTools_;
     QToolButton *slicerOverflow_ = nullptr;
     std::vector<SlicerApplication> slicers_;
     QStringList shownSlicers_;
-    std::vector<QLabel *> slicerLogos_;
-    QLabel *sectionTitle_ = nullptr;
+    struct SlicerControls {
+        QToolButton *tool;
+        QWidget *row;
+        QLabel *logo;
+    };
+    std::vector<SlicerControls> slicerControls_;
     QLabel *settingsTitle_ = nullptr;
     QToolButton *settingsClose_ = nullptr;
     QGridLayout *settingsCardsLayout_ = nullptr;
@@ -165,10 +172,14 @@ private:
     QCheckBox *legacySpaceMouse_ = nullptr;
     QSlider *spaceMouseRotation_ = nullptr, *spaceMouseZoom_ = nullptr;
     QToolButton *surfaceColorSetting_ = nullptr;
-    std::array<QToolButton *, 3> cutAxes_{};
-    QLabel *offsetLabel_ = nullptr;
-    QSlider *offset_ = nullptr;
-    QToolButton *select_ = nullptr, *invert_ = nullptr, *clearSection_ = nullptr;
+    struct SectionUi {
+        QScrollArea *inspector = nullptr;
+        QLabel *title = nullptr, *offsetLabel = nullptr;
+        std::array<QToolButton *, 3> axes{};
+        QSlider *offset = nullptr;
+        QToolButton *select = nullptr, *invert = nullptr, *clear = nullptr;
+    };
+    std::array<SectionUi, 2> sectionUi_;
     enum Stat { BoxSize, BoxDiagonal, Area, Volume, Parts, CadSolids, CadFaces,
                 Meshes, UniqueMeshes, Vertices, Triangles, OpenMeshes, BoundaryEdges,
                 MeshesWithErrors, NonManifold, Winding, Degenerate, StatCount };
@@ -203,6 +214,11 @@ private:
     std::array<PaneUi, 2> panes_;
 
     void buildOverlays();
+    const SlicerApplication *slicerById(const QString &id) const;
+    void addSlicerControls(const SlicerApplication &app);
+    void layoutSlicerSettings(int columns);
+    void translateSlicerControls();
+    void styleSlicerControls();
     void translateUi();
     void styleUi();
     void layoutOverlays();
@@ -215,7 +231,6 @@ private:
     void rebuildParts(int side);
     void refreshParts(int side);
     void setPartVisible(int side, const QTreeWidgetItem &item, bool visible);
-    void selectPart(int side, const QTreeWidgetItem *item);
     void invalidateStats(int side, bool afterFrame = false);
     void updateRenderResolution();
     void computeStats(int side);
@@ -229,12 +244,17 @@ private:
     void showUnits();
     void handleFiles(int side, const QStringList &files);
     void setPick(Pick tool);
+    Pick pickFor(int side) const;
+    void setSectionPicking(int side, bool enabled);
     void invalidatePick(int side);
     bool measurementPending(int side) const;
     void resetMeasurement(int side, bool clearResult = false);
     void completeMeasurement(int side, Measurement result, std::optional<MeasureFeature> second = {});
     void acceptMeasure(int side, MeasureFeature feature);
-    void updatePickTarget();
+    void updateMeasurementProjection();
+    void updateFaceTargets(int side);
+    void resetFaceTargets(int side);
+    void acceptFace(int side, Plane plane, Pick tool);
     void updateMeasureLines(int side);
 
     void buildUi();
@@ -247,6 +267,7 @@ private:
     void setDisplay(Display mode);
     void chooseFile(int side);
     bool canUseModel(int side, ModelAction action) const;
+    void setPendingModelAction(std::optional<ModelAction> action);
     void requestModelAction(ModelAction action);
     void useModel(int side, ModelAction action);
     void chooseExport(int side);
@@ -255,7 +276,7 @@ private:
     void applyRefinement(int side);
     void setSplit(bool value);
     void clearCut(int side);
-    void axisCut(int axis);
+    void axisCut(int side, int axis);
     void setCutPlane(int side, Plane plane);
     std::optional<Plane> currentPlane(int side) const;
     void updateCut(int side);

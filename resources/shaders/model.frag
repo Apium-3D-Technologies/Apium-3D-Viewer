@@ -16,9 +16,11 @@ layout(std140, binding = 0) uniform Scene {
 } scene;
 
 void main() {
-    if (scene.options.x < -0.5 && mod(modelColor.r, 11.0) > 7.0)
+    if (scene.options.x == -1.0 && mod(modelColor.r, 11.0) > 7.0)
         discard;
     vec3 shadeColor = scene.tint.x < 0.0 ? modelColor : scene.tint.rgb;
+    if (scene.options.x == -2.0 && dot(modelColor, vec3(0.2126, 0.7152, 0.0722)) >= 0.77)
+        shadeColor = vec3(212.0, 4.0, 11.0) / 255.0;
     if (scene.options.x > 0.5) {
         vec3 normal = normalize(cross(dFdx(worldPosition), dFdy(worldPosition)));
         if (dot(normal, scene.view.xyz) < 0.0)

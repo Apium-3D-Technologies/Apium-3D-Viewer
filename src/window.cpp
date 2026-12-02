@@ -3,6 +3,7 @@
 #include "overlays.hpp"
 
 #include <QApplication>
+#include <QCloseEvent>
 #include <QComboBox>
 #include <QDebug>
 #include <QDir>
@@ -32,6 +33,7 @@
 #include <QUrl>
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -145,9 +147,14 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
 ViewerWindow::~ViewerWindow()
 {
     writeReport();
-    for (auto &document : documents_)
-        if (document.cancel)
-            *document.cancel = true;
+    for (auto &document : documents_) {
+        if (document.modelLoad)
+            *document.modelLoad = true;
+        if (document.pendingLoad)
+            *document.pendingLoad = true;
+        if (document.faceTargetCancel)
+            *document.faceTargetCancel = true;
+    }
     workers_.clear();
     workers_.waitForDone();
     qApp->removeTranslator(&translator_);
@@ -170,7 +177,10 @@ void ViewerWindow::buildUi()
     stage_->installEventFilter(this);
 
     new QShortcut(QKeySequence::Open, this, [this] { chooseFile(view_->activeSide()); });
-    new QShortcut(QKeySequence(Qt::Key_F), this, [this] { view_->fit(view_->activeSide()); });
+    new QShortcut(QKeySequence(Qt::Key_F), this, [this] {
+        if (!settingsOpen_)
+            view_->fit(view_->activeSide());
+    });
     const std::array views{
         QVector3D{}, QVector3D{0,-1,0}, QVector3D{0,1,0}, QVector3D{-1,0,0}, QVector3D{1,0,0},
         QVector3D{0,0,1}, QVector3D{0,0,-1}, QVector3D{1,-1,1}, QVector3D{-1,1,1}, QVector3D{1,1,1}
@@ -180,6 +190,8 @@ void ViewerWindow::buildUi()
         auto *shortcut = new QShortcut(this);
         shortcut->setKeys({QKeySequence(key), QKeySequence(QKeyCombination(Qt::KeypadModifier, key))});
         connect(shortcut, &QShortcut::activated, this, [this, direction = views[i]] {
+            if (settingsOpen_)
+                return;
             if (direction.isNull())
                 view_->fit(view_->activeSide(), true);
             else
@@ -190,27 +202,30 @@ void ViewerWindow::buildUi()
         if (settingsOpen_) {
             setSettingsOpen(false);
         } else if (pendingModelAction_) {
-            pendingModelAction_.reset();
+            setPendingModelAction(std::nullopt);
             refreshUi();
         } else if (panel_ == Panel::Measure && measurementPending(view_->activeSide())) {
             resetMeasurement(view_->activeSide());
             refreshUi();
-        } else if (panel_ == Panel::Measure && split_ && measurementPending(1 - view_->activeSide())) {
-            return;
-        } else if (pick_ == Pick::Section || pick_ == Pick::Align) {
+        } else if (pickFor(view_->activeSide()) == Pick::Section) {
+            setSectionPicking(view_->activeSide(), false);
+        } else if (pick_ == Pick::Align) {
             setPick(Pick::None);
         } else {
             setPanel(Panel::None);
         }
     });
-    view_->activated = [this](int) {
-        cube_->setOrientation(view_->orientation(view_->activeSide()));
+    view_->activated = [this](int side) {
+        cube_->setOrientation(view_->orientation(side));
         if (panel_ == Panel::Stats)
-            computeStats(view_->activeSide());
+            computeStats(side);
         refreshUi();
     };
     view_->cameraUpdated = [this] {
         cube_->setOrientation(view_->orientation(view_->activeSide()));
+        if (pendingModelAction_)
+            for (int side : {0, 1})
+                clearHover(side);
         if (pick_ == Pick::Measure) {
             for (int side = 0; side < (split_ ? 2 : 1); ++side) {
                 auto &state = documents_[side].measure;
@@ -312,48 +327,65 @@ void ViewerWindow::chooseFile(int side)
         open(side, path);
 }
 
+const SlicerApplication *ViewerWindow::slicerById(const QString &id) const
+{
+    const auto app = std::ranges::find(slicers_, id, &SlicerApplication::id);
+    return app == slicers_.end() ? nullptr : &*app;
+}
+
 bool ViewerWindow::canUseModel(int side, ModelAction action) const
 {
     const auto &doc = documents_[side];
     if (!doc.scene || doc.loading)
         return false;
-    if (action.slicer)
-        return !doc.path.isEmpty() && shownSlicers_.contains(slicers_[*action.slicer].id);
+    if (!action.slicerId.isEmpty())
+        return !doc.path.isEmpty() && shownSlicers_.contains(action.slicerId);
     return !exporting_ && (!doc.preview || doc.refinement);
+}
+
+void ViewerWindow::setPendingModelAction(std::optional<ModelAction> action)
+{
+    if (pendingModelAction_ || action)
+        for (int side : {0, 1})
+            invalidatePick(side);
+    pendingModelAction_ = action;
 }
 
 void ViewerWindow::requestModelAction(ModelAction action)
 {
+    if (pendingModelAction_ && pendingModelAction_->slicerId == action.slicerId) {
+        setPendingModelAction(std::nullopt);
+        refreshUi();
+        return;
+    }
+    if (!canUseModel(0, action) && (!split_ || !canUseModel(1, action)))
+        return;
+    setPanel(Panel::None);
     if (!split_) {
         useModel(0, action);
         return;
     }
-    if (pendingModelAction_ && pendingModelAction_->slicer == action.slicer)
-        pendingModelAction_.reset();
-    else
-        pendingModelAction_ = action;
+    setPendingModelAction(action);
     refreshUi();
-    if (pendingModelAction_) {
-        const int active = view_->activeSide();
-        const int side = canUseModel(active, action) ? active : 1 - active;
-        panes_[side].selectModel->setFocus(Qt::OtherFocusReason);
-    }
+    const int active = view_->activeSide();
+    const int side = canUseModel(active, action) ? active : 1 - active;
+    panes_[side].selectModel->setFocus(Qt::OtherFocusReason);
 }
 
 void ViewerWindow::useModel(int side, ModelAction action)
 {
     if (!canUseModel(side, action))
         return;
-    pendingModelAction_.reset();
+    setPendingModelAction(std::nullopt);
+    view_->activate(side);
     refreshUi();
-    if (!action.slicer) {
+    if (action.slicerId.isEmpty()) {
         chooseExport(side);
         return;
     }
     const auto &path = documents_[side].path;
-    const auto &app = slicers_[*action.slicer];
-    if (!app.open(path))
-        showNotice(tr("Could not open %1 in %2.").arg(QFileInfo(path).fileName(), app.name));
+    if (const auto *app = slicerById(action.slicerId); app && !app->open(path))
+        showNotice(tr("Could not open %1 in %2.").arg(QFileInfo(path).fileName(), app->name));
 }
 
 void ViewerWindow::chooseExport(int side)
@@ -363,6 +395,7 @@ void ViewerWindow::chooseExport(int side)
 
     const auto visibility = doc.visibility;
     const auto scale = unitToMillimeters(effectiveUnit(side));
+    const QFileInfo source(doc.path);
     const auto targets = exportTargets(*scene, visibility.get());
     if (targets.empty())
         return;
@@ -385,7 +418,6 @@ void ViewerWindow::chooseExport(int side)
     }
 
     const auto &target = targets[std::size_t(formats.actions().indexOf(selected))];
-    const QFileInfo source(doc.path);
     const auto directory = settings_.value(QStringLiteral("exportDirectory"), source.absolutePath()).toString();
     const auto suggestion = QDir(directory).filePath(source.completeBaseName() + QStringLiteral("-export.")
                                                       + target.extensions.front());
@@ -397,7 +429,7 @@ void ViewerWindow::chooseExport(int side)
     dialog->setFileMode(QFileDialog::AnyFile);
     dialog->selectFile(suggestion);
     connect(dialog, &QFileDialog::fileSelected, this, [this, scene, visibility, scale, target](QString path) {
-        if (path.isEmpty())
+        if (path.isEmpty() || exporting_)
             return;
         const auto suffix = QFileInfo(path).suffix().toLower();
         if (!target.extensions.contains(suffix)) {
@@ -414,13 +446,19 @@ void ViewerWindow::chooseExport(int side)
             const auto result = exportModel(*scene, visibility.get(), format, path, scale);
             QMetaObject::invokeMethod(this, [this, path, result] {
                 exporting_ = false;
+                const bool closeRequested = std::exchange(closeAfterExport_, false);
                 refreshUi();
-                if (result == ExportResult::Success)
+                if (result == ExportResult::Success) {
                     settings_.setValue(QStringLiteral("exportDirectory"), QFileInfo(path).absolutePath());
+                    if (closeRequested) {
+                        close();
+                        return;
+                    }
+                }
                 showNotice((result == ExportResult::Success ? tr("Exported %1.") : tr("Could not export %1."))
                     .arg(QFileInfo(path).fileName()));
             }, Qt::QueuedConnection);
-        });
+        }, 1);
     });
     dialog->open();
 }
@@ -458,40 +496,41 @@ void ViewerWindow::open(int side, const QString &path)
     if (side == 1)
         setSplit(true);
     auto &doc = documents_[side];
-    resetMeasurement(side);
+    if (doc.pendingLoad)
+        *doc.pendingLoad = true;
+    const auto token = doc.pendingLoad = std::make_shared<std::atomic_bool>(false);
+    doc.pendingPath = QFileInfo(path).absoluteFilePath();
+    doc.pendingLoadClock.start();
     doc.loading = true;
     doc.error.clear();
-    if (doc.cancel)
-        *doc.cancel = true;
-    const auto token = doc.cancel = std::make_shared<std::atomic_bool>(false);
-    doc.pendingPath = QFileInfo(path).absoluteFilePath();
-    doc.firstFrame = false;
-    doc.displayingLoad = false;
-    doc.firstFrameMs = 0;
-    doc.processFrameMs = 0;
-    doc.frameTimes.clear();
-    doc.gpuTimes.clear();
+    // Keep the displayed model and its refinement until the replacement succeeds.
     doc.refinementTimer.stop();
-    doc.refinement.reset();
-    doc.loadClock.start();
+    invalidatePick(side);
+    updateMeasureLines(side);
     refreshUi();
-    workers_.start([this, side, token, path = doc.pendingPath, previewCad = resolution_ != Resolution::High] {
+    refreshDimensions();
+    const bool previewCad = resolution_ != Resolution::High;
+    workers_.start([this, side, token, path = doc.pendingPath, previewCad] {
         loadModel(path, token, [this, side, token](LoadResult result) {
             if (!*token)
                 QMetaObject::invokeMethod(this, [this, side, token, result = std::move(result)]() mutable {
                     applyLoad(side, token, std::move(result));
                 }, Qt::QueuedConnection);
         }, previewCad);
-    });
+    }, 1);
 }
 
 void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
 {
     auto &doc = documents_[side];
-    if (doc.cancel != token || *token)
+    const bool replacing = doc.pendingLoad == token;
+    if (*token || (!replacing && doc.modelLoad != token))
         return;
     if (!result.scene) {
-        const auto file = QFileInfo(doc.pendingPath).fileName();
+        if (!replacing)
+            return;
+        const auto failedPath = std::exchange(doc.pendingPath, {});
+        const auto file = QFileInfo(failedPath).fileName();
         QString error;
         switch (result.error) {
         case Error::Unsupported: error = tr("Unsupported file type: %1").arg(file); break;
@@ -501,48 +540,60 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
         case Error::ConversionFailed: error = tr("cadmpeg could not convert %1.").arg(file); break;
         default: error = tr("Could not read model data in %1.").arg(file); break;
         }
+        doc.pendingLoad.reset();
         doc.loading = false;
         doc.error = error;
         qWarning().noquote() << error;
+        applyRefinement(side);
         updateRenderResolution();
+        updateMeasureLines(side);
         refreshUi();
-        Q_EMIT modelLoadFailed(side, doc.pendingPath, error);
+        refreshDimensions();
+        Q_EMIT modelLoadFailed(side, failedPath, error);
         return;
     }
-    const bool keepCamera = doc.displayingLoad && !result.preview;
-    if (keepCamera && (split_ || side == 0) && (!doc.firstFrame || view_->isNavigating())) {
+    if (!replacing && (doc.loading || ((split_ || side == 0) && (!doc.firstFrame || view_->isNavigating())))) {
         doc.refinement = std::move(result.scene);
-        if (doc.firstFrame)
+        if (!doc.loading && doc.firstFrame)
             doc.refinementTimer.start(150);
         refreshUi();
         return;
     }
     invalidatePick(side);
+    resetFaceTargets(side);
     doc.scene = std::move(result.scene);
     doc.preview = result.preview;
-    doc.displayingLoad = true;
-    doc.loading = false;
-    doc.path = doc.pendingPath;
-    if (!keepCamera) {
+    if (replacing) {
+        if (doc.modelLoad)
+            *doc.modelLoad = true;
+        doc.modelLoad = std::exchange(doc.pendingLoad, {});
+        doc.path = std::exchange(doc.pendingPath, {});
+        doc.loading = false;
+        doc.firstFrame = false;
+        doc.frameTimes.clear();
+        doc.gpuTimes.clear();
+        doc.loadClock = doc.pendingLoadClock;
+        doc.refinementTimer.stop();
+        doc.refinement.reset();
         settings_.setValue(QStringLiteral("lastDirectory"), QFileInfo(doc.path).absolutePath());
         doc.importMs = doc.scene->importMs;
         doc.tessellationMs = doc.scene->tessellationMs;
         doc.visibility.reset();
-        doc.selected.reset();
         doc.unitOverride.clear();
         resetMeasurement(side, true);
         panes_[side].collapsed = false;
         clearCut(side);
+        doc.sectionPicking = panel_ == Panel::Section;
         rebuildParts(side);
     }
-    view_->setScene(side, doc.scene, keepCamera);
-    if (keepCamera && doc.basePlane) {
+    view_->setScene(side, doc.scene, !replacing);
+    if (!replacing && doc.basePlane) {
         doc.cutRange = planeRange(*doc.scene, *doc.basePlane).value_or(std::pair{0.0f, 0.0f});
         updateCut(side);
     }
     invalidateStats(side, true);
     updateRenderResolution();
-    updatePickTarget();
+    updateMeasurementProjection();
     cube_->setOrientation(view_->orientation(view_->activeSide()));
     refreshUi();
     refreshDimensions();
@@ -561,7 +612,7 @@ void ViewerWindow::updateRenderResolution()
     for (int side = 0; side < (split_ ? 2 : 1); ++side) {
         const auto &doc = documents_[side];
         const bool visible = !doc.visibility || std::ranges::any_of(*doc.visibility, [](auto entry) { return entry != 0; });
-        showingPreview |= doc.displayingLoad && visible && (!doc.firstFrame || doc.preview);
+        showingPreview |= doc.scene && visible && (!doc.firstFrame || doc.preview);
     }
     if (showingPreview) {
         resolutionTimer_.stop();
@@ -574,15 +625,15 @@ void ViewerWindow::updateRenderResolution()
 void ViewerWindow::applyRefinement(int side)
 {
     auto &doc = documents_[side];
-    if (doc.refinement)
-        applyLoad(side, doc.cancel, {std::move(doc.refinement)});
+    if (doc.refinement && !doc.loading)
+        applyLoad(side, doc.modelLoad, {std::move(doc.refinement)});
 }
 
 void ViewerWindow::setSplit(bool value)
 {
     if (split_ == value)
         return;
-    pendingModelAction_.reset();
+    setPendingModelAction(std::nullopt);
     split_ = value;
     if (!value)
         resetMeasurement(1);
@@ -602,7 +653,8 @@ std::optional<Plane> ViewerWindow::currentPlane(int side) const
     if (plane && doc.scene) {
         const auto [low, high] = doc.cutRange;
         plane->point += plane->normal * std::lerp(low, high, doc.cutPosition);
-        if (doc.flipped)
+        // Keep the slider's direction independent of which side is discarded.
+        if (doc.cutPositiveSide == doc.flipped)
             plane->normal = -plane->normal;
     }
     return plane;
@@ -614,38 +666,39 @@ void ViewerWindow::clearCut(int side)
     doc.basePlane.reset();
     doc.cutPosition = 0.5f;
     doc.cutRange = {};
+    doc.cutPositiveSide = false;
     doc.flipped = false;
     ++doc.cutVersion;
     doc.contourTimer.stop();
     doc.cutPending = false;
-    clearHover(side);
+    invalidatePick(side);
     view_->setClip(side, {});
     view_->setContour(side, {});
 }
 
-void ViewerWindow::axisCut(int axis)
+void ViewerWindow::axisCut(int side, int axis)
 {
-    const int side = view_->activeSide();
-    auto &doc = documents_[side];
+    const auto &doc = documents_[side];
     if (!doc.scene)
         return;
-    setPick(Pick::None);
     QVector3D normal;
     normal[axis] = 1;
-    doc.flipped = false;
     setCutPlane(side, {doc.scene->bounds.center(), normal});
 }
 
 void ViewerWindow::setCutPlane(int side, Plane plane)
 {
     auto &doc = documents_[side];
-    if (!doc.scene)
+    if (!doc.scene || doc.loading)
         return;
     plane.normal.normalize();
+    const auto towardCamera = view_->orientation(side).rotatedVector({0,0,1});
+    doc.cutPositiveSide = QVector3D::dotProduct(plane.normal, towardCamera) > 1e-6f;
+    doc.flipped = false;
+    doc.sectionPicking = false;
     doc.basePlane = plane;
     doc.cutRange = planeRange(*doc.scene, plane).value_or(std::pair{0.0f, 0.0f});
-    const auto [low, high] = doc.cutRange;
-    doc.cutPosition = high > low ? std::clamp(-low / (high - low), 0.0f, 1.0f) : 0.5f;
+    doc.cutPosition = 0.5f;
     updateCut(side);
 }
 
@@ -708,25 +761,88 @@ void ViewerWindow::setPick(Pick tool)
         else
             invalidatePick(side);
     }
-    updatePickTarget();
+    updateMeasurementProjection();
     refreshUi();
     refreshDimensions();
 }
 
-void ViewerWindow::updatePickTarget()
+void ViewerWindow::updateMeasurementProjection()
 {
-    cube_->setSectionPicking(pick_ == Pick::Section);
-    view_->setPicking(pick_ != Pick::None);
     for (int side : {0, 1}) {
         documents_[side].measure.projection = view_->paneProjection(side);
         updateMeasureLines(side);
     }
 }
 
+ViewerWindow::Pick ViewerWindow::pickFor(int side) const
+{
+    const auto &doc = documents_[side];
+    if ((side == 1 && !split_) || !doc.scene || doc.loading)
+        return Pick::None;
+    if (pendingModelAction_)
+        return canUseModel(side, *pendingModelAction_) ? Pick::Model : Pick::None;
+    return pick_ == Pick::Section && !doc.sectionPicking ? Pick::None : pick_;
+}
+
+void ViewerWindow::resetFaceTargets(int side)
+{
+    auto &doc = documents_[side];
+    if (doc.faceTargetCancel)
+        *doc.faceTargetCancel = true;
+    doc.faceTargetCancel.reset();
+    doc.faceTargets.reset();
+    view_->setFaceTargets(side, {});
+}
+
+void ViewerWindow::updateFaceTargets(int side)
+{
+    auto &doc = documents_[side];
+    const auto tool = pickFor(side);
+    const bool visible = tool == Pick::Section || tool == Pick::Align
+        || (tool == Pick::Measure && doc.measure.filter == MeasureFilter::Plane);
+    view_->setFaceTargets(side, visible ? doc.faceTargets : nullptr);
+    if (!visible || doc.faceTargets || doc.faceTargetCancel)
+        return;
+    const auto token = doc.faceTargetCancel = std::make_shared<std::atomic_bool>(false);
+    workers_.start([this, side, token, scene = doc.scene, mask = doc.visibility] {
+        auto targets = std::make_shared<const std::vector<FaceTarget>>(faceTargets(*scene, mask.get(), token));
+        if (!*token)
+            QMetaObject::invokeMethod(this, [this, side, token, targets = std::move(targets)] {
+                auto &doc = documents_[side];
+                if (doc.faceTargetCancel != token)
+                    return;
+                doc.faceTargetCancel.reset();
+                doc.faceTargets = targets;
+                updateFaceTargets(side);
+            }, Qt::QueuedConnection);
+    });
+}
+
+void ViewerWindow::acceptFace(int side, Plane plane, Pick tool)
+{
+    if (tool == Pick::Section) {
+        setCutPlane(side, plane);
+    } else if (tool == Pick::Align) {
+        view_->orient(side, plane.normal);
+        setPick(Pick::None);
+    }
+}
+
+void ViewerWindow::setSectionPicking(int side, bool enabled)
+{
+    if (documents_[side].sectionPicking == enabled)
+        return;
+    documents_[side].sectionPicking = enabled;
+    invalidatePick(side);
+    refreshUi();
+}
+
 void ViewerWindow::invalidatePick(int side)
 {
     auto &doc = documents_[side];
     ++doc.pickVersion;
+    doc.pickCommitting = false;
+    doc.pickTimer.stop();
     doc.pendingPick.reset();
     clearHover(side);
 }
@@ -737,11 +853,11 @@ void ViewerWindow::clearHover(int side)
     ++doc.hoverVersion;
     if (doc.pendingPick && !doc.pendingPick->commit)
         doc.pendingPick.reset();
+    view_->setModelHover(side, false);
+    view_->setFaceTargetHover(side, {});
     const bool hadMeasureHover = doc.measure.hover.has_value();
     doc.measure.hover.reset();
     doc.measure.previewRay.reset();
-    if (!hadMeasureHover)
-        view_->setFaceHover(side, {});
     if (hadMeasureHover) {
         updateMeasureLines(side);
         refreshDimensions();
@@ -753,7 +869,7 @@ void ViewerWindow::updateMeasureLines(int side)
     const auto &doc = documents_[side];
     const auto &state = doc.measure;
     std::vector<MeasureHighlight> highlights;
-    if (panel_ == Panel::Measure && (side == 0 || split_)) {
+    if (panel_ == Panel::Measure && (side == 0 || split_) && !doc.loading) {
         const auto clip = currentPlane(side);
         const auto append = [&](const auto &feature, bool hover = false) {
             if (feature && !feature->lines.empty() && std::ranges::all_of(feature->sources, [&](const auto &source) {
@@ -774,22 +890,33 @@ void ViewerWindow::updateMeasureLines(int side)
 void ViewerWindow::requestPick(int side, Ray ray, bool commit)
 {
     auto &doc = documents_[side];
-    if (pick_ == Pick::None || !doc.scene || doc.loading || (side == 1 && !split_)
-        || doc.pickCommitting || (doc.pendingPick && doc.pendingPick->commit))
+    const auto tool = pickFor(side);
+    if (tool == Pick::None || doc.pickCommitting || (doc.pendingPick && doc.pendingPick->commit))
         return;
     auto &state = doc.measure;
-    if (pick_ == Pick::Measure && commit && state.previewRay == ray && state.hover) {
+    const auto hit = tool == Pick::Model ? std::nullopt : view_->faceTargetAt(side, ray);
+    if (tool != Pick::Model)
+        view_->setFaceTargetHover(side, hit ? std::optional(hit->first) : std::nullopt);
+    if (hit && tool != Pick::Measure) {
+        if (commit)
+            acceptFace(side, (*doc.faceTargets)[hit->first].plane, tool);
+        return;
+    }
+    if (!commit && tool != Pick::Measure && tool != Pick::Model)
+        return;
+    if (tool == Pick::Measure && commit && state.previewRay == ray && state.hover) {
         auto feature = std::move(*state.hover);
         invalidatePick(side);
         acceptMeasure(side, std::move(feature));
         return;
     }
-    if (pick_ == Pick::Measure && commit && state.hover)
+    if (tool == Pick::Measure && commit && state.hover)
         clearHover(side);
-    PickRequest request{ray, pick_, view_->pickTolerance(side), commit, doc.pickVersion, ++doc.hoverVersion};
-    if (pick_ == Pick::Measure) {
+    PickRequest request{ray, tool, view_->pickTolerance(side), commit, doc.pickVersion, ++doc.hoverVersion};
+    if (tool == Pick::Measure) {
         state.projection = view_->paneProjection(side);
         request.filter = state.filter;
+        request.faceTarget = hit;
         if (state.first) {
             const auto &f = *state.first;
             request.reference = MeasureFeature{f.kind, f.anchor, f.direction, f.size, f.approximate, f.exactAnchor, f.exactDirection};
@@ -799,7 +926,7 @@ void ViewerWindow::requestPick(int side, Ray ray, bool commit)
     if (commit) {
         computePick(side);
     } else if (!doc.pickTimer.isActive()) {
-        doc.pickTimer.start(pick_ == Pick::Measure ? 16 : 35);
+        doc.pickTimer.start(16);
     }
 }
 
@@ -813,49 +940,46 @@ void ViewerWindow::computePick(int side)
     doc.pickRunning = true;
     doc.pickCommitting = request.commit;
     const auto clip = currentPlane(side);
-    workers_.start([this, side, scene = doc.scene, mask = doc.visibility, request, clip,
-                    fallback = defaultSurfaceColor_] {
+    workers_.start([this, side, scene = doc.scene, mask = doc.visibility, targets = doc.faceTargets, request, clip] {
         std::optional<FaceSelection> face;
         std::optional<MeasureFeature> feature;
-        std::vector<QVector3D> triangles;
-        QColor surfaceColor;
-        if (request.tool == Pick::Measure)
+        bool modelHit = false;
+        if (request.tool == Pick::Model) {
+            modelHit = pickSurface(*scene, request.ray.origin, request.ray.direction, clip, mask.get()).has_value();
+        } else if (request.tool == Pick::Measure) {
             feature = pickMeasureFeature(*scene, request.ray.origin, request.ray.direction, clip, mask.get(),
                                          request.tolerance, request.filter, request.reference ? &*request.reference : nullptr);
-        else
-            face = pickFace(*scene, request.ray.origin, request.ray.direction, clip, mask.get());
-        if (face && !request.commit) {
-            const auto &instance = scene->instances[face->instance];
-            const auto &mesh = scene->meshes[instance.mesh];
-            std::array<int, 3> rgb{};
-            const auto seed = std::size_t(face->triangles.front()) * 3;
-            for (int k = 0; k < 3; ++k) {
-                const auto color = mesh.vertices[mesh.triangles[seed + k]].color;
-                if (color >> 24) {
-                    for (int channel = 0; channel < 3; ++channel)
-                        rgb[channel] += (color >> (8 * channel)) & 255;
-                } else {
-                    rgb[0] += fallback.red();
-                    rgb[1] += fallback.green();
-                    rgb[2] += fallback.blue();
+            if (request.faceTarget && targets) {
+                const auto &[index, point] = *request.faceTarget;
+                const auto &target = (*targets)[index];
+                const auto backingPlane = feature && feature->kind == FeatureKind::Plane
+                    && std::abs(QVector3D::dotProduct(feature->direction, target.plane.normal)) > 0.999f
+                    && std::abs(target.plane.distance(feature->anchor)) < scene->bounds.radius() * 0.0005f;
+                if (!backingPlane) {
+                    feature = MeasureFeature{FeatureKind::Plane, point, target.plane.normal, 0, true};
+                    for (std::size_t i = 0; i < target.polygon.size(); ++i) {
+                        feature->lines.push_back(target.polygon[i]);
+                        feature->lines.push_back(target.polygon[(i + 1) % target.polygon.size()]);
+                    }
                 }
             }
-            surfaceColor = QColor(rgb[0] / 3, rgb[1] / 3, rgb[2] / 3);
-            triangles.reserve(face->triangles.size() * 3);
-            for (const auto triangle : face->triangles)
-                for (int k = 0; k < 3; ++k)
-                    triangles.push_back(instance.transform.map(
-                        mesh.vertices[mesh.triangles[std::size_t(triangle) * 3 + k]].point()));
+        } else {
+            face = pickFace(*scene, request.ray.origin, request.ray.direction, clip, mask.get());
         }
-        QMetaObject::invokeMethod(this, [this, side, request, scene, face = std::move(face),
-                                        feature = std::move(feature), triangles = std::move(triangles), surfaceColor]() mutable {
+        QMetaObject::invokeMethod(this, [this, side, request, scene, modelHit, face = std::move(face),
+                                        feature = std::move(feature)]() mutable {
             auto &doc = documents_[side];
             doc.pickRunning = false;
             doc.pickCommitting = false;
-            const bool allowed = pick_ == request.tool && doc.scene == scene && request.version == doc.pickVersion
+            const bool allowed = pickFor(side) == request.tool && doc.scene == scene && request.version == doc.pickVersion
                 && (request.commit || request.hoverVersion == doc.hoverVersion)
                 && (side == 0 || split_);
-            if (allowed && request.commit) {
+            if (allowed && request.tool == Pick::Model) {
+                if (request.commit && modelHit)
+                    useModel(side, *pendingModelAction_);
+                else if (request.hoverVersion == doc.hoverVersion)
+                    view_->setModelHover(side, modelHit);
+            } else if (allowed && request.commit) {
                 if (feature)
                     acceptMeasure(side, std::move(*feature));
                 else if (request.tool == Pick::Measure) {
@@ -863,25 +987,12 @@ void ViewerWindow::computePick(int side)
                     clearHover(side);
                     refreshUi();
                 }
-                if (face && pick_ == Pick::Section) {
-                    doc.flipped = false;
-                    setPick(Pick::None);
-                    setCutPlane(side, face->plane);
-                } else if (face && pick_ == Pick::Align) {
-                    view_->orient(side, face->plane.normal);
-                    setPick(Pick::None);
-                }
+                if (face)
+                    acceptFace(side, face->plane, request.tool);
             } else if (allowed) {
-                if (request.tool == Pick::Measure) {
-                    doc.measure.hover = std::move(feature);
-                    doc.measure.previewRay = request.ray;
-                    updateMeasureLines(side);
-                } else {
-                    const auto color = !split_ && face && doc.selected && visibleInstance(doc.selected.get(), face->instance)
-                        ? colors_.active : surfaceColor;
-                    view_->setFaceHover(side, std::move(triangles),
-                        color.isValid() ? ui::contrastingFaceHover(color) : ui::lightFaceHover);
-                }
+                doc.measure.hover = std::move(feature);
+                doc.measure.previewRay = request.ray;
+                updateMeasureLines(side);
                 refreshDimensions();
             }
             if (doc.pendingPick)
@@ -934,8 +1045,8 @@ void ViewerWindow::acceptMeasure(int side, MeasureFeature feature)
 bool ViewerWindow::measurementPending(int side) const
 {
     const auto &doc = documents_[side];
-    return doc.measure.first || !doc.measure.circlePoints.empty() || (doc.pendingPick && doc.pendingPick->commit)
-        || (doc.pickCommitting && pick_ == Pick::Measure);
+    return pickFor(side) == Pick::Measure && (doc.measure.first || !doc.measure.circlePoints.empty()
+        || (doc.pendingPick && doc.pendingPick->commit) || doc.pickCommitting);
 }
 
 void ViewerWindow::resetMeasurement(int side, bool clearResult)
@@ -1007,13 +1118,13 @@ void ViewerWindow::computeStats(int side)
 void ViewerWindow::presented(int side, double submitMs, double uploadMs, double gpuMs, double gpuSetupMs)
 {
     auto &doc = documents_[side];
-    if (!doc.displayingLoad)
+    if (!doc.scene)
         return;
     Q_EMIT modelFramePresented(side, doc.path);
     if (doc.statsAfterFrame && !doc.preview) {
         doc.statsAfterFrame = false;
         QTimer::singleShot(0, this, [this, side, version = doc.statsVersion] {
-            if (documents_[side].statsVersion == version && !documents_[side].loading)
+            if (documents_[side].statsVersion == version)
                 computeStats(side);
         });
     }
@@ -1035,7 +1146,7 @@ void ViewerWindow::presented(int side, double submitMs, double uploadMs, double 
         mouseStarted_ = true;
         QTimer::singleShot(0, this, [this] { mouse_->start(winId()); });
     }
-    if (doc.refinement)
+    if (doc.refinement && !doc.loading)
         doc.refinementTimer.start(0);
 }
 
@@ -1064,6 +1175,17 @@ void ViewerWindow::writeReport() const
             {QStringLiteral("peakResidentBytes"), peakResidentBytes()}}).toJson());
         file.commit();
     }
+}
+
+void ViewerWindow::closeEvent(QCloseEvent *event)
+{
+    if (exporting_) {
+        closeAfterExport_ = true;
+        event->ignore();
+        showNotice(tr("Exporting…"));
+        return;
+    }
+    QMainWindow::closeEvent(event);
 }
 
 void ViewerWindow::dragEnterEvent(QDragEnterEvent *event)
