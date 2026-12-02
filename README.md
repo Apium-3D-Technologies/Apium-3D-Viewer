@@ -23,7 +23,7 @@ Check dimensions and review parts before sharing a model or preparing it for 3D 
 | Formats | Preview support |
 | --- | --- |
 | `.stl`, `.off` | Mesh geometry |
-| `.obj`, `.3mf` | Meshes and basic colors. Textures are skipped. |
+| `.obj`, `.3mf` | Meshes and basic colors. No textures. |
 | `.fbx`, `.dae`, `.gltf`, `.glb` | Static meshes and basic colors. No textures and animations. |
 | `.ply` | Meshes with faces. Point clouds are unsupported. |
 | `.step`, `.stp`, `.iges`, `.igs`, `.brep` | CAD geometry |
