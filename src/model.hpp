@@ -128,6 +128,11 @@ struct FaceSelection {
     std::size_t instance = 0;
     std::vector<Index> triangles;
 };
+struct FaceTarget {
+    Plane plane;
+    std::vector<QVector3D> polygon;
+};
+std::vector<FaceTarget> faceTargets(const Scene &scene, const InstanceMask *visibility, const Cancel &cancel);
 std::optional<FaceSelection> pickFace(const Scene &scene, QVector3D rayStart,
                                       QVector3D direction, const std::optional<Plane> &clip,
                                       const InstanceMask *visibility = nullptr);
