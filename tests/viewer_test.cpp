@@ -1959,6 +1959,27 @@ int main(int argc, char **argv)
         timer.start();
         const bool native = app.platformName() != QStringLiteral("minimal");
         const auto args = app.arguments();
+        if (args.contains(QStringLiteral("--file-associations"))) {
+            ViewerWindow window(timer, {});
+            window.show();
+            const auto closeAndCheck = [&window] {
+                auto *dialog = window.findChild<QDialog *>(QStringLiteral("fileAssociationsDialog"));
+                check(dialog && dialog->isVisible(), "file association dialog is open");
+                int switches = 0;
+                for (auto *toggle : dialog->findChildren<QCheckBox *>())
+                    switches += toggle->objectName().startsWith(QStringLiteral("fileAssociationSwitch"));
+                check(switches == 17, "all supported extensions have a switch");
+                dialog->reject();
+            };
+            QTimer::singleShot(0, &window, closeAndCheck);
+            window.offerFileAssociationsOnFirstRun();
+            check(QSettings().value(QStringLiteral("fileAssociationsPromptShown")).toBool(),
+                  "first launch records that the dialog was shown");
+            control<QToolButton>(window, "settingsTool").click();
+            QTimer::singleShot(0, &window, closeAndCheck);
+            control<QToolButton>(window, "fileAssociationsButton").click();
+            return 0;
+        }
         if (args.contains(QStringLiteral("--custom-slicers"))) {
             exerciseCustomSlicers(timer, directory);
             return 0;

@@ -14,6 +14,7 @@ Preview CAD and mesh files on Windows, macOS, and Linux. Check dimensions and re
 - Check bounding dimensions, surface area, volume, and mesh diagnostics.
 - Export to common mesh formats or STEP for CAD models.
 - Open files in supported slicers.
+- Manage supported file associations from the viewer's Settings on Windows, macOS, and Linux.
 - Support for SpaceMouse navigation (including legacy versions).
 - Translation: 🇬🇧 English · 🇩🇪 German · 🇨🇳 Simplified Chinese · 🇮🇳 Hindi · 🇪🇸 Spanish · 🇫🇷 French · 🇸🇦 Arabic.
 

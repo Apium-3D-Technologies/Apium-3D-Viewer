@@ -9,6 +9,7 @@
 #include <QMessageLogger>
 #include <QPainter>
 #include <QStyleFactory>
+#include <QTimer>
 #include <QSvgRenderer>
 
 class Application final : public QApplication {
@@ -85,6 +86,8 @@ int main(int argc, char **argv)
     app.window = &window;
     window.openFiles(parser.positionalArguments() + app.pending);
     window.show();
+    if (parser.value(benchmark).isEmpty())
+        QTimer::singleShot(0, &window, [&window] { window.offerFileAssociationsOnFirstRun(); });
     const int code = app.exec();
     app.window = nullptr;
     QApplication::restoreOverrideCursor();

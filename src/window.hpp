@@ -36,6 +36,7 @@ public:
     ~ViewerWindow() override;
     void openFiles(const QStringList &files);
     void openSystemFile(const QString &path);
+    void offerFileAssociationsOnFirstRun();
 
 Q_SIGNALS:
     void modelLoadFailed(int side, const QString &path, const QString &message);
@@ -179,6 +180,8 @@ private:
     QCheckBox *legacySpaceMouse_ = nullptr;
     QSlider *spaceMouseRotation_ = nullptr, *spaceMouseZoom_ = nullptr;
     QToolButton *surfaceColorSetting_ = nullptr;
+    QToolButton *fileAssociationsButton_ = nullptr;
+    void showFileAssociations();
     struct SectionUi {
         QScrollArea *inspector = nullptr;
         QLabel *title = nullptr, *offsetLabel = nullptr;

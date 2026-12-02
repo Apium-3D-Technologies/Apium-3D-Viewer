@@ -1,5 +1,6 @@
 #include "window.hpp"
 #include "overlays.hpp"
+#include "file_associations.hpp"
 
 #include <QApplication>
 #include <QActionGroup>
@@ -9,6 +10,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDesktopServices>
 #include <QDir>
 #include <QDir>
 #include <QEvent>
@@ -25,6 +27,7 @@
 #include <QLineEdit>
 #include <QLocale>
 #include <QMenu>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
@@ -38,6 +41,7 @@
 #include <QStyle>
 #include <QStyleOptionComboBox>
 #include <QToolButton>
+#include <QUrl>
 #include <QTreeWidget>
 #include <QVariantAnimation>
 #include <algorithm>
@@ -622,6 +626,10 @@ void ViewerWindow::buildOverlays()
     modelSettingsLayout_ = new QHBoxLayout;
     modelSettingsLayout_->setSpacing(12);
     forms[2]->addLayout(modelSettingsLayout_, 1, 0, 1, 2);
+    fileAssociationsButton_ = button(nullptr, "fileAssociationsButton");
+    fileAssociationsButton_->setToolButtonStyle(Qt::ToolButtonTextOnly);
+    forms[2]->addWidget(fileAssociationsButton_, 2, 0, 1, 2);
+    connect(fileAssociationsButton_, &QToolButton::clicked, this, &ViewerWindow::showFileAssociations);
     theme_ = new OverlayComboBox;
     locale_ = new OverlayComboBox;
     locale_->setObjectName(QStringLiteral("languageSetting"));
@@ -1398,6 +1406,7 @@ void ViewerWindow::translateUi()
     for (std::size_t i = 0; i < cards.size(); ++i)
         settingsCardTitles_[i]->setText(cards[i]);
     noInstalledSlicers_->setText(tr("No installed slicers found."));
+    fileAssociationsButton_->setText(tr("Manage file associations"));
     const auto settings = std::array{tr("Language"), tr("Theme"), tr("Default Display"), tr("Default surface color"), tr("Default unit"),
                                      tr("Resolution"), tr("Decimal places"), tr("Link cameras"),
                                      tr("Rotation speed"), tr("Zoom speed"), tr("Legacy mode")};
@@ -2317,6 +2326,164 @@ void ViewerWindow::setSettingsOpen(bool open)
         tools_[0]->setFocus(Qt::OtherFocusReason);
     }
     refreshUi();
+}
+
+void ViewerWindow::offerFileAssociationsOnFirstRun()
+{
+    if (settings_.value(QStringLiteral("fileAssociationsPromptShown"), false).toBool())
+        return;
+    settings_.setValue(QStringLiteral("fileAssociationsPromptShown"), true);
+    showFileAssociations();
+}
+
+void ViewerWindow::showFileAssociations()
+{
+    QDialog dialog(this);
+    dialog.setObjectName(QStringLiteral("fileAssociationsDialog"));
+    dialog.setWindowTitle(tr("File associations"));
+    dialog.resize(510, 610);
+    dialog.setStyleSheet(QStringLiteral(R"(
+        QDialog#fileAssociationsDialog { background: %1; color: %2; }
+        QFrame[associationRow="true"] { background: %3; border: 1px solid %4; border-radius: 8px; }
+        QLabel { border: none; background: transparent; color: %2; }
+        QLabel[secondary="true"] { color: %5; }
+        QScrollArea { border: none; background: transparent; }
+        QPushButton { background: %3; color: %2; border: 1px solid %4;
+                      border-radius: 7px; padding: 6px 12px; }
+        QPushButton:hover, QPushButton:focus { border-color: %5; }
+    )").arg(colors_.panel.name(), colors_.text.name(), colors_.scene.name(),
+           colors_.border.name(), colors_.secondary.name()));
+    auto *layout = new QVBoxLayout(&dialog);
+    layout->setContentsMargins(18, 16, 18, 16);
+    layout->setSpacing(10);
+    auto *title = new QLabel(tr("File associations"));
+    title->setProperty("heading", true);
+    auto heading = title->font();
+    heading.setPointSizeF(heading.pointSizeF() * 1.3);
+    heading.setBold(true);
+    title->setFont(heading);
+    layout->addWidget(title);
+#ifdef Q_OS_WIN
+    auto *explanation = new QLabel(tr("Choose which model types appear under Open with. "
+        "Windows controls the default app for each type separately."));
+#else
+    auto *explanation = new QLabel(tr("Choose which model types open in Apium 3D Viewer. "
+        "Turning a type off restores its previous app when available."));
+#endif
+    explanation->setWordWrap(true);
+    explanation->setProperty("secondary", true);
+    layout->addWidget(explanation);
+    auto *scroll = new QScrollArea;
+    scroll->setWidgetResizable(true);
+    auto *list = new QWidget;
+    auto *rows = new QVBoxLayout(list);
+    rows->setContentsMargins(0, 0, 4, 0);
+    rows->setSpacing(6);
+    struct AssociationRow {
+        QString extension;
+        SettingsSwitch *toggle;
+        QLabel *detail;
+    };
+    std::vector<AssociationRow> associationRows;
+    const auto refreshRows = [this, &associationRows] {
+        for (const auto &row : associationRows) {
+            const QSignalBlocker block(row.toggle);
+            row.toggle->setChecked(fileAssociationRegistered(row.extension));
+            const auto current = currentFileAssociation(row.extension);
+#ifdef Q_OS_WIN
+            const bool viewerDefault = current == QStringLiteral("Apium3DViewer.Model");
+#else
+            const bool viewerDefault = row.toggle->isChecked();
+#endif
+            auto description = viewerDefault ? tr("Current default: Apium 3D Viewer")
+                : current.isEmpty() ? tr("Current default: none")
+                                    : tr("Current default: %1").arg(current);
+            QStringList shared;
+            const auto group = fileAssociationGroup(row.extension);
+            for (const auto &other : associationRows)
+                if (other.extension != row.extension && fileAssociationGroup(other.extension) == group)
+                    shared.push_back(other.extension);
+            if (!shared.isEmpty())
+                description += QStringLiteral(" · ") + tr("Also affects %1").arg(shared.join(QStringLiteral(", ")));
+            row.detail->setText(description);
+        }
+    };
+    const auto patterns = modelFilePatterns().split(u' ', Qt::SkipEmptyParts);
+    for (const auto &pattern : patterns) {
+        const auto extension = pattern.mid(1);
+        auto *row = new QFrame;
+        row->setProperty("associationRow", true);
+        auto *rowLayout = new QHBoxLayout(row);
+        rowLayout->setContentsMargins(12, 8, 12, 8);
+        auto *label = new QLabel(extension);
+        auto labelFont = label->font();
+        labelFont.setBold(true);
+        label->setFont(labelFont);
+        auto *detail = new QLabel;
+        detail->setProperty("secondary", true);
+        detail->setWordWrap(true);
+        auto *text = new QVBoxLayout;
+        text->setSpacing(1);
+        text->addWidget(label);
+        text->addWidget(detail);
+        rowLayout->addLayout(text, 1);
+        auto *toggle = new SettingsSwitch;
+        toggle->setObjectName(QStringLiteral("fileAssociationSwitch") + extension);
+        toggle->setAccessibleName(tr("Open %1 with Apium 3D Viewer").arg(extension));
+        toggle->setChecked(fileAssociationRegistered(extension));
+        rowLayout->addWidget(toggle);
+        associationRows.push_back({extension, toggle, detail});
+        connect(toggle, &QCheckBox::toggled, &dialog, [this, toggle, extension, &refreshRows](bool enabled) {
+            const auto previousKey = QStringLiteral("fileAssociations/previous/") + fileAssociationGroup(extension);
+            if (enabled) {
+                const auto previous = currentFileAssociation(extension);
+                if (!fileAssociationRegistered(extension))
+                    settings_.setValue(previousKey, previous);
+            }
+            QString error;
+            if (!setFileAssociationRegistered(extension, enabled,
+                                              settings_.value(previousKey).toString(), &error)) {
+                const QSignalBlocker block(toggle);
+                toggle->setChecked(!enabled);
+                QMessageBox::warning(this, tr("File associations"),
+                                     tr("Could not update %1: %2").arg(extension, error));
+                refreshRows();
+                return;
+            }
+            refreshRows();
+#ifdef Q_OS_WIN
+            if (!enabled && currentFileAssociation(extension) == QStringLiteral("Apium3DViewer.Model")) {
+                QMessageBox notice(this);
+                notice.setWindowTitle(tr("Restore the previous default"));
+                notice.setText(tr("Windows still uses Apium 3D Viewer for %1. "
+                    "To restore the previous app, choose it in Windows Default apps.").arg(extension));
+                const auto previous = settings_.value(previousKey).toString();
+                if (!previous.isEmpty())
+                    notice.setInformativeText(tr("Previous default: %1").arg(previous));
+                auto *open = notice.addButton(tr("Open Windows settings"), QMessageBox::AcceptRole);
+                notice.addButton(QMessageBox::Close);
+                notice.exec();
+                if (notice.clickedButton() == open)
+                    QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:defaultapps")));
+            }
+#endif
+        });
+        rows->addWidget(row);
+    }
+    refreshRows();
+    rows->addStretch();
+    scroll->setWidget(list);
+    layout->addWidget(scroll, 1);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
+#ifdef Q_OS_WIN
+    auto *windowsSettings = buttons->addButton(tr("Windows Default apps"), QDialogButtonBox::ActionRole);
+    connect(windowsSettings, &QPushButton::clicked, &dialog, [] {
+        QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:defaultapps")));
+    });
+#endif
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.exec();
 }
 
 void ViewerWindow::setDisplay(Display mode)

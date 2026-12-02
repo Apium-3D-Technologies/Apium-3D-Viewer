@@ -4,6 +4,66 @@
 <context>
     <name>apium::ViewerWindow</name>
     <message>
+        <source>Manage file associations</source>
+        <translation>Dateizuordnungen verwalten</translation>
+    </message>
+    <message>
+        <source>File associations</source>
+        <translation>Dateizuordnungen</translation>
+    </message>
+    <message>
+        <source>Choose which model types appear under Open with. Windows controls the default app for each type separately.</source>
+        <translation>Wählen Sie, welche Modelltypen unter „Öffnen mit“ erscheinen. Das Standardprogramm wird für jeden Typ separat in Windows festgelegt.</translation>
+    </message>
+    <message>
+        <source>Choose which model types open in Apium 3D Viewer. Turning a type off restores its previous app when available.</source>
+        <translation>Wählen Sie, welche Modelltypen mit Apium 3D Viewer geöffnet werden. Beim Ausschalten wird das vorige Programm wiederhergestellt, sofern möglich.</translation>
+    </message>
+    <message>
+        <source>Open %1 with Apium 3D Viewer</source>
+        <translation>%1 mit Apium 3D Viewer öffnen</translation>
+    </message>
+    <message>
+        <source>Current default: Apium 3D Viewer</source>
+        <translation>Aktueller Standard: Apium 3D Viewer</translation>
+    </message>
+    <message>
+        <source>Current default: none</source>
+        <translation>Aktueller Standard: keiner</translation>
+    </message>
+    <message>
+        <source>Current default: %1</source>
+        <translation>Aktueller Standard: %1</translation>
+    </message>
+    <message>
+        <source>Also affects %1</source>
+        <translation>Gilt auch für %1</translation>
+    </message>
+    <message>
+        <source>Could not update %1: %2</source>
+        <translation>%1 konnte nicht aktualisiert werden: %2</translation>
+    </message>
+    <message>
+        <source>Restore the previous default</source>
+        <translation>Vorigen Standard wiederherstellen</translation>
+    </message>
+    <message>
+        <source>Windows still uses Apium 3D Viewer for %1. To restore the previous app, choose it in Windows Default apps.</source>
+        <translation>Windows verwendet weiterhin Apium 3D Viewer für %1. Wählen Sie das vorige Programm unter „Standard-Apps“ aus.</translation>
+    </message>
+    <message>
+        <source>Previous default: %1</source>
+        <translation>Voriger Standard: %1</translation>
+    </message>
+    <message>
+        <source>Open Windows settings</source>
+        <translation>Windows-Einstellungen öffnen</translation>
+    </message>
+    <message>
+        <source>Windows Default apps</source>
+        <translation>Windows-Standard-Apps</translation>
+    </message>
+    <message>
         <source>Model Statistics</source>
         <translation>Modellstatistik</translation>
     </message>
