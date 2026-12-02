@@ -436,13 +436,13 @@ void ViewerWindow::open(int side, const QString &path)
     doc.refinement.reset();
     doc.loadClock.start();
     refreshUi();
-    workers_.start([this, side, token, path = doc.pendingPath, previewStep = resolution_ != Resolution::High] {
+    workers_.start([this, side, token, path = doc.pendingPath, previewCad = resolution_ != Resolution::High] {
         loadModel(path, token, [this, side, token](LoadResult result) {
             if (!*token)
                 QMetaObject::invokeMethod(this, [this, side, token, result = std::move(result)]() mutable {
                     applyLoad(side, token, std::move(result));
                 }, Qt::QueuedConnection);
-        }, previewStep);
+        }, previewCad);
     });
 }
 
@@ -458,6 +458,8 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
         case Error::Unsupported: error = tr("Unsupported file type: %1").arg(file); break;
         case Error::Unreadable: error = tr("Could not open %1.").arg(file); break;
         case Error::Empty: error = tr("%1 contains no displayable geometry.").arg(file); break;
+        case Error::ConverterUnavailable: error = tr("Install cadmpeg to open %1.").arg(file); break;
+        case Error::ConversionFailed: error = tr("cadmpeg could not convert %1.").arg(file); break;
         default: error = tr("Could not read model data in %1.").arg(file); break;
         }
         doc.loading = false;

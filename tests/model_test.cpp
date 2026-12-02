@@ -3,27 +3,37 @@
 
 #include <QCoreApplication>
 #include <QDir>
+#include <QElapsedTimer>
 #include <QtEndian>
 #include <QFile>
 #include <QFileInfo>
 #include <QTemporaryDir>
+#include <QThread>
 #include <lib3mf_implicit.hpp>
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <BRepPrimAPI_MakeCylinder.hxx>
+#include <BRepTools.hxx>
+#include <BinTools.hxx>
+#include <IGESCAFControl_Writer.hxx>
+#include <IGESControl_Writer.hxx>
+#include <Quantity_Color.hxx>
 #include <STEPControl_Writer.hxx>
 #include <STEPCAFControl_Writer.hxx>
 #include <TDataStd_Name.hxx>
 #include <TDocStd_Document.hxx>
+#include <XCAFDoc_ColorTool.hxx>
 #include <XCAFDoc_DocumentTool.hxx>
 #include <XCAFDoc_ShapeTool.hxx>
 #include <numbers>
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 
 using namespace apium;
 
@@ -485,15 +495,251 @@ void importerTests()
           "glTF export embeds its geometry buffer");
 
 }
+
+void additionalMeshImportTests()
+{
+    QTemporaryDir files;
+    check(files.isValid(), "additional mesh fixture directory");
+    const QByteArray plyHeader = "ply\nformat %1 1.0\nelement vertex 4\n"
+        "property float x\nproperty float y\nproperty float z\n"
+        "element face 1\nproperty list uchar int vertex_indices\nend_header\n";
+    const QByteArray coordinates = "0 0 0\n2 0 0\n2 3 0\n0 3 0\n";
+    auto binary = QByteArray(plyHeader).replace("%1", "binary_little_endian");
+    for (float value : {0,0,0, 2,0,0, 2,3,0, 0,3,0})
+        appendLittleEndian(binary, std::bit_cast<quint32>(value));
+    binary.append(char(4));
+    for (quint32 index : {0,1,2,3})
+        appendLittleEndian(binary, index);
+    const auto ascii = read(files.filePath(QStringLiteral("Fläche.PLY")),
+                            QByteArray(plyHeader).replace("%1", "ascii") + coordinates + "4 0 1 2 3\n");
+    const auto packed = read(files.filePath(QStringLiteral("binary.ply")), binary);
+    const auto off = read(files.filePath(QStringLiteral("部品.OFF")), "OFF\n4 1 0\n" + coordinates + "4 0 1 2 3\n");
+    for (const auto *result : {&ascii, &packed, &off})
+        check(result->scene && !result->scene->isCad && result->scene->unit.isEmpty()
+              && result->scene->triangles == 2 && close(meshStatistics(*result->scene).area, 6),
+              "PLY and OFF triangulate polygon faces in unitless coordinates");
+
+    const auto points = read(files.filePath(QStringLiteral("points.ply")),
+        "ply\nformat ascii 1.0\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\n"
+        "end_header\n" + coordinates);
+    check(!points.scene && points.error == Error::Empty, "PLY point clouds report no displayable geometry");
+
+    const auto collada = read(files.filePath(QStringLiteral("verschachtelt.DAE")), R"DAE(
+<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+  <asset><unit name="centimeter" meter="0.01"/><up_axis>Z_UP</up_axis></asset>
+  <library_effects><effect id="greenfx"><profile_COMMON><technique sid="common"><lambert>
+    <diffuse><color>0 1 0 1</color></diffuse>
+  </lambert></technique></profile_COMMON></effect></library_effects>
+  <library_materials><material id="green"><instance_effect url="#greenfx"/></material></library_materials>
+  <library_geometries><geometry id="triangle"><mesh>
+    <source id="positions"><float_array id="points" count="9">0 0 0 2 0 0 0 0 3</float_array>
+      <technique_common><accessor source="#points" count="3" stride="3">
+        <param name="X" type="float"/><param name="Y" type="float"/><param name="Z" type="float"/>
+      </accessor></technique_common>
+    </source>
+    <vertices id="vertices"><input semantic="POSITION" source="#positions"/></vertices>
+    <triangles count="1" material="surface"><input semantic="VERTEX" source="#vertices" offset="0"/>
+      <p>0 1 2</p></triangles>
+  </mesh></geometry></library_geometries>
+  <library_visual_scenes><visual_scene id="scene">
+    <node id="parent"><translate>1 2 3</translate><node id="child"><translate>4 5 6</translate>
+      <instance_geometry url="#triangle"><bind_material><technique_common>
+        <instance_material symbol="surface" target="#green"/>
+      </technique_common></bind_material></instance_geometry>
+    </node></node>
+  </visual_scene></library_visual_scenes>
+  <scene><instance_visual_scene url="#scene"/></scene>
+</COLLADA>)DAE");
+    check(collada.scene && collada.scene->triangles == 1 && collada.scene->unit == QStringLiteral("mm"),
+          "COLLADA imports as a millimeter mesh");
+    check((collada.scene->bounds.low - QVector3D(50,70,90)).length() < 1e-4
+          && (collada.scene->bounds.high - QVector3D(70,70,120)).length() < 1e-4,
+          "COLLADA normalizes units, axis and nested translations once");
+    check(collada.scene->meshes.front().vertices.front().color == 0xff00ff00, "COLLADA diffuse color");
+
+    const auto filters = modelFilePatterns().split(QLatin1Char(' '));
+    for (const auto suffix : {u"igs", u"iges", u"brep", u"ply", u"off", u"dae"}) {
+        const auto extension = QStringView(suffix).toString();
+        check(filters.contains(QStringLiteral("*.") + extension)
+              && supportsModel(QStringLiteral("Model.") + extension.toUpper()),
+              "additional extensions work in the picker and drop router");
+        const auto invalid = read(files.filePath(QStringLiteral("invalid.") + extension), "broken model\n");
+        check(!invalid.scene && invalid.error == Error::Invalid, "additional format rejects malformed input");
+    }
+}
+
+void additionalCadImportTests()
+{
+    QTemporaryDir files;
+    check(files.isValid(), "additional CAD fixture directory");
+    const auto cylinder = BRepPrimAPI_MakeCylinder(20, 40).Shape();
+    std::ostringstream text, binary, metric, inch;
+    BRepTools::Write(cylinder, text);
+    BinTools::Write(cylinder, binary);
+    IGESControl_Writer metricWriter("MM", 1), inchWriter("INCH", 1);
+    check(metricWriter.AddShape(cylinder) && metricWriter.Write(metric)
+          && inchWriter.AddShape(cylinder) && inchWriter.Write(inch), "IGES fixture transfer and write");
+
+    const std::array fixtures{
+        std::pair{QStringLiteral("Fläche.BREP"), &text}, std::pair{QStringLiteral("部品.brep"), &binary},
+        std::pair{QStringLiteral("Zylinder.IGES"), &metric}, std::pair{QStringLiteral("Zoll.igs"), &inch}
+    };
+    for (const auto &[name, stream] : fixtures) {
+        const auto loaded = read(files.filePath(name), QByteArray::fromStdString(stream->str()));
+        if (!loaded.scene)
+            throw std::runtime_error("CAD fixture failed to load: " + name.toStdString());
+        const auto &scene = *loaded.scene;
+        const auto props = statistics(scene);
+        check(scene.isCad && scene.cad && scene.unit == QStringLiteral("mm") && props.cad
+              && props.cad->solids == 1 && props.volume && std::abs(*props.volume - 16000 * std::numbers::pi) < 0.05,
+              "BREP and IGES preserve exact cylinder volume");
+        check(std::abs(props.bounds.high.z() - props.bounds.low.z() - 40) < 1e-4,
+              "BREP and IGES preserve millimeter bounds");
+        if (stream == &inch || stream == &metric)
+            check(scene.fileUnit == (stream == &inch ? QStringLiteral("in") : QStringLiteral("mm"))
+                  && close(scene.millimetersPerUnit, stream == &inch ? 25.4 : 1), "IGES preserves file units");
+        const auto edge = pickMeasureFeature(scene, {19.95f,0,42}, {0,0,-1}, {}, nullptr, 0.15f);
+        check(edge && edge->kind == FeatureKind::Circle && !edge->approximate
+              && std::abs(measure(*edge)->value - 40) < 1e-4, "BREP and IGES allow exact radius measurement");
+        check(!section(scene, {{0,0,20},{0,0,1}}).empty(), "BREP and IGES allow CAD sectioning");
+
+        const auto step = files.filePath(name + QStringLiteral(".step"));
+        check(exportModel(scene, nullptr, ExportFormat::Step, step) == ExportResult::Success, "export imported CAD to STEP");
+        LoadResult reloaded;
+        loadModel(step, std::make_shared<std::atomic_bool>(false), [&](LoadResult result) {
+            reloaded = std::move(result);
+        }, false);
+        check(reloaded.scene && reloaded.scene->isCad, "reopen exported STEP as CAD");
+        const auto exported = statistics(*reloaded.scene);
+        check(exported.volume && std::abs(*exported.volume - *props.volume) < 0.05, "STEP round trip preserves CAD volume");
+    }
+
+    occ::handle<TDocStd_Document> document = new TDocStd_Document(TCollection_ExtendedString("BinXCAF"));
+    const auto label = XCAFDoc_DocumentTool::ShapeTool(document->Main())->AddShape(cylinder, false);
+    TDataStd_Name::Set(label, TCollection_ExtendedString("Housing"));
+    XCAFDoc_DocumentTool::ColorTool(document->Main())->SetColor(label, Quantity_Color(Quantity_NOC_YELLOW), XCAFDoc_ColorGen);
+    IGESCAFControl_Writer attributedWriter;
+    std::ostringstream attributes;
+    check(attributedWriter.Transfer(document) && attributedWriter.Write(attributes), "write named and colored IGES fixture");
+    const auto attributed = read(files.filePath(QStringLiteral("colored.iges")), QByteArray::fromStdString(attributes.str()));
+    check(attributed.scene && attributed.scene->parts && !attributed.scene->parts->empty()
+          && attributed.scene->parts->front().name == QStringLiteral("Housing"), "IGES preserves part names");
+    check(attributed.scene->meshes.front().vertices.front().color == 0xff00ffff, "IGES preserves display colors");
+}
+
+void cadmpegImportTests()
+{
+    QTemporaryDir files;
+    check(files.isValid(), "cadmpeg fixture directory");
+    const auto previous = qgetenv("APIUM_CADMPEG_EXECUTABLE");
+    qputenv("APIUM_CADMPEG_EXECUTABLE", files.filePath(QStringLiteral("missing cadmpeg")).toUtf8());
+    const auto missing = read(files.filePath(QStringLiteral("missing.sat")), "SAT fixture");
+    check(!missing.scene && missing.error == Error::ConverterUnavailable, "missing cadmpeg has a dedicated error");
+
+    qputenv("APIUM_CADMPEG_EXECUTABLE", QCoreApplication::applicationFilePath().toUtf8());
+    const auto rejected = read(files.filePath(QStringLiteral("rejected.sat")), "SAT fixture");
+    check(!rejected.scene && rejected.error == Error::ConversionFailed, "converter exit failure propagates");
+    const auto noOutput = read(files.filePath(QStringLiteral("no output.sab")), "SAT fixture");
+    check(!noOutput.scene && noOutput.error == Error::ConversionFailed, "converter must write a STEP artifact");
+
+    STEPControl_Writer writer;
+    std::ostringstream stream;
+    check(writer.Transfer(BRepPrimAPI_MakeBox(2, 3, 4).Shape(), STEPControl_AsIs) == IFSelect_RetDone
+          && writer.WriteStream(stream) == IFSelect_RetDone, "write STEP output for converter fixture");
+    for (const auto name : {u"Bauteil Größe.SAT", u"部品.SAB", u"Fusion body.F3D"}) {
+        const auto fileName = QStringView(name).toString();
+        const auto suffix = QFileInfo(fileName).suffix().toLower();
+        check(supportsModel(fileName) && modelFilePatterns().split(u' ').contains(QStringLiteral("*.") + suffix),
+              "converted CAD formats are accepted by the picker and drop router");
+        const auto path = files.filePath(fileName);
+        const auto contents = QByteArray::fromStdString(stream.str());
+        const auto imported = read(path, contents);
+        check(imported.scene && imported.scene->isCad && imported.scene->cad, "converted model reuses the CAD loader");
+        const auto props = statistics(*imported.scene);
+        check(props.volume && close(*props.volume, 24), "converted CAD retains exact measurements");
+        QFile original(path);
+        check(original.open(QIODevice::ReadOnly) && original.readAll() == contents,
+              "conversion leaves the source file intact");
+    }
+    const auto lossy = read(files.filePath(QStringLiteral("lossy.sat")), QByteArray::fromStdString(stream.str()));
+    check(!lossy.scene && lossy.error == Error::ConversionFailed, "declared CAD topology loss prevents loading");
+    const auto scaled = read(files.filePath(QStringLiteral("scaled.sat")),
+        "700 0 1 0\n-0 body $-1 -1 $-1 $2 $-1 $3 #\n-3 transform $-1 -1 1 0 0 0 1 0 0 0 1 0 0 0\n"
+        "0.5 no_rotate no_reflect no_shear #\n");
+    check(scaled.scene && close(scaled.scene->bounds.high.z(), 2), "apply ACIS body scale to imported STEP geometry");
+    const auto scaledVolume = statistics(*scaled.scene).volume;
+    check(scaledVolume && close(*scaledVolume, 3), "scaled ACIS volume uses millimeters");
+
+    const auto slow = files.filePath(QStringLiteral("slow.sat"));
+    QFile source(slow);
+    check(source.open(QIODevice::WriteOnly), "create cancellation fixture");
+    source.close();
+    const auto marker = slow + QStringLiteral(".started");
+    auto cancel = std::make_shared<std::atomic_bool>(false);
+    bool started = false;
+    std::jthread cancelAfterStart([&] {
+        for (int attempt = 0; attempt < 500 && !QFileInfo::exists(marker); ++attempt)
+            QThread::msleep(10);
+        started = QFileInfo::exists(marker);
+        *cancel = true;
+    });
+    bool published = false;
+    QElapsedTimer elapsed;
+    elapsed.start();
+    loadModel(slow, cancel, [&](LoadResult) { published = true; });
+    cancelAfterStart.join();
+    check(started && !published && elapsed.elapsed() < 6000,
+          "cancelling an active converter stops the process without publishing a result");
+
+    if (previous.isNull())
+        qunsetenv("APIUM_CADMPEG_EXECUTABLE");
+    else
+        qputenv("APIUM_CADMPEG_EXECUTABLE", previous);
+}
 }
 
 int main(int argc, char **argv)
 {
     QCoreApplication app(argc, argv);
+    // Emulate the standalone converter so the subprocess contract is tested on every platform.
+    const auto args = app.arguments();
+    if (args.size() == 7 && args[1] == QStringLiteral("convert") && args[3] == QStringLiteral("-o")
+        && args[5] == QStringLiteral("--report")) {
+        const QFileInfo input(args[2]);
+        const auto source = input.fileName();
+        if (source == QStringLiteral("rejected.sat"))
+            return 1;
+        if (source == QStringLiteral("no output.sab"))
+            return 0;
+        if (source == QStringLiteral("slow.sat")) {
+            QFile marker(args[2] + QStringLiteral(".started"));
+            if (!marker.open(QIODevice::WriteOnly))
+                return 1;
+            marker.close();
+            QThread::sleep(10);
+            return 1;
+        }
+        const bool scaled = source == QStringLiteral("scaled.sat");
+        const bool lossy = source == QStringLiteral("lossy.sat");
+        const auto fixture = scaled ? input.dir().filePath(QStringLiteral("Bauteil Größe.SAT")) : args[2];
+        QFile report(args[6]);
+        if (!QFile::copy(fixture, args[4]) || !report.open(QIODevice::WriteOnly))
+            return 1;
+        const QByteArray data = scaled ? R"({"generator":"cadmpeg 0.6.12+fixture","decode_report":{
+            "transfer":{"geometry_transferred":true},"identity":{"dialects":{"primary":{"dialect":"sat:text"}}}},
+            "check_report":{"entity_counts":{"bodies":1}}})"
+            : lossy ? R"({"decode_report":{"transfer":{"geometry_transferred":true}},
+                "export":{"losses":[{"severity":"warning","code":{"kind":"topology_not_transferred"}}]}})"
+            : R"({"decode_report":{"transfer":{"geometry_transferred":true}}})";
+        return report.write(data) == data.size() ? 0 : 1;
+    }
     try {
         geometryTests();
         importerTests();
         assetImporterTests();
+        additionalMeshImportTests();
+        additionalCadImportTests();
+        cadmpegImportTests();
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

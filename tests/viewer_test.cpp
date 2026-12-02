@@ -2,6 +2,7 @@
 #include "window.hpp"
 
 #include <BRepPrimAPI_MakeBox.hxx>
+#include <IGESControl_Writer.hxx>
 #include <STEPControl_Writer.hxx>
 #include <lib3mf_implicit.hpp>
 #include <QApplication>
@@ -148,7 +149,18 @@ QStringList fixtures(QTemporaryDir &dir)
         "accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3",
                      "min":[0,0,0],"max":[1,1,0]}]
     })");
-    return {step, stl, obj, mf, gltf};
+    const auto iges = dir.filePath(QStringLiteral("Gehäuse.IGES"));
+    const auto igs = dir.filePath(QStringLiteral("second.igs"));
+    IGESControl_Writer igesWriter("MM", 1);
+    std::ostringstream igesStream;
+    check(igesWriter.AddShape(BRepPrimAPI_MakeBox(2, 3, 4).Shape()) && igesWriter.Write(igesStream),
+          "write IGES fixture");
+    const auto igesBytes = QByteArray::fromStdString(igesStream.str());
+    write(iges, igesBytes);
+    write(igs, igesBytes);
+    const auto off = dir.filePath(QStringLiteral("Platte.OFF"));
+    write(off, "OFF\n4 1 0\n0 0 0\n2 0 0\n2 3 0\n0 3 0\n4 0 1 2 3\n");
+    return {step, stl, obj, mf, gltf, iges, igs, off};
 }
 
 void checkLayout(ViewerWindow &window)
@@ -850,6 +862,16 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         const auto picture = viewport.grabFramebuffer();
         check(!picture.isNull() && picture.width() >= viewport.width(), "native renderer produces a full-resolution frame");
     }
+
+    drop(viewport, 0, {paths[5], paths[6]});
+    waitFor([&] { return partsA.isVisible() && partsB.isVisible()
+                      && control<QWidget>(window, "placeholderA").isHidden()
+                      && control<QWidget>(window, "placeholderB").isHidden(); },
+            "two IGES files load concurrently in Compare");
+    drop(viewport, 1, {paths[7]});
+    waitFor([&] { return partsA.isVisible() && partsB.isHidden()
+                      && control<QWidget>(window, "placeholderB").isHidden(); },
+            "OFF drops into a pane and loads as a mesh");
 
     drop(viewport, 0, {paths[0], paths[1]});
     waitFor([&] { return partsA.isVisible() && control<QWidget>(window, "placeholderB").isHidden()

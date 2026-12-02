@@ -306,6 +306,14 @@ Distribué sous licence GNU GPL version 3.</translation>
         <translation>Impossible de lire les données du modèle dans %1.</translation>
     </message>
     <message>
+        <source>Install cadmpeg to open %1.</source>
+        <translation>Installez cadmpeg pour ouvrir %1.</translation>
+    </message>
+    <message>
+        <source>cadmpeg could not convert %1.</source>
+        <translation>cadmpeg n’a pas pu convertir %1.</translation>
+    </message>
+    <message>
         <source>%1 · From file</source>
         <translation>%1 · Du fichier</translation>
     </message>

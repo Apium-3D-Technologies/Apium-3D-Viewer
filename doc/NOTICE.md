@@ -8,6 +8,7 @@
 | fast_obj 1.3 | https://github.com/thisistherk/fast_obj | MIT |
 | Assimp 6.0.5 | https://github.com/assimp/assimp | BSD-2-Clause, BSD-3-Clause, ISC, and MIT |
 | Draco | https://github.com/google/draco | Apache-2.0 |
+| cadmpeg (optional) | https://github.com/cadmpeg/cadmpeg | Apache-2.0 |
 | HIDAPI | https://github.com/libusb/hidapi | BSD-style option |
 | libspnav | https://github.com/FreeSpacenav/libspnav | BSD-3-Clause |
 

@@ -306,6 +306,14 @@ Licensed under GNU GPL version 3.</source>
         <translation>无法读取 %1 中的模型数据。</translation>
     </message>
     <message>
+        <source>Install cadmpeg to open %1.</source>
+        <translation>请安装 cadmpeg 以打开 %1。</translation>
+    </message>
+    <message>
+        <source>cadmpeg could not convert %1.</source>
+        <translation>cadmpeg 无法转换 %1。</translation>
+    </message>
+    <message>
         <source>%1 · From file</source>
         <translation>%1 · 来自文件</translation>
     </message>

@@ -1,10 +1,19 @@
 #include "model.hpp"
 #include "export.hpp"
 
+#include <QCoreApplication>
+#include <QDebug>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QProcess>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QUrl>
 #include <fast_obj.h>
 #include <lib3mf_implicit.hpp>
@@ -26,9 +35,12 @@
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
 #include <BRep_Tool.hxx>
+#include <BinTools.hxx>
 #include <Bnd_Box.hxx>
 #include <GCPnts_QuasiUniformDeflection.hxx>
 #include <GProp_GProps.hxx>
+#include <IGESCAFControl_Reader.hxx>
+#include <IGESData_IGESModel.hxx>
 #include <IntCurvesFace_Intersector.hxx>
 #include <Message_ProgressIndicator.hxx>
 #include <Quantity_Color.hxx>
@@ -59,6 +71,7 @@
 #include <mutex>
 #include <numbers>
 #include <stdexcept>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -77,7 +90,7 @@ namespace {
 
 using Clock = QElapsedTimer;
 
-enum class ModelFormat { Obj, Stl, ThreeMf, Step, Fbx, Gltf, Unsupported };
+enum class ModelFormat { Obj, Stl, ThreeMf, Step, Iges, Brep, Cadmpeg, Fbx, Gltf, Ply, Off, Collada, Unsupported };
 
 constexpr std::array formats{
     std::pair{QLatin1StringView("obj"), ModelFormat::Obj},
@@ -85,9 +98,18 @@ constexpr std::array formats{
     std::pair{QLatin1StringView("3mf"), ModelFormat::ThreeMf},
     std::pair{QLatin1StringView("stp"), ModelFormat::Step},
     std::pair{QLatin1StringView("step"), ModelFormat::Step},
+    std::pair{QLatin1StringView("igs"), ModelFormat::Iges},
+    std::pair{QLatin1StringView("iges"), ModelFormat::Iges},
+    std::pair{QLatin1StringView("brep"), ModelFormat::Brep},
+    std::pair{QLatin1StringView("sat"), ModelFormat::Cadmpeg},
+    std::pair{QLatin1StringView("sab"), ModelFormat::Cadmpeg},
+    std::pair{QLatin1StringView("f3d"), ModelFormat::Cadmpeg},
     std::pair{QLatin1StringView("fbx"), ModelFormat::Fbx},
     std::pair{QLatin1StringView("glb"), ModelFormat::Gltf},
-    std::pair{QLatin1StringView("gltf"), ModelFormat::Gltf}
+    std::pair{QLatin1StringView("gltf"), ModelFormat::Gltf},
+    std::pair{QLatin1StringView("ply"), ModelFormat::Ply},
+    std::pair{QLatin1StringView("off"), ModelFormat::Off},
+    std::pair{QLatin1StringView("dae"), ModelFormat::Collada}
 };
 
 ModelFormat formatOf(const QString &path)
@@ -442,13 +464,16 @@ T metadata(const aiScene &asset, const char *name, T fallback)
 
 QMatrix4x4 assetTransform(const aiScene &asset, Scene &scene, ModelFormat format)
 {
+    if (format == ModelFormat::Ply || format == ModelFormat::Off)
+        return {};
     scene.unit = QStringLiteral("mm");
-    // Convert horizontal X, up Y and forward Z to the viewer's Z-up frame.
     if (format == ModelFormat::Gltf) {
         scene.fileUnit = QStringLiteral("m");
         scene.millimetersPerUnit = 1000;
-        return {1000,0,0,0, 0,0,-1000,0, 0,1000,0,0, 0,0,0,1};
     }
+    // glTF uses meters and Y-up. Assimp brings COLLADA into the same frame at its root node.
+    if (format == ModelFormat::Gltf || format == ModelFormat::Collada)
+        return {1000,0,0,0, 0,0,-1000,0, 0,1000,0,0, 0,0,0,1};
 
     // FBX describes its basis and gives the number of centimeters per file unit.
     const std::array axes{metadata(asset, "CoordAxis", 0), metadata(asset, "FrontAxis", 2),
@@ -495,11 +520,20 @@ void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFor
         importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_LIGHTS, false);
         importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_TEXTURES, false);
         importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_WEIGHTS, false);
-    } else {
+    } else if (format == ModelFormat::Gltf) {
         importer.SetIOHandler(new GltfIO(fullPath));
+    } else if (format == ModelFormat::Collada) {
+        importer.SetPropertyBool(AI_CONFIG_IMPORT_NO_SKELETON_MESHES, true);
     }
-    const auto *asset = importer.ReadFile(fullPath.toUtf8().constData(),
-        aiProcess_Triangulate | aiProcess_JoinIdenticalVertices | aiProcess_ValidateDataStructure);
+    constexpr unsigned processing = aiProcess_Triangulate | aiProcess_JoinIdenticalVertices
+        | aiProcess_ValidateDataStructure;
+    const auto *asset = importer.ReadFile(fullPath.toUtf8().constData(), format == ModelFormat::Ply ? 0u : processing);
+    if (format == ModelFormat::Ply && asset && !*cancel) {
+        // Assimp represents a PLY point cloud as a mesh without faces, which its validator rejects.
+        if (asset->mNumMeshes == 1 && asset->mMeshes[0]->mNumVertices && !asset->mMeshes[0]->mNumFaces)
+            return;
+        asset = importer.ApplyPostProcessing(processing);
+    }
     if (*cancel)
         return;
     if (!asset || !asset->mRootNode)
@@ -586,10 +620,231 @@ struct CadPart {
     std::uint32_t color;
 };
 
+struct CadUnits {
+    QString symbol;
+    double millimetersPerUnit = 1;
+};
+
+QString cadmpegExecutable()
+{
+    const auto configured = qEnvironmentVariable("APIUM_CADMPEG_EXECUTABLE");
+    if (!configured.isEmpty())
+        return QStandardPaths::findExecutable(QFileInfo(configured).absoluteFilePath());
+    const auto name = QStringLiteral("cadmpeg");
+    const auto bundled = QStandardPaths::findExecutable(name, {QCoreApplication::applicationDirPath()});
+    if (!bundled.isEmpty())
+        return bundled;
+    const auto onPath = QStandardPaths::findExecutable(name);
+    if (!onPath.isEmpty())
+        return onPath;
+
+    // Desktop launchers may start with a smaller PATH than the user's shell.
+    const auto home = QDir::home();
+    QStringList locations{home.filePath(QStringLiteral(".cargo/bin")), home.filePath(QStringLiteral(".local/bin"))};
+#ifdef Q_OS_MACOS
+    locations << QStringLiteral("/opt/homebrew/bin") << QStringLiteral("/usr/local/bin");
+#endif
+    return QStandardPaths::findExecutable(name, locations);
+}
+
+// cadmpeg 0.6.12 omits the uniform scale of text ACIS body transforms in STEP output.
+// For a single body with no translated origin, a global length correction is equivalent.
+double textAcisScale(const QString &path, int bodies, const Cancel &cancel)
+{
+    QFile source(path);
+    if (!source.open(QIODevice::ReadOnly))
+        return 0;
+    const QRegularExpression entity(QStringLiteral(R"(^\s*(?:-?(\d+)\s+)?(body|transform)\s+)"));
+    double scale = 1;
+    QByteArray bodyTransform, scaledTransform;
+    while (!source.atEnd() && !*cancel) {
+        auto record = source.readLine(4096);
+        const auto match = entity.match(QString::fromLatin1(record));
+        if (!match.hasMatch())
+            continue;
+        while (!record.contains('#') && !source.atEnd() && record.size() < 4096)
+            record += source.readLine(4096);
+        const auto terminator = record.indexOf('#');
+        if (terminator < 0)
+            return 0;
+        const auto fields = record.first(terminator).simplified().split(' ');
+        if (match.capturedView(2) == u"body") {
+            bodyTransform = fields.back();
+            continue;
+        }
+        if (fields.size() < 17 || !fields[fields.size() - 3].endsWith("rotate")
+            || !fields[fields.size() - 2].endsWith("reflect") || !fields.back().endsWith("shear"))
+            return 0;
+        bool ok = false;
+        const auto factor = fields[fields.size() - 4].toDouble(&ok);
+        if (!ok || !std::isfinite(factor) || factor <= 0 || !std::isfinite(1 / factor))
+            return 0;
+        if (factor == 1)
+            continue;
+        if (bodies != 1 || scale != 1 || match.capturedLength(1) == 0)
+            return 0;
+        for (qsizetype i = fields.size() - 7; i < fields.size() - 4; ++i) {
+            if (fields[i].toDouble(&ok) != 0 || !ok)
+                return 0;
+        }
+        scale = factor;
+        scaledTransform = '$' + match.captured(1).toLatin1();
+    }
+    return scale == 1 || bodyTransform == scaledTransform ? scale : 0;
+}
+
+Error convertToStep(const QString &path, const QString &output, const Cancel &cancel, double &scale)
+{
+    const auto executable = cadmpegExecutable();
+    if (executable.isEmpty())
+        return Error::ConverterUnavailable;
+
+    QByteArray diagnostic;
+    const auto reportPath = output + QStringLiteral(".json");
+    QProcess converter;
+    converter.setWorkingDirectory(QFileInfo(output).absolutePath());
+    converter.setProcessChannelMode(QProcess::MergedChannels);
+    QObject::connect(&converter, &QProcess::readyRead, &converter, [&] {
+        diagnostic.append(converter.readAll());
+        diagnostic = diagnostic.last(std::min<qsizetype>(diagnostic.size(), 4096));
+    });
+    converter.start(executable, {QStringLiteral("convert"), QFileInfo(path).absoluteFilePath(),
+                                QStringLiteral("-o"), output, QStringLiteral("--report"), reportPath}, QIODevice::ReadOnly);
+    if (!converter.waitForStarted(3000)) {
+        qWarning().noquote() << "Could not start cadmpeg:" << converter.errorString();
+        return Error::ConverterUnavailable;
+    }
+    while (converter.state() != QProcess::NotRunning) {
+        if (*cancel) {
+            converter.kill();
+            converter.waitForFinished();
+            return Error::None;
+        }
+        converter.waitForFinished(50);
+    }
+    if (converter.exitStatus() != QProcess::NormalExit || converter.exitCode() != 0 || QFileInfo(output).size() <= 0) {
+        qWarning().noquote() << "cadmpeg conversion failed:" << QString::fromUtf8(diagnostic).trimmed();
+        return Error::ConversionFailed;
+    }
+
+    QFile reportFile(reportPath);
+    if (!reportFile.open(QIODevice::ReadOnly))
+        return Error::ConversionFailed;
+    const auto report = QJsonDocument::fromJson(reportFile.readAll()).object();
+    const auto decode = report.value(QStringLiteral("decode_report")).toObject();
+    const auto transfer = decode.value(QStringLiteral("transfer")).toObject();
+    if (!transfer.value(QStringLiteral("geometry_transferred")).toBool())
+        return Error::ConversionFailed;
+    for (const auto &stage : {decode, report.value(QStringLiteral("export")).toObject()}) {
+        for (const auto &entry : stage.value(QStringLiteral("losses")).toArray()) {
+            const auto loss = entry.toObject();
+            const auto code = loss.value(QStringLiteral("code")).toObject().value(QStringLiteral("kind")).toString();
+            const auto severity = loss.value(QStringLiteral("severity")).toString();
+            if (severity == QStringLiteral("error") || severity == QStringLiteral("blocking")
+                || code == QStringLiteral("topology_not_transferred") || code == QStringLiteral("geometry_not_transferred")
+                || code == QStringLiteral("curveless_edge_omitted")) {
+                qWarning().noquote() << "cadmpeg discarded CAD geometry:" << loss.value(QStringLiteral("message")).toString();
+                return Error::ConversionFailed;
+            }
+        }
+    }
+
+    const auto generator = report.value(QStringLiteral("generator")).toString();
+    const auto dialect = decode.value(QStringLiteral("identity")).toObject().value(QStringLiteral("dialects"))
+        .toObject().value(QStringLiteral("primary")).toObject().value(QStringLiteral("dialect")).toString();
+    if ((generator == QStringLiteral("cadmpeg 0.6.12") || generator.startsWith(QStringLiteral("cadmpeg 0.6.12+")))
+        && dialect == QStringLiteral("sat:text")) {
+        const auto counts = report.value(QStringLiteral("check_report")).toObject().value(QStringLiteral("entity_counts")).toObject();
+        scale = textAcisScale(path, counts.value(QStringLiteral("bodies")).toInt(), cancel);
+        if (!scale) {
+            qWarning() << "cadmpeg could not preserve the ACIS body scale";
+            return Error::ConversionFailed;
+        }
+    }
+    return Error::None;
+}
+
+CadUnits stepUnits(STEPCAFControl_Reader &reader)
+{
+    NCollection_Sequence<TCollection_AsciiString> lengths, angles, solidAngles;
+    reader.ChangeReader().FileUnits(lengths, angles, solidAngles);
+    if (lengths.Length() != 1)
+        return {};
+    const auto name = QString::fromLatin1(lengths.First().ToCString()).trimmed().toLower();
+    if (name == QStringLiteral("inch") || name == QStringLiteral("in"))
+        return {QStringLiteral("in"), 25.4};
+    if (name == QStringLiteral("foot") || name == QStringLiteral("feet"))
+        return {QStringLiteral("ft"), 304.8};
+    if (name == QStringLiteral("micrometre") || name == QStringLiteral("micrometer"))
+        return {QStringLiteral("µm"), 0.001};
+    if (name == QStringLiteral("millimetre") || name == QStringLiteral("millimeter"))
+        return {QStringLiteral("mm"), 1};
+    if (name == QStringLiteral("centimetre") || name == QStringLiteral("centimeter"))
+        return {QStringLiteral("cm"), 10};
+    if (name == QStringLiteral("metre") || name == QStringLiteral("meter"))
+        return {QStringLiteral("m"), 1000};
+    return {};
+}
+
+CadUnits readCad(ModelFormat format, const QString &path, const Cancel &cancel,
+                 const occ::handle<TDocStd_Document> &document, double scale = 1)
+{
+    occ::handle<ImportProgress> progress = new ImportProgress(cancel);
+    XCAFDoc_DocumentTool::SetLengthUnit(document, 1 / scale, UnitsMethods_LengthUnit_Millimeter);
+    if (format == ModelFormat::Iges) {
+        // The IGES translator uses shared state, including during transfer.
+        static std::mutex igesMutex;
+        const std::lock_guard lock(igesMutex);
+        if (*cancel)
+            return {};
+        IGESCAFControl_Reader reader;
+        if (reader.ReadFile(QFileInfo(path).absoluteFilePath().toUtf8().constData()) != IFSelect_RetDone
+            || *cancel || !reader.Transfer(document, progress->Start()))
+            throw std::runtime_error("IGES transfer failed");
+        const auto &section = reader.IGESModel()->GlobalSection();
+        constexpr std::array<const char *, 12> symbols{
+            "", "in", "mm", "", "ft", "mi", "m", "km", "mil", "µm", "cm", "µin"
+        };
+        const auto flag = section.UnitFlag();
+        if (flag > 0 && std::size_t(flag) < symbols.size())
+            return {QString::fromUtf8(symbols[flag]), section.UnitValue()};
+        return {};
+    }
+
+    std::ifstream stream(std::filesystem::path(path.toStdU16String()), std::ios::binary);
+    if (!stream)
+        throw std::runtime_error("Cannot open CAD stream");
+    if (format == ModelFormat::Step) {
+        STEPCAFControl_Reader reader;
+        if (reader.ReadStream(path.toUtf8().constData(), stream) != IFSelect_RetDone
+            || *cancel || !reader.Transfer(document, progress->Start()))
+            throw std::runtime_error("STEP transfer failed");
+        if (scale != 1)
+            XCAFDoc_DocumentTool::SetLengthUnit(document, 1, UnitsMethods_LengthUnit_Millimeter);
+        return stepUnits(reader);
+    }
+
+    std::array<char, 128> prefix;
+    stream.read(prefix.data(), prefix.size());
+    const std::string_view header(prefix.data(), std::size_t(stream.gcount()));
+    stream.clear();
+    stream.seekg(0);
+    TopoDS_Shape shape;
+    if (header.find("Open CASCADE Topology V") != std::string_view::npos)
+        BinTools::Read(shape, stream, progress->Start());
+    else if (header.find("CASCADE Topology V") != std::string_view::npos)
+        BRepTools::Read(shape, stream, BRep_Builder{}, progress->Start());
+    if (*cancel)
+        return {};
+    if (shape.IsNull() || !stream)
+        throw std::runtime_error("BREP read failed");
+    XCAFDoc_DocumentTool::ShapeTool(document->Main())->AddShape(shape, false);
+    return {};
+}
+
 struct CadAssembly {
     std::vector<CadPart> parts;
-    QString fileUnit;
-    double millimetersPerUnit = 1;
+    CadUnits units;
     std::vector<Instance> instances;
     std::shared_ptr<std::vector<Part>> tree = std::make_shared<std::vector<Part>>();
     std::shared_ptr<CadGeometry> geometry = std::make_shared<CadGeometry>();
@@ -720,8 +975,8 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
     scene->parts = assembly.tree;
     scene->isCad = true;
     scene->unit = QStringLiteral("mm");
-    scene->fileUnit = assembly.fileUnit;
-    scene->millimetersPerUnit = assembly.millimetersPerUnit;
+    scene->fileUnit = assembly.units.symbol;
+    scene->millimetersPerUnit = assembly.units.millimetersPerUnit;
     scene->importMs = importMs;
     {
         const std::lock_guard guard(assembly.geometry->mutex);
@@ -782,8 +1037,10 @@ QString modelFilePatterns()
     return patterns;
 }
 
-void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewStep)
+void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewCad)
 {
+    if (*cancel)
+        return;
     Clock timer;
     timer.start();
     const auto format = formatOf(path);
@@ -794,45 +1051,41 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
     }
     probe.close();
     try {
-        if (format == ModelFormat::Step) {
+        if (format == ModelFormat::Step || format == ModelFormat::Iges || format == ModelFormat::Brep
+            || format == ModelFormat::Cadmpeg) {
             occ::handle<TDocStd_Document> doc = new TDocStd_Document(TCollection_ExtendedString("BinXCAF"));
-            STEPCAFControl_Reader reader;
-            std::ifstream stream(std::filesystem::path(path.toStdU16String()), std::ios::binary);
-            occ::handle<ImportProgress> progress = new ImportProgress(cancel);
-            XCAFDoc_DocumentTool::SetLengthUnit(doc, 1, UnitsMethods_LengthUnit_Millimeter);
-            if (reader.ReadStream(path.toUtf8().constData(), stream) != IFSelect_RetDone
-                || *cancel || !reader.Transfer(doc, progress->Start()))
-                throw std::runtime_error("STEP transfer failed");
+            CadUnits units;
+            if (format == ModelFormat::Cadmpeg) {
+                QTemporaryDir workspace;
+                if (!workspace.isValid()) {
+                    publish({{}, Error::ConversionFailed});
+                    return;
+                }
+                const auto output = workspace.filePath(QStringLiteral("converted.step"));
+                double scale = 1;
+                const auto error = convertToStep(path, output, cancel, scale);
+                if (*cancel)
+                    return;
+                if (error != Error::None) {
+                    publish({{}, error});
+                    return;
+                }
+                units = readCad(ModelFormat::Step, output, cancel, doc, scale);
+            } else {
+                units = readCad(format, path, cancel, doc);
+            }
+            if (*cancel)
+                return;
             const auto shapes = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
             const auto colors = XCAFDoc_DocumentTool::ColorTool(doc->Main());
             auto assembly = cadAssembly(shapes, colors, cancel);
             assembly.geometry->document = doc;
-            NCollection_Sequence<TCollection_AsciiString> lengths, angles, solidAngles;
-            reader.ChangeReader().FileUnits(lengths, angles, solidAngles);
-            if (lengths.Length() == 1) {
-                const auto name = QString::fromLatin1(lengths.First().ToCString()).trimmed().toLower();
-                const auto unit = [&](const QString &symbol, double scale) {
-                    assembly.fileUnit = symbol;
-                    assembly.millimetersPerUnit = scale;
-                };
-                if (name == QStringLiteral("inch") || name == QStringLiteral("in"))
-                    unit(QStringLiteral("in"), 25.4);
-                else if (name == QStringLiteral("foot") || name == QStringLiteral("feet"))
-                    unit(QStringLiteral("ft"), 304.8);
-                else if (name == QStringLiteral("micrometre") || name == QStringLiteral("micrometer"))
-                    unit(QStringLiteral("µm"), 0.001);
-                else if (name == QStringLiteral("millimetre") || name == QStringLiteral("millimeter"))
-                    unit(QStringLiteral("mm"), 1);
-                else if (name == QStringLiteral("centimetre") || name == QStringLiteral("centimeter"))
-                    unit(QStringLiteral("cm"), 10);
-                else if (name == QStringLiteral("metre") || name == QStringLiteral("meter"))
-                    unit(QStringLiteral("m"), 1000);
-            }
+            assembly.units = std::move(units);
             const double importMs = milliseconds(timer);
-            const auto initial = tessellate(assembly, shapes, colors, importMs, previewStep, cancel);
+            const auto initial = tessellate(assembly, shapes, colors, importMs, previewCad, cancel);
             if (!*cancel && initial && initial->triangles) {
-                publish({initial, Error::None, previewStep});
-                if (previewStep) {
+                publish({initial, Error::None, previewCad});
+                if (previewCad) {
                     try {
                         const auto fine = tessellate(assembly, shapes, colors, importMs, false, cancel);
                         if (!*cancel)
@@ -848,6 +1101,8 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
             return;
         }
         auto scene = std::make_shared<Scene>();
+        const bool isAsset = format == ModelFormat::Fbx || format == ModelFormat::Gltf
+            || format == ModelFormat::Ply || format == ModelFormat::Off || format == ModelFormat::Collada;
         if (format == ModelFormat::Obj)
             readObj(path, *scene, cancel);
         else if (format == ModelFormat::Stl) {
@@ -860,7 +1115,7 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
             scene->instances.push_back({0, {}});
         } else if (format == ModelFormat::ThreeMf)
             read3mf(path, *scene, cancel);
-        else if (format == ModelFormat::Fbx || format == ModelFormat::Gltf)
+        else if (isAsset)
             readAsset(path, *scene, cancel, format);
         else {
             publish({{}, Error::Unsupported});
@@ -869,8 +1124,7 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
         if (*cancel)
             return;
         finalize(*scene);
-        if ((format == ModelFormat::Fbx || format == ModelFormat::Gltf) && scene->bounds.valid
-            && !std::isfinite(scene->bounds.radius()))
+        if (isAsset && scene->bounds.valid && !std::isfinite(scene->bounds.radius()))
             throw std::runtime_error("Invalid asset bounds");
         scene->importMs = milliseconds(timer);
         publish(scene->triangles ? LoadResult{scene} : LoadResult{{}, Error::Empty});

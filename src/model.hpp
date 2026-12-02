@@ -64,7 +64,7 @@ struct CadGeometry;
 
 struct Part {
     QString name;
-    // Occurrences in one subtree form a contiguous range in both STEP meshes.
+    // Occurrences in one subtree form a contiguous range at both CAD resolutions.
     std::size_t firstInstance, endInstance;
     std::vector<Part> children;
 };
@@ -83,7 +83,7 @@ struct Scene {
     double tessellationMs = 0;
 };
 
-enum class Error { None, Unsupported, Unreadable, Invalid, Empty };
+enum class Error { None, Unsupported, Unreadable, Invalid, Empty, ConverterUnavailable, ConversionFailed };
 struct LoadResult {
     std::shared_ptr<const Scene> scene;
     Error error = Error::None;
@@ -94,7 +94,7 @@ using Cancel = std::shared_ptr<std::atomic_bool>;
 using LoadCallback = std::function<void(LoadResult)>;
 bool supportsModel(const QString &path);
 QString modelFilePatterns();
-void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewStep = true);
+void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewCad = true);
 void finalize(Scene &scene);
 bool validPoint(QVector3D point);
 double unitToMillimeters(QStringView unit);
