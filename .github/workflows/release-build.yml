@@ -40,7 +40,7 @@ jobs:
           - { os: windows, arch: amd64, runner: windows-2022, triplet: x64-windows, host_triplet: x64-windows }
           - { os: windows, arch: arm64, runner: windows-11-vs2026-arm, triplet: arm64-windows, host_triplet: arm64-windows }
           - { os: macos, arch: amd64, runner: macos-15-intel, triplet: x64-osx-dynamic, host_triplet: x64-osx-dynamic, osx_arch: x86_64 }
-          - { os: macos, arch: arm64, runner: macos-15, triplet: arm64-osx-dynamic, host_triplet: arm64-osx-dynamic, osx_arch: arm64 }
+          - { os: macos, arch: arm64, runner: macos-26, triplet: arm64-osx-dynamic, host_triplet: arm64-osx-dynamic, osx_arch: arm64 }
           - { os: linux, arch: amd64, runner: ubuntu-24.04, triplet: x64-linux-dynamic, host_triplet: x64-linux }
           - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, triplet: arm64-linux-dynamic, host_triplet: arm64-linux }
     runs-on: ${{ matrix.runner }}
