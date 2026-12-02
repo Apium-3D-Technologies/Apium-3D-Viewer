@@ -124,6 +124,8 @@ private:
     bool syncingUi_ = false, exporting_ = false;
     bool closeAfterExport_ = false;
     bool settingsOpen_ = false;
+    bool sceneFullscreen_ = false, wasMaximized_ = false;
+    std::vector<QWidget *> fullscreenVisible_;
     Panel panel_ = Panel::None;
     Pick pick_ = Pick::None;
     Resolution resolution_ = Resolution::Adaptive;
@@ -221,6 +223,8 @@ private:
     const SlicerApplication *slicerById(const QString &id) const;
     void chooseSlicer();
     void addSlicerControls(const SlicerApplication &app);
+    void sortSlicerControls();
+    void setSceneFullscreen(bool enabled);
     void removeCustomSlicer(const QString &id);
     void saveSlicerSettings();
     void updateSlicerRemovalControls();

@@ -184,6 +184,7 @@ void ViewerWindow::buildUi()
     stage_->installEventFilter(this);
 
     new QShortcut(QKeySequence::Open, this, [this] { chooseFile(view_->activeSide()); });
+    new QShortcut(QKeySequence(Qt::Key_F12), this, [this] { setSceneFullscreen(!sceneFullscreen_); });
     new QShortcut(QKeySequence(Qt::Key_F), this, [this] {
         if (!settingsOpen_ && hasVisibleModel())
             view_->fit(view_->activeSide());
@@ -206,7 +207,9 @@ void ViewerWindow::buildUi()
         });
     }
     new QShortcut(QKeySequence(Qt::Key_Escape), this, [this] {
-        if (settingsOpen_) {
+        if (sceneFullscreen_) {
+            setSceneFullscreen(false);
+        } else if (settingsOpen_) {
             setSettingsOpen(false);
         } else if (pendingModelAction_) {
             setPendingModelAction(std::nullopt);

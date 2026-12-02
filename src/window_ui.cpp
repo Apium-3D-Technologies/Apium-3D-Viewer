@@ -1974,6 +1974,42 @@ void ViewerWindow::refreshUi()
     }
     syncingUi_ = false;
     layoutOverlays();
+    if (sceneFullscreen_)
+        for (auto *widget : stage_->findChildren<QWidget *>(QString{}, Qt::FindDirectChildrenOnly))
+            if (widget != view_)
+                widget->hide();
+}
+
+void ViewerWindow::setSceneFullscreen(bool enabled)
+{
+    if (sceneFullscreen_ == enabled)
+        return;
+    if (enabled) {
+        wasMaximized_ = isMaximized();
+        if (settingsOpen_)
+            setSettingsOpen(false);
+        fullscreenVisible_.clear();
+        for (auto *widget : stage_->findChildren<QWidget *>(QString{}, Qt::FindDirectChildrenOnly))
+            if (widget != view_ && widget->isVisible())
+                fullscreenVisible_.push_back(widget);
+        sceneFullscreen_ = true;
+        showFullScreen();
+        for (auto *widget : stage_->findChildren<QWidget *>(QString{}, Qt::FindDirectChildrenOnly))
+            if (widget != view_)
+                widget->hide();
+        view_->setFocus(Qt::OtherFocusReason);
+    } else {
+        sceneFullscreen_ = false;
+        if (wasMaximized_)
+            showMaximized();
+        else
+            showNormal();
+        for (auto *widget : fullscreenVisible_)
+            if (widget != notice_ || noticeTimer_.isActive())
+                widget->show();
+        fullscreenVisible_.clear();
+        refreshUi();
+    }
 }
 
 void ViewerWindow::refreshStats(int side)

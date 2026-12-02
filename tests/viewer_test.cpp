@@ -30,6 +30,7 @@
 #include <QMouseEvent>
 #include <QPushButton>
 #include <QSettings>
+#include <QShortcut>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QScreen>
@@ -508,6 +509,27 @@ void exerciseCustomSlicers(QElapsedTimer timer, const QTemporaryDir &directory)
             check(!window.findChild<QToolButton *>(QStringLiteral("removeSlicer") + installed.id),
                   "detected slicers stay outside removal mode");
         control<QToolButton>(window, "settingsClose").click();
+        const auto shortcut = [&window](Qt::Key key) {
+            for (auto *candidate : window.findChildren<QShortcut *>())
+                if (candidate->keys().contains(QKeySequence(key)))
+                    return candidate;
+            return static_cast<QShortcut *>(nullptr);
+        };
+        auto *fullscreen = shortcut(Qt::Key_F12);
+        auto *escape = shortcut(Qt::Key_Escape);
+        check(fullscreen && escape, "fullscreen and Escape shortcuts exist");
+        QMetaObject::invokeMethod(fullscreen, "activated", Qt::DirectConnection);
+        check(window.isFullScreen() && control<QWidget>(window, "viewport").isVisible()
+                  && control<QToolButton>(window, "settingsTool").isHidden()
+                  && control<QWidget>(window, "displayTools").isHidden(),
+              "F12 shows only the scene in fullscreen");
+        QMetaObject::invokeMethod(escape, "activated", Qt::DirectConnection);
+        check(!window.isFullScreen() && control<QToolButton>(window, "settingsTool").isVisible(),
+              "Escape restores the viewer interface");
+        QMetaObject::invokeMethod(fullscreen, "activated", Qt::DirectConnection);
+        QMetaObject::invokeMethod(fullscreen, "activated", Qt::DirectConnection);
+        check(!window.isFullScreen() && control<QToolButton>(window, "settingsTool").isVisible(),
+              "pressing F12 again restores the viewer interface");
         control<QToolButton>(window, "settingsTool").click();
         check(!manage.isChecked() && remove->isHidden(), "reopening settings resets removal mode");
         option->setChecked(false);
