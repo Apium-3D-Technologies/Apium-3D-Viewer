@@ -922,6 +922,7 @@ int main(int argc, char **argv)
         return report.write(data) == data.size() ? 0 : 1;
     }
     try {
+        unitInferenceTests();
         geometryTests();
         importerTests();
         assetImporterTests();
@@ -934,4 +935,3 @@ int main(int argc, char **argv)
     }
     return 0;
 }
-        unitInferenceTests();
