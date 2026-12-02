@@ -17,7 +17,9 @@ VERSION = "4.5.1"
 ARCHIVES = {
     "macos-universal.tar.gz": "e1fb288543e4eb2a410e385ecebc64323bda51f0205782f2b094ccd5d572ca2d",
     "linux-x86_64.tar.gz": "83b71181fb62b4fe8f26067a9321448572e7a43bd04ff6c7f54a24c33698f16d",
+    "linux-aarch64.tar.gz": "3bec208f11ed96c173032eeaf97937c54dd246acefee22acd7794a6b4e70d536",
     "windows-x86_64.zip": "bfe6eadb245dc8213e0d3feea316b520cb2aae92f5667ffd76059ba6b05c430c",
+    "windows-arm64.zip": "6782f11382941bb85c406eb3bd32a702222d8956535ae9cec5ee77395be2cc78",
 }
 TOOLS = ("cmake", "ctest", "cpack")
 
@@ -25,7 +27,13 @@ TOOLS = ("cmake", "ctest", "cpack")
 def archive_for_host():
     if sys.platform == "darwin":
         return "macos-universal", ".tar.gz", Path("CMake.app/Contents/bin"), ""
-    if platform.machine().lower() in ("amd64", "x86_64"):
+    machine = platform.machine().lower()
+    if machine in ("arm64", "aarch64"):
+        if sys.platform == "linux":
+            return "linux-aarch64", ".tar.gz", Path("bin"), ""
+        if sys.platform == "win32":
+            return "windows-arm64", ".zip", Path("bin"), ".exe"
+    if machine in ("amd64", "x86_64"):
         if sys.platform == "linux":
             return "linux-x86_64", ".tar.gz", Path("bin"), ""
         if sys.platform == "win32":

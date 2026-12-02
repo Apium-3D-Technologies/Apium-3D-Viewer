@@ -1,0 +1,95 @@
+name: Release builds
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check release tag and version
+        if: github.event_name == 'push'
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+          import re
+          tag = os.environ['RELEASE_TAG']
+          version_file = pathlib.Path('version.inc').read_text(encoding='utf-8')
+          match = re.search(r'^set\(A3DV_VERSION "([0-9]+\.[0-9]+\.[0-9]+)"\)$', version_file, re.M)
+          if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag) or not match or tag != 'v' + match.group(1):
+              raise SystemExit(f'Expected a vX.Y.Z tag matching version.inc; got {tag!r}')
+          PY
+
+  build:
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows, arch: amd64, runner: windows-2022, triplet: x64-windows, host_triplet: x64-windows }
+          - { os: windows, arch: arm64, runner: windows-11-vs2026-arm, triplet: arm64-windows, host_triplet: arm64-windows }
+          - { os: macos, arch: amd64, runner: macos-15-intel, triplet: x64-osx-dynamic, host_triplet: x64-osx-dynamic, osx_arch: x86_64 }
+          - { os: macos, arch: arm64, runner: macos-15, triplet: arm64-osx-dynamic, host_triplet: arm64-osx-dynamic, osx_arch: arm64 }
+          - { os: linux, arch: amd64, runner: ubuntu-24.04, triplet: x64-linux-dynamic, host_triplet: x64-linux }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, triplet: arm64-linux-dynamic, host_triplet: arm64-linux }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 360
+    env:
+      VCPKG_MAX_CONCURRENCY: '2'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Linux build dependencies
+        if: matrix.os == 'linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential git ninja-build curl zip unzip tar \
+            pkg-config autoconf autoconf-archive automake libtool python3 patchelf \
+            libgl1-mesa-dev libegl1-mesa-dev libglu1-mesa-dev libx11-dev \
+            libx11-xcb-dev libxext-dev libxfixes-dev libxrender-dev libxrandr-dev \
+            libxi-dev libxkbcommon-dev libxkbcommon-x11-dev libxcb1-dev \
+            libxcb-cursor-dev libxcb-glx0-dev libxcb-icccm4-dev libxcb-image0-dev \
+            libxcb-keysyms1-dev libxcb-randr0-dev libxcb-render0-dev \
+            libxcb-render-util0-dev libxcb-shape0-dev libxcb-shm0-dev \
+            libxcb-sync-dev libxcb-util-dev libxcb-xfixes0-dev libxcb-xkb-dev \
+            libwayland-dev wayland-protocols libvulkan-dev
+      - name: Install macOS build dependencies
+        if: matrix.os == 'macos'
+        run: brew install ninja pkgconf autoconf autoconf-archive automake libtool python
+      - name: Configure and build on Windows
+        if: matrix.os == 'windows'
+        shell: cmd
+        run: |
+          python scripts\cmake-tool.py cmake -P scripts\setup.cmake
+          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --preset windows-release -DBUILD_TESTING=OFF -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }}
+          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --build --preset windows-release --target apium-3d-viewer
+          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --install out\build\windows-release --prefix "%GITHUB_WORKSPACE%\dist\apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}"
+      - name: Configure and build on macOS or Linux
+        if: matrix.os != 'windows'
+        shell: bash
+        env:
+          OSX_ARCH: ${{ matrix.osx_arch }}
+        run: |
+          set -euo pipefail
+          python3 scripts/cmake-tool.py cmake -P scripts/setup.cmake
+          options=(-DBUILD_TESTING=OFF -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }})
+          if [ -n "$OSX_ARCH" ]; then options+=(-DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH"); fi
+          python3 scripts/cmake-tool.py cmake --preset ${{ matrix.os }}-release "${options[@]}"
+          python3 scripts/cmake-tool.py cmake --build --preset ${{ matrix.os }}-release --target apium-3d-viewer
+          python3 scripts/cmake-tool.py cmake --install out/build/${{ matrix.os }}-release --prefix "$GITHUB_WORKSPACE/dist/apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}"
+      - name: Upload compiled application
+        uses: actions/upload-artifact@v4
+        with:
+          name: apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}
+          path: dist/apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}/
+          if-no-files-found: error

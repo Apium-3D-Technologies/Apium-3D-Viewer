@@ -1,10 +1,10 @@
 cmake_minimum_required(VERSION 3.30)
 include(version.inc)
 project(Apium3DViewer VERSION ${A3DV_NUMERIC_VERSION} LANGUAGES CXX)
-if(WIN32 AND VCPKG_TARGET_TRIPLET STREQUAL "x64-windows" AND NOT MSVC)
+if(WIN32 AND VCPKG_TARGET_TRIPLET MATCHES "^(x64|arm64)-windows$" AND NOT MSVC)
     message(FATAL_ERROR
-        "The x64-windows vcpkg dependencies require an MSVC-compatible compiler. "
-        "Open the x64 Native Tools Command Prompt for VS 2022 and rerun configuration with --fresh.")
+        "The Windows vcpkg dependencies require an MSVC-compatible compiler. "
+        "Open a matching Native Tools Command Prompt and rerun configuration with --fresh.")
 endif()
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
