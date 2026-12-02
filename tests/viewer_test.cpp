@@ -16,6 +16,7 @@
 #include <QHelpEvent>
 #include <QLabel>
 #include <QKeyEvent>
+#include <QLocale>
 #include <QUrl>
 #include <QMenu>
 #include <QMimeData>
@@ -70,6 +71,50 @@ T &control(QWidget &window, const char *name)
     auto *widget = window.findChild<T *>(QString::fromLatin1(name));
     check(widget != nullptr, name);
     return *widget;
+}
+
+void exerciseLanguageSelection(const QElapsedTimer &timer)
+{
+    QSettings settings;
+    const auto languageMode = QStringLiteral("languageMode");
+    const auto system = QStringLiteral("system");
+    {
+        ViewerWindow window(timer, {});
+        auto &language = control<QComboBox>(window, "languageSetting");
+        check(language.currentData().toString() == system && !settings.contains(languageMode),
+              "a fresh viewer follows the system without saving the detected language");
+        const QLocale primaryUiLocale(QLocale::system().uiLanguages().value(0));
+        if (primaryUiLocale.language() == QLocale::English)
+            check(control<QToolButton>(window, "settingsTool").text() == QStringLiteral("Settings"),
+                  "an English system display language starts the viewer in English");
+        if (primaryUiLocale.language() == QLocale::German)
+            check(control<QToolButton>(window, "settingsTool").text() == QStringLiteral("Einstellungen"),
+                  "a German system display language starts the viewer in German");
+        language.setCurrentIndex(language.findData(QStringLiteral("en")));
+        check(settings.value(languageMode).toString() == QStringLiteral("en"),
+              "manually selecting English saves a language override");
+    }
+    {
+        ViewerWindow window(timer, {});
+        auto &language = control<QComboBox>(window, "languageSetting");
+        check(language.currentData().toString() == QStringLiteral("en"),
+              "a manual English override persists across restarts");
+        language.setCurrentIndex(language.findData(system));
+        check(settings.value(languageMode).toString() == system,
+              "selecting System clears the manual language override");
+    }
+    settings.remove(languageMode);
+    for (const auto &[saved, expected] : {
+             std::pair{"en", "system"}, {"de", "de"}, {"en-US", "en"}, {"en-GB", "en"},
+             {"de-CH", "de"}, {"fr-CA", "fr"}, {"es-MX", "es"}, {"ar-EG", "ar"},
+             {"hi-IN", "hi"}, {"zh-Hans-SG", "zh_CN"}, {"zh-TW", "en"}, {"ja-JP", "en"}}) {
+        settings.setValue(QStringLiteral("language"), QString::fromLatin1(saved));
+        ViewerWindow window(timer, {});
+        check(control<QComboBox>(window, "languageSetting").currentData().toString() == QString::fromLatin1(expected),
+              saved);
+    }
+    settings.remove(QStringLiteral("language"));
+    settings.setValue(languageMode, QStringLiteral("en"));
 }
 
 void drop(Viewport &viewport, int side, const QStringList &paths)
@@ -826,7 +871,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(language == combos.front() && language->geometry().top() < theme->geometry().top(),
           "language is the first setting");
     const QStringList languageCodes{QStringLiteral("en"), QStringLiteral("de"), QStringLiteral("zh_CN"),
-        QStringLiteral("hi"), QStringLiteral("es"), QStringLiteral("fr"), QStringLiteral("ar")};
+        QStringLiteral("hi"), QStringLiteral("es"), QStringLiteral("fr"), QStringLiteral("ar"), QStringLiteral("system")};
     const QStringList settingsCaptions{QStringLiteral("Settings"), QStringLiteral("Einstellungen"), QStringLiteral("设置"),
         QStringLiteral("सेटिंग्स"), QStringLiteral("Ajustes"), QStringLiteral("Paramètres"), QStringLiteral("الإعدادات")};
     check(language->count() == languageCodes.size(), "settings offers all supported languages");
@@ -1038,6 +1083,7 @@ int main(int argc, char **argv)
         const auto paths = fixtures(directory);
         QElapsedTimer timer;
         timer.start();
+        exerciseLanguageSelection(timer);
         {
             ViewerWindow window(timer, {});
             auto *viewport = dynamic_cast<Viewport *>(window.findChild<QWidget *>(QStringLiteral("viewport")));

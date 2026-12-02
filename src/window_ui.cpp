@@ -479,6 +479,7 @@ void ViewerWindow::buildOverlays()
     locale_->addItem(QStringLiteral("Español"), QStringLiteral("es"));
     locale_->addItem(QStringLiteral("Français"), QStringLiteral("fr"));
     locale_->addItem(QStringLiteral("العربية"), QStringLiteral("ar"));
+    locale_->addItem(QString(), QStringLiteral("system"));
     defaultDisplayControl_->addItems({QString(), QString(), QString()});
     resolutionControl_->addItems({QString(), QString(), QString()});
     for (int places = 0; places <= maxDecimalPlaces; ++places)
@@ -551,8 +552,11 @@ void ViewerWindow::buildOverlays()
             setTheme(Theme(at));
     });
     connect(locale_, &QComboBox::currentIndexChanged, this, [this](int at) {
-        if (!syncingUi_ && at >= 0)
-            setLanguage(locale_->itemData(at).toString());
+        if (!syncingUi_ && at >= 0) {
+            const auto mode = locale_->itemData(at).toString();
+            settings_.setValue(QStringLiteral("languageMode"), mode);
+            setLanguage(mode);
+        }
     });
     connect(defaultDisplayControl_, &QComboBox::currentIndexChanged, this, [this](int at) {
         if (!syncingUi_ && at >= 0) {
@@ -897,6 +901,7 @@ void ViewerWindow::translateUi()
     theme_->setItemText(0, tr("Dark"));
     theme_->setItemText(1, tr("Light"));
     theme_->setItemText(2, tr("System"));
+    locale_->setItemText(locale_->findData(QStringLiteral("system")), tr("System"));
     const auto displayNames = std::array{tr("Solid"), tr("Mesh"), tr("X-ray")};
     for (std::size_t i = 0; i < displayModes_.size(); ++i) {
         defaultDisplayControl_->setItemText(int(i), displayNames[i]);

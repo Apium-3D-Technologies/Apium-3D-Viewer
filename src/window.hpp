@@ -202,7 +202,8 @@ private:
     void updateMeasureLines(int side);
 
     void buildUi();
-    void setLanguage(const QString &code);
+    QString matchingLanguage(const QStringList &preferences) const;
+    void setLanguage(const QString &mode);
     void setTheme(Theme theme);
     void applyTheme();
     void setDisplay(Display mode);

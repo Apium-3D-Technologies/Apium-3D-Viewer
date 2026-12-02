@@ -3,6 +3,7 @@
 #include "overlays.hpp"
 
 #include <QApplication>
+#include <QComboBox>
 #include <QDebug>
 #include <QDir>
 #include <QDragEnterEvent>
@@ -119,7 +120,11 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
         if (themeMode_ == Theme::System)
             applyTheme();
     });
-    setLanguage(settings_.value(QStringLiteral("language"), QStringLiteral("en")).toString());
+    const auto previousLanguage = settings_.value(QStringLiteral("language")).toString();
+    // Older versions saved English on startup even when no language was chosen.
+    const auto defaultLanguage = previousLanguage.isEmpty() || previousLanguage == QStringLiteral("en")
+        ? QStringLiteral("system") : previousLanguage;
+    setLanguage(settings_.value(QStringLiteral("languageMode"), defaultLanguage).toString());
     mouse_ = new SpaceMouse(this);
     mouse_->motion = [this](auto translation, auto rotation) { view_->setSpaceMouseMotion(translation, rotation); };
     mouse_->button = [this](int button) { if (button == 0 || button == 1) view_->fit(view_->activeSide()); };
@@ -220,9 +225,27 @@ void ViewerWindow::buildUi()
     }
 }
 
-void ViewerWindow::setLanguage(const QString &code)
+QString ViewerWindow::matchingLanguage(const QStringList &preferences) const
 {
-    language_ = code;
+    for (const auto &preference : preferences) {
+        const QLocale requested(preference);
+        for (int i = 0; i < locale_->count(); ++i) {
+            const auto code = locale_->itemData(i).toString();
+            if (code == QStringLiteral("system"))
+                continue;
+            const QLocale available(code);
+            if (requested.language() == available.language() && requested.script() == available.script())
+                return code;
+        }
+    }
+    return QStringLiteral("en");
+}
+
+void ViewerWindow::setLanguage(const QString &mode)
+{
+    const bool followSystem = mode == QStringLiteral("system");
+    const auto code = matchingLanguage(followSystem ? QLocale::system().uiLanguages() : QStringList{mode});
+    language_ = followSystem ? mode : code;
     qApp->removeTranslator(&translator_);
     qApp->removeTranslator(&qtTranslator_);
     if (code != QStringLiteral("en")) {
@@ -235,7 +258,6 @@ void ViewerWindow::setLanguage(const QString &code)
     const QLocale locale(code);
     QLocale::setDefault(locale);
     qApp->setLayoutDirection(locale.textDirection());
-    settings_.setValue(QStringLiteral("language"), code);
     translateUi();
 }
 
