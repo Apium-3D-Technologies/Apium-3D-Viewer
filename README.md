@@ -35,6 +35,8 @@ Pushing a tag in the form `vX.Y.Z` that matches `A3DV_VERSION` in
 It compiles native amd64 and arm64 builds for Windows, macOS, and Linux and
 uploads each installed application as a GitHub Actions artifact. The workflow
 can also be started manually from the Actions tab for a build check.
+It reuses prebuilt vcpkg ports from the GitHub Actions cache for subsequent
+builds on the same operating system and architecture.
 The Windows arm64 viewer includes the upstream x64 `cadmpeg` helper, which
 Windows 11 runs through x64 emulation.
 

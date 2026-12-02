@@ -47,8 +47,19 @@ jobs:
     timeout-minutes: 360
     env:
       VCPKG_MAX_CONCURRENCY: '2'
+      VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/out/vcpkg-binary-cache
     steps:
       - uses: actions/checkout@v4
+      - name: Restore prebuilt vcpkg ports
+        id: ports-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-1-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'scripts/setup.cmake', 'cmake/triplets/*.cmake') }}
+          restore-keys: vcpkg-1-${{ matrix.os }}-${{ matrix.arch }}-
+      - name: Prepare vcpkg binary cache
+        id: prepare-cache
+        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} -c "import os, pathlib; pathlib.Path(os.environ['VCPKG_DEFAULT_BINARY_CACHE']).mkdir(parents=True, exist_ok=True)"
       - name: Install Linux build dependencies
         if: matrix.os == 'linux'
         run: |
@@ -88,6 +99,16 @@ jobs:
           python3 scripts/cmake-tool.py cmake --preset ${{ matrix.os }}-release "${options[@]}"
           python3 scripts/cmake-tool.py cmake --build --preset ${{ matrix.os }}-release --target apium-3d-viewer
           python3 scripts/cmake-tool.py cmake --install out/build/${{ matrix.os }}-release --prefix "$GITHUB_WORKSPACE/dist/apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}"
+      - name: Check prebuilt port cache
+        id: cache-state
+        if: always() && steps.prepare-cache.outcome == 'success'
+        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} -c "import os, pathlib; root = pathlib.Path(os.environ['VCPKG_DEFAULT_BINARY_CACHE']); output = pathlib.Path(os.environ['GITHUB_OUTPUT']); output.open('a', encoding='utf-8').write('has_ports=' + str(any(root.rglob('*.zip'))).lower() + '\n')"
+      - name: Save prebuilt vcpkg ports
+        if: always() && steps.prepare-cache.outcome == 'success' && steps.ports-cache.outputs.cache-hit != 'true' && steps.cache-state.outputs.has_ports == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-1-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'scripts/setup.cmake', 'cmake/triplets/*.cmake') }}
       - name: Upload compiled application
         uses: actions/upload-artifact@v4
         with:
