@@ -2,6 +2,7 @@
 * text=auto eol=lf
 *.bat text eol=crlf
 *.cmd text eol=crlf
+/resources/example.step -text
 
 # exclude helper scripts from linguist detection
 *.sh linguist-detectable=false

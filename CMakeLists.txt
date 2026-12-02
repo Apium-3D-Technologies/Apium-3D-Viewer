@@ -128,6 +128,13 @@ qt_add_translations(apium_viewer
              resources/translation/apium_hi.ts resources/translation/apium_es.ts
              resources/translation/apium_fr.ts resources/translation/apium_ar.ts
     RESOURCE_PREFIX "/i18n")
+
+add_executable(apium-showcase EXCLUDE_FROM_ALL scripts/showcase.cpp)
+target_link_libraries(apium-showcase PRIVATE apium_viewer)
+if(TARGET apium-windows-platform-plugin)
+    add_dependencies(apium-showcase apium-windows-platform-plugin)
+endif()
+
 if(BUILD_TESTING)
     add_executable(apium-model-tests tests/model_test.cpp)
     target_include_directories(apium-model-tests PRIVATE ${OpenCASCADE_INCLUDE_DIR})

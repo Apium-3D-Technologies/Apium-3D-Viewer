@@ -29,6 +29,7 @@
 !/doc/**/*.md
 !/doc/resource/
 !/doc/resource/*.png
+!/doc/resource/showcase.gif
 
 # source files
 !/src/
@@ -39,6 +40,8 @@
 # resources
 !/resources/
 !/resources/**/
+!/resources/example.obj
+!/resources/example.step
 !/resources/icons/*.svg
 !/resources/shaders/*.vert
 !/resources/shaders/*.frag
@@ -95,4 +98,6 @@
 !/scripts/cmake-tool.py
 !/scripts/package-viewer.py
 !/scripts/run-model-smoke.py
+!/scripts/render-showcase.py
+!/scripts/showcase.cpp
 !/scripts/msvc.cmd

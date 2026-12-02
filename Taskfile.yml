@@ -54,6 +54,16 @@ tasks:
       - '{{.CMAKE}} --build --preset {{.PRESET}}-dev'
       - '{{.CMAKE_TOOL}} ctest --preset {{.PRESET}}-dev'
       - '{{.PYTHON}} scripts/run-model-smoke.py "./out/build/{{.PRESET}}-dev/apium-model-smoke{{.EXE_SUFFIX}}" "./out/build/{{.PRESET}}-dev/{{.EXE}}"'
+  showcase:
+    desc: Record the viewer and regenerate the README GIF
+    cmds:
+      - '{{.PYTHON}} scripts/render-showcase.py'
+  showcase-recorder:
+    desc: Build the native README showcase recorder
+    deps: [bootstrap]
+    cmds:
+      - '{{.CMAKE}} --preset {{.PRESET}}-dev'
+      - '{{.CMAKE}} --build --preset {{.PRESET}}-dev --target apium-showcase'
   bundle:
     desc: Build the host packages in dist/ (or choose formats with task bundle -- FORMAT)
     platforms: [windows, darwin, linux]
