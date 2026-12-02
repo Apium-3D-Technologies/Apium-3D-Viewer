@@ -406,6 +406,8 @@ void Viewport::setScene(int side, std::shared_ptr<const Scene> scene, bool keepC
     snapAnimations_[side].stop();
     views_[side].scene = std::move(scene);
     if (!keepCamera) {
+        if (side == active_)
+            clearSpaceMouseMotion();
         auto &view = views_[side];
         view.visibility.reset();
         view.selection.reset();
@@ -479,6 +481,7 @@ void Viewport::setPicking(bool enabled, int pane)
 void Viewport::setSplit(bool enabled)
 {
     stopSnapping();
+    clearSpaceMouseMotion();
     split_ = enabled;
     if (!split_)
         activate(0);
@@ -629,7 +632,8 @@ void Viewport::constrainCamera(int side)
 
     const auto frame = projectionHalfExtents(paneRect(side), camera.zoom) * 0.97f;
     const auto axes = screenAxes(camera.rotation);
-    auto closest = camera.pan;
+    const auto pan = camera.pan.toVector2D();
+    auto closest = pan;
     float distance = std::numeric_limits<float>::infinity();
     const bool clipped = view.clip && std::ranges::any_of(view.navigationPoints, [&](QVector3D point) {
         return view.clip->distance(point) <= 0;
@@ -640,9 +644,9 @@ void Viewport::constrainCamera(int side)
         point = (point - view.center) / view.radius;
         const float x = QVector3D::dotProduct(point, axes.right);
         const float y = QVector3D::dotProduct(point, axes.up);
-        const QVector2D candidate(std::clamp(camera.pan.x(), x - frame.x(), x + frame.x()),
-                                  std::clamp(camera.pan.y(), y - frame.y(), y + frame.y()));
-        const float difference = (candidate - camera.pan).lengthSquared();
+        const QVector2D candidate(std::clamp(pan.x(), x - frame.x(), x + frame.x()),
+                                  std::clamp(pan.y(), y - frame.y(), y + frame.y()));
+        const float difference = (candidate - pan).lengthSquared();
         if (difference == 0)
             return;
         if (difference < distance) {
@@ -650,7 +654,7 @@ void Viewport::constrainCamera(int side)
             distance = difference;
         }
     }
-    camera.pan = closest;
+    camera.pan = QVector3D(closest, camera.pan.z());
 }
 
 void Viewport::syncCamera(int side)
@@ -664,6 +668,7 @@ void Viewport::syncCamera(int side)
 void Viewport::activate(int side)
 {
     if (side != active_) {
+        clearSpaceMouseMotion();
         active_ = side;
         if (activated)
             activated(side);
@@ -711,6 +716,7 @@ QMatrix4x4 Viewport::viewProjection(int side, QRect rect) const
     const auto &v = views_[side];
     const auto r = v.radius;
     const auto axes = screenAxes(v.camera.rotation);
+    // The pivot depth matters for rotation. Keep the orthographic depth range centered on the scene.
     const auto target = v.center + r * (axes.right * v.camera.pan.x() + axes.up * v.camera.pan.y());
     const auto half = r * projectionHalfExtents(rect, v.camera.zoom);
     QMatrix4x4 projection, view;
@@ -816,8 +822,8 @@ void Viewport::mouseMoveEvent(QMouseEvent *event)
         || (left && event->modifiers().testFlag(Qt::ShiftModifier))) {
         const auto rect = rectangle(dragSide_, size());
         const auto half = projectionHalfExtents(rect, camera.zoom);
-        camera.pan += QVector2D(float(-2 * delta.x() / std::max(rect.width(), 1)) * half.x(),
-                                float(2 * delta.y() / std::max(rect.height(), 1)) * half.y());
+        camera.pan += QVector3D(float(-2 * delta.x() / std::max(rect.width(), 1)) * half.x(),
+                                float(2 * delta.y() / std::max(rect.height(), 1)) * half.y(), 0);
     } else if (left) {
         camera.rotation = orbitRotation(camera.rotation, delta);
     } else {
@@ -853,16 +859,11 @@ void Viewport::wheelEvent(QWheelEvent *event)
     cameraChanged();
 }
 
-bool Viewport::hasSpaceMouseMotion() const
-{
-    return !spaceTranslation_.isNull() || !spaceRotation_.isNull();
-}
-
 bool Viewport::isNavigating() const
 {
     return snapAnimations_[0].state() == QAbstractAnimation::Running
         || snapAnimations_[1].state() == QAbstractAnimation::Running
-        || (hasSpaceMouseMotion() && views_[active_].scene)
+        || !spaceMouseSteps_.empty()
         || (navigationClock_.isValid() && navigationClock_.elapsed() < 150);
 }
 
@@ -882,39 +883,100 @@ void Viewport::stopSnapping()
         animation.stop();
 }
 
-void Viewport::setSpaceMouseMotion(QVector3D translation, QVector3D rotation)
+void Viewport::queueSpaceMouseMotion(QVector3D translation, QVector3D rotation)
 {
-    const bool wasMoving = hasSpaceMouseMotion();
-    spaceTranslation_ = translation;
-    spaceRotation_ = rotation;
-    if (!hasSpaceMouseMotion()) {
-        motionClock_.invalidate();
+    queueSpaceMouseStep({translation.toVector2D(), rotation, translation.z()});
+}
+
+void Viewport::queueSpaceMouseButton(int button)
+{
+    if (button == 0 || button == 1)
+        queueSpaceMouseStep({{}, {}, 0, button == 0 ? 1.0f : -1.0f});
+}
+
+void Viewport::setSpaceMouseOptions(int rotationPercent, int zoomPercent, bool legacy)
+{
+    spaceMouseRotationSpeed_ = rotationPercent * (spaceMouseRotationAt100Percent / 100);
+    spaceMouseZoomSpeed_ = zoomPercent * (spaceMouseZoomAt100Percent / 100);
+    legacySpaceMouse_ = legacy;
+    clearSpaceMouseMotion();
+}
+
+void Viewport::clearSpaceMouseMotion()
+{
+    spaceMouseSteps_.clear();
+    spaceMouseRotationClock_.invalidate();
+    recentSpaceMouseRotation_ = 0;
+}
+
+void Viewport::queueSpaceMouseStep(SpaceMouseStep step)
+{
+    if (!views_[active_].scene || error_)
         return;
+    if (spaceMouseSteps_.empty()) {
+        stopSnapping();
+        update();
     }
-    if (!wasMoving)
-        motionClock_.start();
-    stopSnapping();
-    update();
+    // Drop stale reports if rendering stalls so the camera stays responsive.
+    constexpr std::size_t queueLimit = 15;
+    if (spaceMouseSteps_.size() == queueLimit)
+        spaceMouseSteps_.pop_front();
+    spaceMouseSteps_.push_back(step);
 }
 
 void Viewport::advanceSpaceMouse()
 {
-    if (!hasSpaceMouseMotion() || !views_[active_].scene)
+    if (spaceMouseSteps_.empty())
         return;
-    const float seconds = motionClock_.isValid()
-        ? std::min(float(motionClock_.nsecsElapsed()) * 1e-9f, 0.05f) : 0.0f;
-    motionClock_.start();
     navigationClock_.start();
-    const auto translation = spaceTranslation_ * seconds;
-    const auto rotation = spaceRotation_ * seconds;
     auto &camera = views_[active_].camera;
-    camera.pan -= translation.toVector2D() / camera.zoom;
-    camera.zoom *= std::exp(translation.z());
-    if (!rotation.isNull()) {
-        const auto axes = screenAxes(camera.rotation);
-        const auto axis = axes.right * rotation.x() + axes.up * rotation.y() + axes.towardViewer * rotation.z();
-        camera.rotation = (QQuaternion::fromAxisAndAngle(axis, -rotation.length()) * camera.rotation).normalized();
+    const auto rotationPressure = [](QVector3D rotation) {
+        return std::max({std::abs(rotation.x()), std::abs(rotation.y()), std::abs(rotation.z())});
+    };
+    if (legacySpaceMouse_) {
+        // Older devices often send translation and rotation in separate reports.
+        float batchRotation = 0;
+        for (const auto &step : spaceMouseSteps_)
+            batchRotation = std::max(batchRotation, rotationPressure(step.rotation));
+        if (batchRotation >= 0.06f) {
+            recentSpaceMouseRotation_ = batchRotation;
+            spaceMouseRotationClock_.start();
+        } else if (spaceMouseRotationClock_.isValid() && spaceMouseRotationClock_.elapsed() >= 45) {
+            recentSpaceMouseRotation_ = 0;
+        }
     }
+    float frameZoom = 0;
+    for (const auto &step : spaceMouseSteps_) {
+        // The viewer fits arbitrary model sizes into the same normalized frame.
+        camera.pan += QVector3D(step.pan * (0.015f / camera.zoom), 0);
+        const float pressure = std::min(std::abs(step.zoomAxis), 1.0f);
+        const float competingAxis = std::max({std::abs(step.pan.x()), std::abs(step.pan.y()), recentSpaceMouseRotation_});
+        const float deadZone = legacySpaceMouse_ ? 0.09f : 0.025f;
+        if (!legacySpaceMouse_ || pressure >= 1.2f * std::min(competingAxis, 1.0f)) {
+            const float zoom = std::max(pressure - deadZone, 0.0f) / (1.0f - deadZone);
+            frameZoom += std::copysign(zoom, step.zoomAxis);
+        }
+        if (step.buttonZoom != 0) {
+            const float factor = std::pow(1.0f - 0.1f * step.buttonZoom, -spaceMouseZoomSpeed_);
+            camera.zoom = std::clamp(camera.zoom * factor, minZoom, maxZoom);
+        }
+        if (spaceMouseRotationSpeed_ > 0 && !step.rotation.isNull()) {
+            const auto axes = screenAxes(camera.rotation);
+            const auto axis = axes.right * step.rotation.x() + axes.up * step.rotation.y()
+                + axes.towardViewer * step.rotation.z();
+            const auto pivot = axes.right * camera.pan.x() + axes.up * camera.pan.y()
+                + axes.towardViewer * camera.pan.z();
+            const float degrees = std::min(step.rotation.length(), 2.0f) * spaceMouseRotationSpeed_;
+            camera.rotation = (QQuaternion::fromAxisAndAngle(axis, -degrees) * camera.rotation).normalized();
+            const auto turned = screenAxes(camera.rotation);
+            camera.pan = {QVector3D::dotProduct(pivot, turned.right), QVector3D::dotProduct(pivot, turned.up),
+                          QVector3D::dotProduct(pivot, turned.towardViewer)};
+        }
+    }
+    const float zoomStep = (legacySpaceMouse_ ? 0.007f : 0.01f) * spaceMouseZoomSpeed_;
+    camera.zoom = std::clamp(camera.zoom * std::exp(std::clamp(frameZoom * zoomStep, -0.09f, 0.09f)),
+                             minZoom, maxZoom);
+    spaceMouseSteps_.clear();
     syncCamera(active_);
     if (cameraUpdated)
         cameraUpdated();
@@ -1077,8 +1139,6 @@ void Viewport::render(QRhiCommandBuffer *commands)
         if (graphicsFailed)
             graphicsFailed();
     }
-    if (!error_ && hasSpaceMouseMotion() && views_[active_].scene)
-        update();
 }
 
 void Viewport::reportFrame()

@@ -10,10 +10,14 @@
 #include <QRhiWidget>
 #include <QVariantAnimation>
 #include <array>
+#include <deque>
 
 namespace apium {
 
 enum class Display { Solid, Mesh, Xray };
+
+inline constexpr float spaceMouseRotationAt100Percent = 2.5f;
+inline constexpr float spaceMouseZoomAt100Percent = 4.0f;
 
 struct Ray { QVector3D origin, direction; };
 
@@ -48,7 +52,10 @@ public:
     QPointF project(int side, QVector3D point) const;
     float pickTolerance(int side) const;
     void fit(int side, bool animated = false);
-    void setSpaceMouseMotion(QVector3D translation, QVector3D rotation);
+    void queueSpaceMouseMotion(QVector3D translation, QVector3D rotation);
+    void queueSpaceMouseButton(int button);
+    void setSpaceMouseOptions(int rotationPercent, int zoomPercent, bool legacy);
+    void clearSpaceMouseMotion();
     bool isNavigating() const;
     int activeSide() const { return active_; }
 
@@ -74,7 +81,7 @@ protected:
 private:
     struct Camera {
         QQuaternion rotation;
-        QVector2D pan;
+        QVector3D pan;
         float zoom = 1;
     };
 
@@ -100,8 +107,19 @@ private:
     void animateCamera(int side, const Camera &target);
     QPointF lastMouse_;
     std::optional<QPointF> pickPress_;
-    QElapsedTimer navigationClock_, motionClock_;
-    QVector3D spaceTranslation_, spaceRotation_;
+    struct SpaceMouseStep {
+        QVector2D pan;
+        QVector3D rotation;
+        float zoomAxis;
+        float buttonZoom = 0;
+    };
+    QElapsedTimer navigationClock_;
+    std::deque<SpaceMouseStep> spaceMouseSteps_;
+    QElapsedTimer spaceMouseRotationClock_;
+    float recentSpaceMouseRotation_ = 0;
+    float spaceMouseRotationSpeed_ = spaceMouseRotationAt100Percent;
+    float spaceMouseZoomSpeed_ = spaceMouseZoomAt100Percent;
+    bool legacySpaceMouse_ = false;
     ui::Colors colors_ = ui::dark;
     Display display_ = Display::Solid;
     int active_ = 0;
@@ -121,7 +139,7 @@ private:
     void resizeColorBuffer();
     void clearPickHover();
     void advanceSpaceMouse();
-    bool hasSpaceMouseMotion() const;
+    void queueSpaceMouseStep(SpaceMouseStep step);
     void cameraChanged();
     void stopSnapping();
     void constrainCamera(int side);

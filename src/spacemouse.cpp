@@ -2,12 +2,13 @@
 
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QEvent>
+#include <QHash>
 #include <QSocketNotifier>
 #include <QTimer>
 #include <QtEndian>
 #include <QWidget>
 #include <algorithm>
-#include <cmath>
 
 #ifdef Q_OS_WIN
 #include <qt_windows.h>
@@ -23,41 +24,35 @@ namespace {
 
 bool supportedVendor(unsigned vendor) { return vendor == 0x256f || vendor == 0x046d; }
 
-QVector3D normalizedMotion(QVector3D axes)
-{
-    for (int i = 0; i < 3; ++i) {
-        const auto value = axes[i];
-        const float pressure = std::clamp((std::abs(value) - 8.0f) / (350.0f - 8.0f), 0.0f, 1.0f);
-        axes[i] = std::copysign(pressure * pressure, value);
-    }
-    return axes;
-}
-
 }
 
 struct SpaceMouse::Input {
-    QTimer frames, reconnect;
-    QElapsedTimer translationAge, rotationAge;
-    QVector3D translation, rotation;
-    QVector3D lastTranslation, lastRotation;
+    QTimer reconnect;
     unsigned buttons = 0;
 #ifdef Q_OS_LINUX
     std::unique_ptr<QSocketNotifier> socket;
 #elif defined(Q_OS_MACOS)
     hid_device *device = nullptr;
+    QTimer poll;
 #elif defined(Q_OS_WIN)
     bool registered = false;
+    QHash<HANDLE, bool> supportedDevices;
+    QElapsedTimer lastMotion;
+    bool legacy = false;
 #endif
 };
 
 SpaceMouse::SpaceMouse(QObject *parent)
     : QObject(parent), input_(std::make_unique<Input>())
 {
-    input_->frames.setTimerType(Qt::PreciseTimer);
-    input_->frames.setInterval(8);
+#ifdef Q_OS_MACOS
+    input_->poll.setTimerType(Qt::PreciseTimer);
+    input_->poll.setInterval(8);
+    connect(&input_->poll, &QTimer::timeout, this, &SpaceMouse::pollDevice);
+#endif
     input_->reconnect.setInterval(2200);
-    connect(&input_->frames, &QTimer::timeout, this, &SpaceMouse::tick);
     connect(&input_->reconnect, &QTimer::timeout, this, &SpaceMouse::connectDevice);
+    parent->installEventFilter(this);
 }
 
 SpaceMouse::~SpaceMouse()
@@ -104,14 +99,37 @@ bool SpaceMouse::focused() const
         && qApp->activeWindow() == qobject_cast<QWidget *>(parent());
 }
 
-void SpaceMouse::readAxes(QVector3D values, bool rotation)
+bool SpaceMouse::eventFilter(QObject *, QEvent *event)
 {
-    auto &age = rotation ? input_->rotationAge : input_->translationAge;
-    auto &target = rotation ? input_->rotation : input_->translation;
-    target = focused() ? normalizedMotion(values) : QVector3D{};
-    age.start();
-    if (!target.isNull() && !input_->frames.isActive())
-        input_->frames.start();
+    if (event->type() == QEvent::WindowDeactivate) {
+#ifdef Q_OS_WIN
+        input_->lastMotion.invalidate();
+#endif
+        if (motionCancelled)
+            motionCancelled();
+    }
+    return false;
+}
+
+void SpaceMouse::setLegacyMode(bool enabled)
+{
+#ifdef Q_OS_WIN
+    input_->legacy = enabled;
+    input_->lastMotion.invalidate();
+#else
+    Q_UNUSED(enabled);
+#endif
+}
+
+void SpaceMouse::readMotion(QVector3D translation, QVector3D rotation)
+{
+    if (motion && (!translation.isNull() || !rotation.isNull()) && focused()) {
+#ifdef Q_OS_WIN
+        if (translation.lengthSquared() + rotation.lengthSquared() >= 144)
+            input_->lastMotion.start();
+#endif
+        motion(translation / 350.0f, rotation / 350.0f);
+    }
 }
 
 void SpaceMouse::readButtons(unsigned buttons)
@@ -130,17 +148,16 @@ void SpaceMouse::readReport(const unsigned char *data, std::size_t size)
     if (!size)
         return;
     const auto axes = [&](std::size_t at) {
-        // HID X points right, negative Z points up, and Y points toward the viewer.
         return QVector3D(qFromLittleEndian<qint16>(data + at),
-                         -qFromLittleEndian<qint16>(data + at + 4),
-                         qFromLittleEndian<qint16>(data + at + 2));
+                         qFromLittleEndian<qint16>(data + at + 2),
+                         qFromLittleEndian<qint16>(data + at + 4));
     };
+    const auto rotation = [](QVector3D raw) { return QVector3D(raw.x(), -raw.z(), raw.y()); };
     if (data[0] == 1 && size >= 7) {
-        readAxes(axes(1), false);
-        if (size >= 13)
-            readAxes(axes(7), true);
+        const auto raw = axes(1);
+        readMotion({-raw.x(), raw.z(), raw.y()}, size >= 13 ? rotation(axes(7)) : QVector3D{});
     } else if (data[0] == 2 && size >= 7) {
-        readAxes(axes(1), true);
+        readMotion({}, rotation(axes(1)));
     } else if (data[0] == 3 && size >= 2) {
         unsigned buttons = 0;
         for (std::size_t i = 1; i < std::min<std::size_t>(size, 5); ++i)
@@ -153,9 +170,20 @@ bool SpaceMouse::nativeEventFilter(const QByteArray &, void *event, qintptr *)
 {
 #ifdef Q_OS_WIN
     const auto *message = static_cast<const MSG *>(event);
-    if (message->message == WM_INPUT_DEVICE_CHANGE && message->wParam == GIDC_REMOVAL) {
-        input_->translation = input_->rotation = {};
+    if (message->message == WM_INPUT_DEVICE_CHANGE && message->wParam == GIDC_REMOVAL
+        && input_->supportedDevices.take(reinterpret_cast<HANDLE>(message->lParam))) {
         input_->buttons = 0;
+        input_->lastMotion.invalidate();
+        if (motionCancelled)
+            motionCancelled();
+    }
+    // Older drivers can emit a wheel message that Windows identifies as hardware input.
+    if (message->message == WM_MOUSEWHEEL && input_->lastMotion.isValid()
+        && input_->lastMotion.elapsed() < (input_->legacy ? 90 : 50) && focused()) {
+        INPUT_MESSAGE_SOURCE source{};
+        if (input_->legacy || (GetCurrentInputMessageSource(&source)
+            && (source.originId == IMO_INJECTED || source.originId == IMO_SYSTEM)))
+            return true;
     }
     if (message->message != WM_INPUT || !focused())
         return false;
@@ -171,11 +199,16 @@ bool SpaceMouse::nativeEventFilter(const QByteArray &, void *event, qintptr *)
     const auto &raw = *reinterpret_cast<const RAWINPUT *>(bytes.constData());
     if (raw.header.dwType != RIM_TYPEHID)
         return false;
-    RID_DEVICE_INFO info{};
-    info.cbSize = sizeof(info);
-    UINT length = sizeof(info);
-    if (GetRawInputDeviceInfoW(raw.header.hDevice, RIDI_DEVICEINFO, &info, &length) == UINT(-1)
-        || !supportedVendor(info.hid.dwVendorId))
+    auto device = input_->supportedDevices.constFind(raw.header.hDevice);
+    if (device == input_->supportedDevices.cend()) {
+        RID_DEVICE_INFO info{};
+        info.cbSize = sizeof(info);
+        UINT length = sizeof(info);
+        if (GetRawInputDeviceInfoW(raw.header.hDevice, RIDI_DEVICEINFO, &info, &length) == UINT(-1))
+            return false;
+        device = input_->supportedDevices.insert(raw.header.hDevice, supportedVendor(info.hid.dwVendorId));
+    }
+    if (!*device)
         return false;
     const auto &data = raw.data.hid;
     if (data.dwSizeHid && std::size_t(data.dwSizeHid) * data.dwCount <= size - rawOffset) {
@@ -199,17 +232,17 @@ void SpaceMouse::connectDevice()
         if (poll(&socket, 1, 0) > 0 && (socket.revents & (POLLERR | POLLHUP | POLLNVAL))) {
             input_->socket.reset();
             spnav_close();
-            input_->translation = input_->rotation = {};
             input_->buttons = 0;
+            if (motionCancelled)
+                motionCancelled();
             return;
         }
         spnav_event event;
         while (spnav_poll_event(&event) > 0) {
             if (event.type == SPNAV_EVENT_MOTION) {
                 const auto &m = event.motion;
-                readAxes({float(m.x), float(m.y), float(-m.z)}, false);
-                // Reflecting the depth axis reverses the two perpendicular rotations.
-                readAxes({float(-m.rx), float(-m.ry), float(m.rz)}, true);
+                // libspnav already maps HID input to screen axes.
+                readMotion({float(-m.x), float(-m.y), float(-m.z)}, {float(-m.rx), float(-m.ry), float(m.rz)});
             } else if (event.type == SPNAV_EVENT_BUTTON && event.button.bnum >= 0 && event.button.bnum < 32) {
                 const unsigned mask = 1u << event.button.bnum;
                 readButtons(event.button.press ? input_->buttons | mask : input_->buttons & ~mask);
@@ -229,11 +262,11 @@ void SpaceMouse::connectDevice()
     }
     hid_free_enumeration(devices);
     if (input_->device)
-        input_->frames.start();
+        input_->poll.start();
 #endif
 }
 
-void SpaceMouse::tick()
+void SpaceMouse::pollDevice()
 {
 #ifdef Q_OS_MACOS
     if (input_->device) {
@@ -243,8 +276,10 @@ void SpaceMouse::tick()
             if (size < 0) {
                 hid_close(input_->device);
                 input_->device = nullptr;
-                input_->translation = input_->rotation = {};
+                input_->poll.stop();
                 input_->buttons = 0;
+                if (motionCancelled)
+                    motionCancelled();
                 break;
             }
             if (size == 0)
@@ -253,23 +288,6 @@ void SpaceMouse::tick()
         }
     }
 #endif
-    const bool hasFocus = focused();
-    if (!hasFocus || (input_->translationAge.isValid() && input_->translationAge.elapsed() > 110))
-        input_->translation = {};
-    if (!hasFocus || (input_->rotationAge.isValid() && input_->rotationAge.elapsed() > 110))
-        input_->rotation = {};
-    if (input_->translation != input_->lastTranslation || input_->rotation != input_->lastRotation) {
-        input_->lastTranslation = input_->translation;
-        input_->lastRotation = input_->rotation;
-        if (motion)
-            motion(input_->translation * 0.6f, input_->rotation * 48.0f);
-    }
-    if (input_->translation.isNull() && input_->rotation.isNull()) {
-#ifdef Q_OS_MACOS
-        if (!input_->device)
-#endif
-            input_->frames.stop();
-    }
 }
 
 }
