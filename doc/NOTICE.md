@@ -12,8 +12,3 @@
 | HIDAPI | https://github.com/libusb/hidapi | BSD-style option |
 | libspnav | https://github.com/FreeSpacenav/libspnav | BSD-3-Clause |
 | Noto Sans Devanagari UI | https://github.com/google/fonts/tree/main/ofl/notosansdevanagariui | SIL Open Font License 1.1 |
-
-The vcpkg manifest baseline identifies upstream sources and versions. Packages
-include copyright notices and SPDX metadata for dependencies, including libzip,
-zlib, bzip2, libpng, PCRE2, md4c, double-conversion, fast_float, cpp-base64,
-fmt, and platform-specific components.
