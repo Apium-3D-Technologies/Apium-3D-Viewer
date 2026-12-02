@@ -16,7 +16,7 @@ namespace apium {
 
 enum class Display { Solid, Mesh, Xray };
 
-inline constexpr float spaceMouseRotationAt100Percent = 2.5f;
+inline constexpr float spaceMouseRotationAt100Percent = 1.875f;
 inline constexpr float spaceMouseZoomAt100Percent = 4.0f;
 
 struct Ray {
@@ -134,7 +134,9 @@ private:
     QElapsedTimer navigationClock_;
     std::deque<SpaceMouseStep> spaceMouseSteps_;
     QElapsedTimer spaceMouseRotationClock_;
+    QElapsedTimer spaceMouseZoomClock_;
     float recentSpaceMouseRotation_ = 0;
+    float pendingSpaceMouseZoom_ = 0;
     float spaceMouseRotationSpeed_ = spaceMouseRotationAt100Percent;
     float spaceMouseZoomSpeed_ = spaceMouseZoomAt100Percent;
     bool legacySpaceMouse_ = false;

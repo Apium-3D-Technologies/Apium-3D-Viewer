@@ -1580,7 +1580,7 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
         const auto beforeReports = viewport.orientation(0);
         viewport.queueSpaceMouseMotion({}, {1,0,0});
         viewport.queueSpaceMouseMotion({}, {1,0,0});
-        const auto expected = beforeReports * QQuaternion::fromAxisAndAngle(1,0,0,-5);
+        const auto expected = beforeReports * QQuaternion::fromAxisAndAngle(1,0,0,-3.75f);
         waitFor([&] { return std::abs(QQuaternion::dotProduct(viewport.orientation(0), expected)) > 0.999999f; },
                 "two identical SpaceMouse reports contribute two rotation steps");
         settle();
@@ -1588,13 +1588,37 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
               "SpaceMouse stops moving after the last report");
         viewport.fit(0);
         const auto center = QVector3D(1,1.5f,2);
+        const auto pane = viewport.paneRect(0);
+        const float panStep = std::min(pane.width(), pane.height()) * 0.0033f;
+        const std::array panReports{
+            std::pair{QVector3D(2,0,0), QPointF(-panStep,0)},
+            std::pair{QVector3D(0,1,0), QPointF(0,panStep)}
+        };
+        for (const auto &[report, expectedShift] : panReports) {
+            const auto start = viewport.project(0, center);
+            viewport.queueSpaceMouseMotion(report, {});
+            waitFor([&] { return (viewport.project(0, center) - start - expectedShift).manhattanLength() < 0.02; },
+                    "SpaceMouse pan is slower and limits over-range input on both screen axes");
+            viewport.fit(0);
+        }
         const auto span = [&] {
             return QVector2D(viewport.project(0, {2,3,4}) - viewport.project(0, center)).length();
         };
         const float initialSpan = span();
+        const float fullZoom = std::exp(0.04f);
+        bool intermediateZoom = false;
+        const auto zoomFrames = QObject::connect(&viewport, &QRhiWidget::frameSubmitted, &viewport, [&] {
+            const float factor = span() / initialSpan;
+            intermediateZoom |= factor > 1.001f && factor < fullZoom - 0.001f;
+        });
         viewport.queueSpaceMouseMotion({0,0,1}, {});
-        waitFor([&] { return std::abs(span() / initialSpan - std::exp(0.04f)) < 0.0001f; },
-                "100% zoom uses the doubled zoom speed");
+        waitFor([&] { return std::abs(span() / initialSpan - fullZoom) < 0.0001f; },
+                "smoothed zoom reaches the configured displacement");
+        QObject::disconnect(zoomFrames);
+        check(intermediateZoom, "a zoom report is spread over multiple frames");
+        viewport.queueSpaceMouseMotion({0,0,-1}, {});
+        waitFor([&] { return std::abs(span() / initialSpan - 1.0f) < 0.0001f; },
+                "reverse zoom settles at the starting scale");
         viewport.fit(0);
         viewport.setSpaceMouseOptions(80, 25, true);
         const auto beforeLegacy = viewport.orientation(0);
@@ -1606,6 +1630,10 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
         viewport.queueSpaceMouseMotion({0,0,1}, {});
         waitFor([&] { return span() > initialSpan + 0.2f; }, "legacy mode still responds to deliberate zoom");
         viewport.fit(0);
+        for (int i = 0; i < 5; ++i)
+            viewport.queueSpaceMouseMotion({0,0,0.075f}, {});
+        waitFor([&] { return span() / initialSpan > 1.0008f; }, "legacy mode recognizes gentle zoom pressure");
+        viewport.fit(0);
         viewport.orient(0, {0,0,1});
         viewport.orient(1, {0,0,1});
         waitFor([&] { return viewport.renderScale() == 1; }, "Compare reaches native resolution");
@@ -1613,6 +1641,37 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
         check(initial.first != ui::dark.scene && initial.second.red() > initial.second.blue(), "both surfaces are rendered");
         tree.setCurrentItem(tree.topLevelItem(0));
         check(surfaces() == initial, "selecting a part in Compare preserves surface colors");
+
+        control<QToolButton>(window, "exportTool").click();
+        const auto gray = [](QColor color) {
+            return std::abs(color.red() - color.green()) <= 1 && std::abs(color.red() - color.blue()) <= 1;
+        };
+        const auto red = [](QColor color) { return color.red() > color.green() + 40 && color.red() > color.blue() + 40; };
+        waitFor([&] {
+            const auto [first, second] = surfaces();
+            return gray(first) && gray(second) && first != initial.first && second != initial.second;
+        }, "model selection grays out both models");
+
+        mouse(viewport, QEvent::MouseMove, viewport.project(0, {1,1.5f,4}));
+        waitFor([&] {
+            const auto [first, second] = surfaces();
+            return red(first) && gray(second);
+        }, "hover highlights only the first model");
+        mouse(viewport, QEvent::MouseMove, viewport.project(1, {1,1.5f,0}));
+        waitFor([&] {
+            const auto [first, second] = surfaces();
+            return gray(first) && red(second);
+        }, "hover switches the highlight to the second model");
+        QEvent leave(QEvent::Leave);
+        QApplication::sendEvent(&viewport, &leave);
+        waitFor([&] {
+            const auto [first, second] = surfaces();
+            return gray(first) && gray(second);
+        }, "leaving the viewport clears the model highlight");
+        window.activateWindow();
+        QApplication::processEvents();
+        escape(control<QToolButton>(window, "selectModelA"));
+        waitFor([&] { return surfaces() == initial; }, "canceling selection restores both surface colors");
     }
 
     control<QToolButton>(window, "settingsTool").click();
@@ -1764,14 +1823,18 @@ int main(int argc, char **argv)
                     && control<QCheckBox>(restarted, "legacySpaceMouseSetting").isChecked(),
                   "a new viewer restores the SpaceMouse settings");
             QSettings oldSettings;
-            oldSettings.remove(QStringLiteral("spaceMouseRotationPercent"));
+            oldSettings.remove(QStringLiteral("spaceMouseRotationPercentV2"));
             oldSettings.remove(QStringLiteral("spaceMouseZoomPercent"));
-            oldSettings.setValue(QStringLiteral("spaceMouseRotation"), 375);
+            oldSettings.setValue(QStringLiteral("spaceMouseRotation"), 225);
             oldSettings.setValue(QStringLiteral("spaceMouseZoom"), 160);
             ViewerWindow migrated(timer, {});
-            check(control<QSlider>(migrated, "spaceMouseRotationSetting").value() == 150
+            check(control<QSlider>(migrated, "spaceMouseRotationSetting").value() == 120
                     && control<QSlider>(migrated, "spaceMouseZoomSetting").value() == 40,
                   "values from the previous scale keep their effective speed");
+            oldSettings.setValue(QStringLiteral("spaceMouseRotationPercent"), 75);
+            ViewerWindow renormalized(timer, {});
+            check(control<QSlider>(renormalized, "spaceMouseRotationSetting").value() == 100,
+                  "75% on the previous rotation scale maps to 100%");
             return 0;
         }
         check(control<QToolButton>(restarted, "xrayDisplay").isChecked()

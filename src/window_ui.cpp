@@ -593,21 +593,22 @@ void ViewerWindow::buildOverlays()
     legacySpaceMouse_ = new SettingsSwitch;
     legacySpaceMouse_->setObjectName(QStringLiteral("legacySpaceMouseSetting"));
     legacySpaceMouse_->setChecked(settings_.value(QStringLiteral("spaceMouseLegacy"), false).toBool());
-    const auto speedPercent = [this](const QString &key, const QString &oldKey, float baseline) {
+    const auto speedPercent = [this](const QString &oldKey, float baseline) {
         const auto oldValue = settings_.value(oldKey);
-        const int initial = oldValue.isValid() ? qRound(oldValue.toInt() / baseline) : 100;
-        return settings_.value(key, initial).toInt();
+        return oldValue.isValid() ? qRound(oldValue.toInt() / baseline) : 100;
     };
     spaceMouseRotation_ = new QSlider(Qt::Horizontal);
     spaceMouseRotation_->setObjectName(QStringLiteral("spaceMouseRotationSetting"));
     spaceMouseRotation_->setRange(0, 200);
-    spaceMouseRotation_->setValue(speedPercent(QStringLiteral("spaceMouseRotationPercent"),
-        QStringLiteral("spaceMouseRotation"), spaceMouseRotationAt100Percent));
+    const auto previousRotation = settings_.value(QStringLiteral("spaceMouseRotationPercent"));
+    const int rotationPercent = previousRotation.isValid() ? qRound(previousRotation.toInt() / 0.75f)
+        : speedPercent(QStringLiteral("spaceMouseRotation"), spaceMouseRotationAt100Percent);
+    spaceMouseRotation_->setValue(settings_.value(QStringLiteral("spaceMouseRotationPercentV2"), rotationPercent).toInt());
     spaceMouseZoom_ = new QSlider(Qt::Horizontal);
     spaceMouseZoom_->setObjectName(QStringLiteral("spaceMouseZoomSetting"));
     spaceMouseZoom_->setRange(0, 200);
-    spaceMouseZoom_->setValue(speedPercent(QStringLiteral("spaceMouseZoomPercent"),
-        QStringLiteral("spaceMouseZoom"), spaceMouseZoomAt100Percent));
+    spaceMouseZoom_->setValue(settings_.value(QStringLiteral("spaceMouseZoomPercent"),
+        speedPercent(QStringLiteral("spaceMouseZoom"), spaceMouseZoomAt100Percent)).toInt());
     surfaceColorSetting_ = button(nullptr, "defaultSurfaceColorSetting");
     surface(surfaceColorSetting_);
     surfaceColorSetting_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
@@ -749,7 +750,7 @@ void ViewerWindow::buildOverlays()
         }
     });
     connect(spaceMouseRotation_, &QSlider::valueChanged, this, [this](int value) {
-        settings_.setValue(QStringLiteral("spaceMouseRotationPercent"), value);
+        settings_.setValue(QStringLiteral("spaceMouseRotationPercentV2"), value);
         applySpaceMouseSettings();
     });
     connect(spaceMouseZoom_, &QSlider::valueChanged, this, [this](int value) {
@@ -2087,6 +2088,7 @@ void ViewerWindow::setSettingsOpen(bool open)
     settingsOverlay_->setVisible(open);
     if (open) {
         settingsOverlay_->verticalScrollBar()->setValue(0);
+        view_->clearSpaceMouseMotion();
         settingsClose_->setFocus(Qt::OtherFocusReason);
     } else {
         tools_[0]->setFocus(Qt::OtherFocusReason);

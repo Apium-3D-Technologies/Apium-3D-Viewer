@@ -677,6 +677,8 @@ void Viewport::animateCamera(int side, const Camera &target)
 
 void Viewport::fit(int side, bool animated)
 {
+    if (side == active_ || (split_ && linked_))
+        clearSpaceMouseMotion();
     stopSnapping();
     if (animated) {
         animateCamera(side, {});
@@ -969,11 +971,13 @@ bool Viewport::isNavigating() const
     return snapAnimations_[0].state() == QAbstractAnimation::Running
         || snapAnimations_[1].state() == QAbstractAnimation::Running
         || !spaceMouseSteps_.empty()
+        || pendingSpaceMouseZoom_ != 0
         || (navigationClock_.isValid() && navigationClock_.elapsed() < 150);
 }
 
 void Viewport::cameraChanged()
 {
+    clearSpaceMouseMotion();
     stopSnapping();
     navigationClock_.start();
     syncCamera(active_);
@@ -1016,7 +1020,9 @@ void Viewport::clearSpaceMouseMotion()
 {
     spaceMouseSteps_.clear();
     spaceMouseRotationClock_.invalidate();
+    spaceMouseZoomClock_.invalidate();
     recentSpaceMouseRotation_ = 0;
+    pendingSpaceMouseZoom_ = 0;
 }
 
 void Viewport::queueSpaceMouseStep(SpaceMouseStep step)
@@ -1036,13 +1042,14 @@ void Viewport::queueSpaceMouseStep(SpaceMouseStep step)
 
 void Viewport::advanceSpaceMouse()
 {
-    if (spaceMouseSteps_.empty())
+    if (spaceMouseSteps_.empty() && pendingSpaceMouseZoom_ == 0)
         return;
     navigationClock_.start();
     auto &camera = views_[active_].camera;
     const auto rotationPressure = [](QVector3D rotation) {
         return std::max({std::abs(rotation.x()), std::abs(rotation.y()), std::abs(rotation.z())});
     };
+    float recentRotation = 0;
     if (legacySpaceMouse_) {
         // Older devices often send translation and rotation in separate reports.
         float batchRotation = 0;
@@ -1051,21 +1058,30 @@ void Viewport::advanceSpaceMouse()
         if (batchRotation >= 0.06f) {
             recentSpaceMouseRotation_ = batchRotation;
             spaceMouseRotationClock_.start();
-        } else if (spaceMouseRotationClock_.isValid() && spaceMouseRotationClock_.elapsed() >= 45) {
-            recentSpaceMouseRotation_ = 0;
         }
+        if (spaceMouseRotationClock_.isValid())
+            recentRotation = recentSpaceMouseRotation_
+                * std::clamp((55.0f - spaceMouseRotationClock_.elapsed()) / 30.0f, 0.0f, 1.0f);
     }
     float frameZoom = 0;
     for (const auto &step : spaceMouseSteps_) {
-        // The viewer fits arbitrary model sizes into the same normalized frame.
-        camera.pan += QVector3D(step.pan * (0.015f / camera.zoom), 0);
+        // Limit over-range reports and keep the screen-space pan speed consistent across zoom levels.
+        const auto pan = step.pan / std::max(1.0f, step.pan.length());
+        camera.pan += QVector3D(pan * (0.0075f / camera.zoom), 0);
         const float pressure = std::min(std::abs(step.zoomAxis), 1.0f);
-        const float competingAxis = std::max({std::abs(step.pan.x()), std::abs(step.pan.y()), recentSpaceMouseRotation_});
-        const float deadZone = legacySpaceMouse_ ? 0.09f : 0.025f;
-        if (!legacySpaceMouse_ || pressure >= 1.2f * std::min(competingAxis, 1.0f)) {
-            const float zoom = std::max(pressure - deadZone, 0.0f) / (1.0f - deadZone);
-            frameZoom += std::copysign(zoom, step.zoomAxis);
+        const float deadZone = legacySpaceMouse_ ? 0.045f : 0.018f;
+        float zoom = std::max(pressure - deadZone, 0.0f) / (1.0f - deadZone);
+        if (legacySpaceMouse_) {
+            const float competingAxis = std::min(1.0f,
+                std::max({std::abs(step.pan.x()), std::abs(step.pan.y()), recentRotation}));
+            // Fade in depth input as it becomes distinguishable from pan or rotation.
+            const float start = std::max(deadZone, competingAxis * 0.18f);
+            if (const float full = competingAxis * 0.85f; full > start) {
+                const float weight = std::clamp((pressure - start) / (full - start), 0.0f, 1.0f);
+                zoom *= weight * weight * (3.0f - 2.0f * weight);
+            }
         }
+        frameZoom += std::copysign(zoom, step.zoomAxis);
         if (step.buttonZoom != 0) {
             const float factor = std::pow(1.0f - 0.1f * step.buttonZoom, -spaceMouseZoomSpeed_);
             camera.zoom = std::clamp(camera.zoom * factor, minZoom, maxZoom);
@@ -1084,9 +1100,22 @@ void Viewport::advanceSpaceMouse()
         }
     }
     const float zoomStep = (legacySpaceMouse_ ? 0.007f : 0.01f) * spaceMouseZoomSpeed_;
-    camera.zoom = std::clamp(camera.zoom * std::exp(std::clamp(frameZoom * zoomStep, -0.09f, 0.09f)),
-                             minZoom, maxZoom);
     spaceMouseSteps_.clear();
+    // Apply clustered reports over a few frames. Opposite reports cancel outstanding motion.
+    pendingSpaceMouseZoom_ = std::clamp(pendingSpaceMouseZoom_ + frameZoom * zoomStep, -0.18f, 0.18f);
+    if (pendingSpaceMouseZoom_ != 0) {
+        const float elapsed = spaceMouseZoomClock_.isValid()
+            ? std::clamp(float(spaceMouseZoomClock_.nsecsElapsed()) * 1.0e-9f, 0.001f, 0.025f) : 0.012f;
+        spaceMouseZoomClock_.start();
+        const float delta = std::abs(pendingSpaceMouseZoom_) <= 0.0005f ? pendingSpaceMouseZoom_
+            : std::clamp(pendingSpaceMouseZoom_ * -std::expm1(-elapsed / 0.018f), -0.06f, 0.06f);
+        pendingSpaceMouseZoom_ -= delta;
+        camera.zoom = std::clamp(camera.zoom * std::exp(delta), minZoom, maxZoom);
+        if (camera.zoom == minZoom || camera.zoom == maxZoom)
+            pendingSpaceMouseZoom_ = 0;
+    }
+    if (pendingSpaceMouseZoom_ == 0)
+        spaceMouseZoomClock_.invalidate();
     syncCamera(active_);
     if (cameraUpdated)
         cameraUpdated();
@@ -1276,6 +1305,8 @@ void Viewport::render(QRhiCommandBuffer *commands)
 
 void Viewport::reportFrame()
 {
+    if (pendingSpaceMouseZoom_ != 0 && !error_)
+        update();
     if (!std::exchange(frameReady_, false) || !presented)
         return;
     for (int side = 0; side < 2; ++side)

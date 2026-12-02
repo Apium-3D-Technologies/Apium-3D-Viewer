@@ -132,8 +132,14 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
         ? QStringLiteral("system") : previousLanguage;
     setLanguage(settings_.value(QStringLiteral("languageMode"), defaultLanguage).toString());
     mouse_ = new SpaceMouse(this);
-    mouse_->motion = [this](auto translation, auto rotation) { view_->queueSpaceMouseMotion(translation, rotation); };
-    mouse_->button = [this](int button) { view_->queueSpaceMouseButton(button); };
+    mouse_->motion = [this](auto translation, auto rotation) {
+        if (!settingsOpen_)
+            view_->queueSpaceMouseMotion(translation, rotation);
+    };
+    mouse_->button = [this](int button) {
+        if (!settingsOpen_)
+            view_->queueSpaceMouseButton(button);
+    };
     mouse_->motionCancelled = [this] { view_->clearSpaceMouseMotion(); };
     applySpaceMouseSettings();
     reportTimer_.setSingleShot(true);
