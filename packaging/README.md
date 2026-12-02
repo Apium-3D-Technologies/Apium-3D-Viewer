@@ -15,9 +15,11 @@ individual formats with `task bundle -- FORMAT`, for example `task bundle -- dmg
 
 The desktop packages use the release presets and bundle Qt and the viewer's
 third-party libraries. The packages use the `bin`, `lib`, and `share` install
-directories. The desktop packages also include cadmpeg when the release preset
-has been configured with `-DAPIUM_CADMPEG_DIR=/path/to/extracted-release`.
-The Snap builds separately and can use cadmpeg installed on the host.
+directories. All packages include the native cadmpeg executable alongside the
+viewer.
+CMake downloads the pinned release archive for the target platform and verifies
+its SHA-256 checksum. To configure offline, pass the matching archive with
+`-DAPIUM_CADMPEG_ARCHIVE=/path/to/archive`.
 
 ## Windows
 
@@ -69,7 +71,7 @@ with `--appimage-extract-and-run`.
 For Snap, install Snapcraft with a configured build provider. `task bundle -- snap`
 creates a clean source tree, renders `linux/snapcraft.yaml` with the release
 version, and builds against `core24`. To install a local test build, run
-`sudo snap install --dangerous --classic <file.snap>`. The existing classic
-confinement supports desktop file access and launching host cadmpeg. Snap Store
-publication requires classic confinement approval. For the stable channel, set
-the recipe's grade to `stable`. [Classic confinement](https://ubuntu.com/docs/snapcraft/latest/how-to/crafting/enable-classic-confinement/)
+`sudo snap install --dangerous --classic <file.snap>`. Classic confinement
+supports desktop file access. Snap Store publication requires classic
+confinement approval. For the stable channel, set the recipe's grade to
+`stable`. [Classic confinement](https://ubuntu.com/docs/snapcraft/latest/how-to/crafting/enable-classic-confinement/)

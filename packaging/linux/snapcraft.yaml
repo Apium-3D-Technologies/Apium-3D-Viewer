@@ -4,7 +4,7 @@ version: '@A3DV_VERSION@'
 summary: A fast desktop viewer for 3D models
 description: >
   Open and inspect OBJ, STL, 3MF, STEP, IGES, BREP, FBX, glTF, PLY, OFF, and COLLADA models.
-  ACIS SAT, ACIS SAB, and Autodesk Fusion F3D can be opened with cadmpeg installed.
+  The bundled cadmpeg converter opens supported ACIS SAT, ACIS SAB, and Autodesk Fusion F3D files.
 grade: devel
 confinement: classic
 license: GPL-3.0-only

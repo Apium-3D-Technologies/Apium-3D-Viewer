@@ -45,6 +45,21 @@ target_link_libraries(apium_viewer PUBLIC apium_model Qt6::Widgets PRIVATE Qt6::
 qt_add_executable(apium-3d-viewer WIN32 MACOSX_BUNDLE src/main.cpp)
 target_compile_definitions(apium-3d-viewer PRIVATE A3DV_VERSION="${A3DV_VERSION}")
 target_link_libraries(apium-3d-viewer PRIVATE apium_viewer Qt6::Svg)
+include(cmake/cadmpeg.cmake)
+set(cadmpeg_stamp "${CMAKE_CURRENT_BINARY_DIR}/cadmpeg-$<CONFIG>.stamp")
+add_custom_target(apium-cadmpeg
+    BYPRODUCTS "${cadmpeg_stamp}"
+    COMMAND "${CMAKE_COMMAND}"
+        "-Dsource=${cadmpeg_program}"
+        "-Ddestination=$<TARGET_FILE_DIR:apium-3d-viewer>/cadmpeg${CMAKE_EXECUTABLE_SUFFIX}"
+        "-Dstamp=${cadmpeg_stamp}"
+        -P "${CMAKE_CURRENT_SOURCE_DIR}/cmake/stage-cadmpeg.cmake"
+    VERBATIM)
+add_dependencies(apium-3d-viewer apium-cadmpeg)
+if(APPLE)
+    # macdeployqt re-signs cadmpeg in place. Relink only when staging changed it.
+    set_property(TARGET apium-3d-viewer APPEND PROPERTY LINK_DEPENDS "${cadmpeg_stamp}")
+endif()
 if(WIN32)
     configure_file(packaging/windows/apium-3d-viewer.rc.in apium-3d-viewer.rc @ONLY)
     target_sources(apium-3d-viewer PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/apium-3d-viewer.rc")
@@ -135,24 +150,11 @@ else()
     install(TARGETS apium-3d-viewer
         RUNTIME_DEPENDENCY_SET viewer_dependencies
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    install(PROGRAMS "${cadmpeg_program}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()
-set(APIUM_CADMPEG_DIR "" CACHE PATH "Extracted cadmpeg release to include with the viewer")
-if(APIUM_CADMPEG_DIR)
-    set(cadmpeg_program "${APIUM_CADMPEG_DIR}/cadmpeg${CMAKE_EXECUTABLE_SUFFIX}")
-    set(cadmpeg_license "${APIUM_CADMPEG_DIR}/LICENSE")
-    if(NOT EXISTS "${cadmpeg_program}" OR NOT EXISTS "${cadmpeg_license}")
-        message(FATAL_ERROR "APIUM_CADMPEG_DIR must contain the cadmpeg executable and its LICENSE file")
-    endif()
-    if(APPLE)
-        set(cadmpeg_destination "$<TARGET_BUNDLE_DIR_NAME:apium-3d-viewer>/Contents/MacOS")
-    else()
-        set(cadmpeg_destination "${CMAKE_INSTALL_BINDIR}")
-    endif()
-    set(cadmpeg_license_destination "${viewer_install_data}/licenses/cadmpeg")
-    install(PROGRAMS "${cadmpeg_program}" DESTINATION "${cadmpeg_destination}")
-    install(FILES "${cadmpeg_license}" DESTINATION "${cadmpeg_license_destination}")
-    install(FILES "${APIUM_CADMPEG_DIR}/NOTICE" DESTINATION "${cadmpeg_license_destination}" OPTIONAL)
-endif()
+set(cadmpeg_license_destination "${viewer_install_data}/licenses/cadmpeg")
+install(FILES "${cadmpeg_SOURCE_DIR}/LICENSE" DESTINATION "${cadmpeg_license_destination}")
+install(FILES "${cadmpeg_SOURCE_DIR}/NOTICE" DESTINATION "${cadmpeg_license_destination}" OPTIONAL)
 install(FILES LICENSE doc/NOTICE.md DESTINATION "${viewer_install_data}")
 install(FILES resources/fonts/OFL-NotoSansDevanagariUI.txt DESTINATION "${viewer_install_data}/licenses")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
