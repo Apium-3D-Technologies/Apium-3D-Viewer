@@ -55,8 +55,11 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-1-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'scripts/setup.cmake', 'cmake/triplets/*.cmake') }}
-          restore-keys: vcpkg-1-${{ matrix.os }}-${{ matrix.arch }}-
+          key: vcpkg-2-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'scripts/setup.cmake', 'cmake/triplets/*.cmake') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            vcpkg-2-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'scripts/setup.cmake', 'cmake/triplets/*.cmake') }}-
+            vcpkg-2-${{ matrix.os }}-${{ matrix.arch }}-
+            vcpkg-1-${{ matrix.os }}-${{ matrix.arch }}-
       - name: Prepare vcpkg binary cache
         id: prepare-cache
         run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} -c "import os, pathlib; pathlib.Path(os.environ['VCPKG_DEFAULT_BINARY_CACHE']).mkdir(parents=True, exist_ok=True)"
@@ -108,7 +111,7 @@ jobs:
         uses: actions/cache/save@v4
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-1-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'scripts/setup.cmake', 'cmake/triplets/*.cmake') }}
+          key: vcpkg-2-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'scripts/setup.cmake', 'cmake/triplets/*.cmake') }}-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Upload compiled application
         uses: actions/upload-artifact@v4
         with:
