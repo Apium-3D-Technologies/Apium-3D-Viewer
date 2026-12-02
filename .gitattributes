@@ -1,3 +1,13 @@
+# linebreak definitios for text files and windows scripts
+* text=auto eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# exclude helper scripts from linguist detection
 *.sh linguist-detectable=false
 *.bat linguist-detectable=false
 *.ps1 linguist-detectable=false
+
+# track 3d assets for tests via git-lfs
+/tests/3dmodels/* filter=lfs diff=lfs merge=lfs -text
+/tests/3dmodels/README.md !filter !diff !merge text
