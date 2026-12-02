@@ -7,6 +7,7 @@
 #include <mutex>
 #include <numeric>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace apium {
 
@@ -16,10 +17,13 @@ struct MeshAnalysis {
         Index first, end, right = 0;
     };
     struct Adjacency { std::uint64_t edge; Index triangle; };
-    std::once_flag spatial, topology;
+    std::once_flag spatial, topology, boundaries;
     std::vector<Node> nodes;
     std::vector<Index> order, welded;
     std::vector<Adjacency> edges;
+    std::mutex measureMutex;
+    std::unordered_map<Index, std::shared_ptr<const MeshMeasurePatch>> measurePatches;
+    std::unordered_map<std::uint64_t, MeasureLoop> boundaryLoops;
 };
 
 void Bounds::add(QVector3D p)
@@ -357,43 +361,43 @@ std::optional<FaceSelection> pickFace(const Scene &scene, QVector3D start, QVect
     return hit ? faceAt(scene, *hit, ray) : std::nullopt;
 }
 
-std::optional<FaceSelection> faceAt(const Scene &scene, const SurfaceHit &surface, QVector3D ray, bool featureEdgesOnly)
+namespace {
+std::optional<FaceSelection> collectFace(const Mesh &mesh, Index seed, bool cad, bool featureEdgesOnly)
 {
-    const auto hit = surface.instance;
-    const auto seed = surface.triangle;
-    const auto &instance = scene.instances[hit];
-    const auto &mesh = scene.meshes[instance.mesh];
     const auto p = triangle(mesh, std::size_t(seed) * 3);
     Plane local{p[0], QVector3D::normal(p[0], p[1], p[2])};
     Index cadFace = std::numeric_limits<Index>::max();
-    if (scene.isCad) {
+    if (cad) {
         cadFace = mesh.faces[seed];
         if (cadFace >= mesh.planes.size() || !mesh.planes[cadFace])
             return {};
         local = *mesh.planes[cadFace];
     }
-    auto normal = transformedNormal(instance.transform, local.normal);
-    if (QVector3D::dotProduct(normal, ray) > 0)
-        normal = -normal;
-    const auto worldPoint = instance.transform.map(local.point);
-    const auto picked = surface.point;
-    FaceSelection result{{picked - normal * QVector3D::dotProduct(normal, picked - worldPoint), normal},
-                         {}, hit, {}};
+    FaceSelection result{local};
 
     auto &adjacency = *mesh.analysis;
     std::call_once(adjacency.topology, [&] { buildAdjacency(mesh, adjacency); });
     const auto &ids = adjacency.welded;
-    const float tolerance = std::max(mesh.bounds.radius() * 2e-5f, 1e-8f);
+    const float tolerance = std::max(mesh.bounds.radius() * (featureEdgesOnly ? 2e-6f : 2e-5f), 1e-8f);
     const auto coplanar = [&](Index id) {
-        if (scene.isCad)
+        if (cad)
             return mesh.faces[id] == cadFace;
         const auto t = triangle(mesh, std::size_t(id) * 3);
-        return std::abs(QVector3D::dotProduct(local.normal, QVector3D::normal(t[0],t[1],t[2]))) >= 0.9998477f
+        const auto minAlignment = featureEdgesOnly ? 0.9999996f : 0.9998477f;
+        return std::abs(QVector3D::dotProduct(local.normal, QVector3D::normal(t[0],t[1],t[2]))) >= minAlignment
             && std::ranges::all_of(t, [&](auto p) { return std::abs(local.distance(p)) <= tolerance; });
     };
     std::vector<Index> queue{seed};
-    std::vector<bool> seen(mesh.triangles.size() / 3);
-    seen[seed] = true;
+    std::vector<bool> seen(featureEdgesOnly ? 0 : mesh.triangles.size() / 3);
+    std::unordered_set<Index> sparse;
+    const auto visited = [&](Index id) { return featureEdgesOnly ? sparse.contains(id) : seen[id]; };
+    const auto visit = [&](Index id) {
+        if (featureEdgesOnly)
+            sparse.insert(id);
+        else
+            seen[id] = true;
+    };
+    visit(seed);
     for (std::size_t q = 0; q < queue.size(); ++q) {
         const auto j = std::size_t(queue[q]) * 3;
         for (int k = 0; k < 3; ++k) {
@@ -405,7 +409,7 @@ std::optional<FaceSelection> faceAt(const Scene &scene, const SurfaceHit &surfac
                 const auto id = neighbor.triangle;
                 if (id == queue[q])
                     continue;
-                if (!seen[id] && !coplanar(id)) {
+                if (!visited(id) && !coplanar(id)) {
                     const auto t = triangle(mesh, std::size_t(id) * 3);
                     const auto current = triangle(mesh, j);
                     featureEdge |= std::abs(QVector3D::dotProduct(QVector3D::normal(t[0], t[1], t[2]),
@@ -413,18 +417,211 @@ std::optional<FaceSelection> faceAt(const Scene &scene, const SurfaceHit &surfac
                     continue;
                 }
                 interior = true;
-                if (!seen[id]) {
-                    seen[id] = true;
+                if (!visited(id)) {
+                    visit(id);
                     queue.push_back(id);
                 }
             }
             if (!interior && (!featureEdgesOnly || featureEdge)) {
-                result.outline.push_back(instance.transform.map(mesh.vertices[mesh.triangles[j + k]].point()));
-                result.outline.push_back(instance.transform.map(mesh.vertices[mesh.triangles[j + (k + 1) % 3]].point()));
+                result.outline.push_back(mesh.vertices[mesh.triangles[j + k]].point());
+                result.outline.push_back(mesh.vertices[mesh.triangles[j + (k + 1) % 3]].point());
             }
         }
     }
     result.triangles = std::move(queue);
+    return result;
+}
+}
+
+std::optional<FaceSelection> faceAt(const Scene &scene, const SurfaceHit &surface, QVector3D ray)
+{
+    const auto &instance = scene.instances[surface.instance];
+    auto result = collectFace(scene.meshes[instance.mesh], surface.triangle, scene.isCad, false);
+    if (!result)
+        return {};
+    const auto worldPoint = instance.transform.map(result->plane.point);
+    auto normal = transformedNormal(instance.transform, result->plane.normal);
+    if (QVector3D::dotProduct(normal, ray) > 0)
+        normal = -normal;
+    result->instance = surface.instance;
+    result->plane = {surface.point - normal * QVector3D::dotProduct(normal, surface.point - worldPoint), normal};
+    for (auto &point : result->outline)
+        point = instance.transform.map(point);
+    return result;
+}
+
+std::shared_ptr<const MeshMeasurePatch> meshMeasurePatch(const Scene &scene, const SurfaceHit &hit)
+{
+    const auto &mesh = scene.meshes[scene.instances[hit.instance].mesh];
+    auto &analysis = *mesh.analysis;
+    const std::lock_guard lock(analysis.measureMutex);
+    if (const auto cached = analysis.measurePatches.find(hit.triangle); cached != analysis.measurePatches.end())
+        return cached->second;
+    auto face = collectFace(mesh, hit.triangle, scene.isCad, true);
+    if (!face)
+        return {};
+
+    auto patch = std::make_shared<MeshMeasurePatch>();
+    patch->plane = face->plane;
+    struct Node { QVector3D point; std::vector<std::pair<Index, std::size_t>> edges; };
+    std::vector<Node> nodes;
+    std::map<std::array<float, 3>, Index> ids;
+    std::vector<bool> used;
+    const auto node = [&](QVector3D point) {
+        const auto [it, added] = ids.try_emplace({point.x(), point.y(), point.z()}, Index(nodes.size()));
+        if (added)
+            nodes.push_back({point, {}});
+        return it->second;
+    };
+    for (std::size_t i = 0; i < face->outline.size(); i += 2) {
+        const auto a = node(face->outline[i]), b = node(face->outline[i + 1]);
+        if (a == b || std::ranges::any_of(nodes[a].edges, [b](const auto &edge) { return edge.first == b; }))
+            continue;
+        const auto id = used.size();
+        used.push_back(false);
+        nodes[a].edges.emplace_back(b, id);
+        nodes[b].edges.emplace_back(a, id);
+    }
+    const auto trace = [&](Index start, Index next, std::size_t id) {
+        if (used[id])
+            return;
+        auto &path = patch->paths.emplace_back();
+        path.push_back(nodes[start].point);
+        while (!used[id]) {
+            used[id] = true;
+            path.push_back(nodes[next].point);
+            if (next == start || nodes[next].edges.size() != 2)
+                break;
+            const auto &edges = nodes[next].edges;
+            const auto &other = edges[edges[0].second == id ? 1 : 0];
+            next = other.first;
+            id = other.second;
+        }
+    };
+    for (const bool branches : {true, false})
+        for (Index i = 0; i < nodes.size(); ++i)
+            if ((nodes[i].edges.size() != 2) == branches)
+                for (const auto &[next, id] : nodes[i].edges)
+                    trace(i, next, id);
+    // A flat pair of triangles on a curved, tessellated wall is not sufficient evidence for a plane.
+    patch->planar = !patch->plane.normal.isNull() && (scene.isCad || face->triangles.size() > 2
+        || std::ranges::any_of(patch->paths, [](const auto &path) { return path.size() > 3 && path.front() == path.back(); }));
+    // Keep a bounded cache when hovering across millions of isolated mesh facets.
+    constexpr std::size_t maxCachedTriangles = 131072;
+    if (analysis.measurePatches.size() >= maxCachedTriangles)
+        analysis.measurePatches.clear();
+    analysis.measurePatches.try_emplace(hit.triangle, patch);
+    for (const auto id : face->triangles) {
+        if (analysis.measurePatches.size() >= maxCachedTriangles)
+            break;
+        analysis.measurePatches.try_emplace(id, patch);
+    }
+    return patch;
+}
+
+std::vector<Index> meshMeasureNeighbors(const Scene &scene, const SurfaceHit &hit, float tolerance)
+{
+    const auto &instance = scene.instances[hit.instance];
+    const auto &mesh = scene.meshes[instance.mesh];
+    auto &analysis = *mesh.analysis;
+    std::call_once(analysis.topology, [&] { buildAdjacency(mesh, analysis); });
+    const auto offset = std::size_t(hit.triangle) * 3;
+    std::vector<Index> result;
+    for (int i = 0; i < 3; ++i) {
+        const auto a = mesh.triangles[offset + i], b = mesh.triangles[offset + (i + 1) % 3];
+        const auto start = instance.transform.map(mesh.vertices[a].point());
+        const auto step = instance.transform.map(mesh.vertices[b].point()) - start;
+        const auto length = step.lengthSquared();
+        if (length <= 0)
+            continue;
+        const auto t = std::clamp(QVector3D::dotProduct(hit.point - start, step) / length, 0.f, 1.f);
+        if ((hit.point - (start + t * step)).lengthSquared() > tolerance * tolerance)
+            continue;
+        const auto key = edge(analysis.welded[a], analysis.welded[b]);
+        const auto adjacent = std::ranges::equal_range(analysis.edges, key, {}, &MeshAnalysis::Adjacency::edge);
+        if (std::ranges::distance(adjacent) == 2)
+            for (const auto &entry : adjacent)
+                if (entry.triangle != hit.triangle && std::ranges::find(result, entry.triangle) == result.end())
+                    result.push_back(entry.triangle);
+    }
+    return result;
+}
+
+namespace {
+void buildBoundaryLoops(const Mesh &mesh, MeshAnalysis &analysis)
+{
+    struct Node { QVector3D point; std::vector<Index> neighbors; };
+    std::unordered_map<Index, Node> nodes;
+    const auto &edges = analysis.edges;
+    for (std::size_t first = 0; first < edges.size();) {
+        std::size_t next = first + 1;
+        while (next < edges.size() && edges[first].edge == edges[next].edge)
+            ++next;
+        if (next == first + 1) {
+            const auto key = edges[first].edge;
+            const auto a = Index(key >> 32), b = Index(key);
+            if (a != b) {
+                const auto offset = std::size_t(edges[first].triangle) * 3;
+                for (int i = 0; i < 3; ++i) {
+                    const auto vertex = mesh.triangles[offset + i];
+                    const auto id = analysis.welded[vertex];
+                    if (id == a || id == b) {
+                        auto &node = nodes[id];
+                        node.point = mesh.vertices[vertex].point();
+                        const auto neighbor = id == a ? b : a;
+                        if (std::ranges::find(node.neighbors, neighbor) == node.neighbors.end())
+                            node.neighbors.push_back(neighbor);
+                    }
+                }
+            }
+        }
+        first = next;
+    }
+
+    std::unordered_set<Index> visited;
+    for (const auto &[start, node] : nodes) {
+        if (node.neighbors.size() != 2 || visited.contains(start))
+            continue;
+        std::vector<Index> loop{start};
+        visited.insert(start);
+        auto previous = start, current = node.neighbors.front();
+        while (current != start && nodes.at(current).neighbors.size() == 2 && visited.insert(current).second) {
+            loop.push_back(current);
+            const auto &neighbors = nodes.at(current).neighbors;
+            const auto next = neighbors[neighbors.front() == previous ? 1 : 0];
+            previous = current;
+            current = next;
+        }
+        if (current != start || loop.size() < 8)
+            continue;
+        loop.push_back(start);
+        auto points = std::make_shared<std::vector<QVector3D>>();
+        points->reserve(loop.size());
+        for (const auto id : loop)
+            points->push_back(nodes.at(id).point);
+        for (std::size_t i = 1; i < loop.size(); ++i)
+            analysis.boundaryLoops.emplace(edge(loop[i - 1], loop[i]), points);
+    }
+}
+}
+
+std::vector<MeasureLoop> meshMeasureLoops(const Scene &scene, const SurfaceHit &hit)
+{
+    const auto &mesh = scene.meshes[scene.instances[hit.instance].mesh];
+    auto &analysis = *mesh.analysis;
+    std::call_once(analysis.topology, [&] { buildAdjacency(mesh, analysis); });
+    const auto offset = std::size_t(hit.triangle) * 3;
+    const auto at = [&](int i) { return analysis.welded[mesh.triangles[offset + i]]; };
+    std::vector<MeasureLoop> result;
+    for (const auto key : {edge(at(0), at(1)), edge(at(1), at(2)), edge(at(2), at(0))}) {
+        const auto adjacent = std::ranges::equal_range(analysis.edges, key, {}, &MeshAnalysis::Adjacency::edge);
+        if (std::ranges::distance(adjacent) != 1)
+            continue;
+        std::call_once(analysis.boundaries, [&] { buildBoundaryLoops(mesh, analysis); });
+        if (const auto it = analysis.boundaryLoops.find(key); it != analysis.boundaryLoops.end()
+            && std::ranges::find(result, it->second) == result.end())
+            result.push_back(it->second);
+    }
     return result;
 }
 

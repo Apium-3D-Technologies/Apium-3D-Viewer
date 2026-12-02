@@ -1227,17 +1227,17 @@ std::vector<QVector3D> section(const Scene &scene, const Plane &plane, const Ins
         return meshSection(scene, plane, visibility);
     }
 }
-std::optional<MeasureFeature> cadMeasureFeature(const Scene &scene, const SurfaceHit &hit,
-    QVector3D origin, QVector3D direction, const std::optional<Plane> &clip, float tolerance)
+std::vector<MeasureFeature> cadMeasureFeatures(const Scene &scene, const SurfaceHit &hit,
+    QVector3D origin, QVector3D direction, const std::optional<Plane> &clip, float tolerance, MeasureFilter filter)
 {
     const auto &instance = scene.instances[hit.instance];
-    const auto id = scene.meshes[instance.mesh].faces[hit.triangle];
+    const auto &faces = scene.meshes[instance.mesh].faces;
     const auto &cad = *scene.cad;
-    if (id >= cad.faces[instance.mesh].size())
+    if (hit.triangle >= faces.size() || faces[hit.triangle] >= cad.faces[instance.mesh].size())
         return {};
     try {
         const std::lock_guard guard(scene.cad->mutex);
-        const auto face = TopoDS::Face(cad.faces[instance.mesh][id].Moved(cad.transforms[hit.instance]));
+        const auto face = TopoDS::Face(cad.faces[instance.mesh][faces[hit.triangle]].Moved(cad.transforms[hit.instance]));
         const auto coords = [](const auto &p) { return std::array{p.X(), p.Y(), p.Z()}; };
         const auto inside = [&](const gp_Pnt &p) {
             return !clip || clip->distance(point(p)) <= tolerance * 0.02f;
@@ -1256,20 +1256,6 @@ std::optional<MeasureFeature> cadMeasureFeature(const Scene &scene, const Surfac
                 discrepancy = delta;
             }
         }
-        const auto vertex = BRepBuilderAPI_MakeVertex(picked).Vertex();
-        TopoDS_Edge nearest;
-        double snap = tolerance;
-        for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
-            const auto candidate = TopoDS::Edge(it.Current());
-            if (BRep_Tool::Degenerated(candidate) || BRep_Tool::IsClosed(candidate, face))
-                continue;
-            const BRepExtrema_DistShapeShape distance(vertex, candidate);
-            if (distance.IsDone() && distance.NbSolution() && distance.Value() < snap
-                && inside(distance.PointOnShape2(1))) {
-                snap = distance.Value();
-                nearest = candidate;
-            }
-        }
         const auto makePoint = [&](const gp_Pnt &p, bool approximate = false) {
             MeasureFeature feature;
             feature.anchor = point(p);
@@ -1277,52 +1263,90 @@ std::optional<MeasureFeature> cadMeasureFeature(const Scene &scene, const Surfac
             feature.approximate = approximate;
             return feature;
         };
-        if (!nearest.IsNull()) {
-            const BRepAdaptor_Curve curve(nearest);
+        const auto setDirection = [&](MeasureFeature &feature, const gp_Dir &n) {
+            feature.exactDirection = coords(n);
+            feature.direction = {float(n.X()), float(n.Y()), float(n.Z())};
+        };
+        std::vector<MeasureFeature> result;
+        if (filter == MeasureFilter::Auto || filter == MeasureFilter::Point || filter == MeasureFilter::ThreePointCircle) {
+            auto feature = makePoint(picked, !std::isfinite(discrepancy));
+            feature.surfacePoint = true;
+            result.push_back(std::move(feature));
+        }
+        if (filter == MeasureFilter::ThreePointCircle)
+            return result;
+
+        if (filter == MeasureFilter::Auto || filter == MeasureFilter::Plane) {
+            const BRepAdaptor_Surface surface(face);
+            if (surface.GetType() == GeomAbs_Plane) {
+                const auto plane = surface.Plane();
+                auto n = plane.Axis().Direction();
+                auto feature = makePoint(picked.Translated(gp_Vec(n) * -gp_Vec(plane.Location(), picked).Dot(gp_Vec(n))));
+                feature.kind = FeatureKind::Plane;
+                if (n.Dot(ray.Direction()) > 0)
+                    n.Reverse();
+                setDirection(feature, n);
+                result.push_back(std::move(feature));
+            }
+        }
+        if (filter == MeasureFilter::Plane)
+            return result;
+
+        const auto vertex = BRepBuilderAPI_MakeVertex(picked).Vertex();
+        const auto nearRay = [&](const gp_Pnt &p, double pixels) {
+            return inside(p) && ray.Distance(p) <= tolerance * pixels && p.Distance(picked) <= tolerance * 4;
+        };
+        for (TopExp_Explorer it(face, TopAbs_EDGE); it.More(); it.Next()) {
+            const auto candidate = TopoDS::Edge(it.Current());
+            if (BRep_Tool::Degenerated(candidate) || BRep_Tool::IsClosed(candidate, face))
+                continue;
+            const BRepAdaptor_Curve curve(candidate);
+            const auto circular = curve.GetType() == GeomAbs_Circle;
+            if ((filter == MeasureFilter::Circle && !circular) || (filter == MeasureFilter::Edge && circular))
+                continue;
+
             const auto first = curve.Value(curve.FirstParameter());
             const auto last = curve.Value(curve.LastParameter());
-            if (!first.IsEqual(last, 1e-8)) {
-                if (const auto endpoint = first.Distance(picked) < last.Distance(picked) ? first : last;
-                    endpoint.Distance(picked) < tolerance * 0.65 && inside(endpoint))
-                    return makePoint(endpoint);
+            if ((filter == MeasureFilter::Auto || filter == MeasureFilter::Point) && !first.IsEqual(last, 1e-8)) {
+                for (const auto &end : {first, last}) {
+                    if (nearRay(end, 0.65)) {
+                        auto feature = makePoint(end);
+                        feature.snapPoint = feature.anchor;
+                        result.push_back(std::move(feature));
+                    }
+                }
             }
+            if (filter == MeasureFilter::Point)
+                continue;
+            const BRepExtrema_DistShapeShape distance(vertex, candidate);
+            if (!distance.IsDone() || !distance.NbSolution() || !nearRay(distance.PointOnShape2(1), 1.0))
+                continue;
+
             auto feature = makePoint(first);
-            if (curve.GetType() == GeomAbs_Circle) {
+            if (circular) {
                 const auto circle = curve.Circle();
                 feature = makePoint(circle.Location());
                 feature.kind = FeatureKind::Circle;
                 feature.size = circle.Radius() * 2;
+                setDirection(feature, circle.Axis().Direction());
             } else {
                 GProp_GProps properties;
-                BRepGProp::LinearProperties(nearest, properties);
+                BRepGProp::LinearProperties(candidate, properties);
                 feature.kind = FeatureKind::Edge;
                 feature.size = properties.Mass();
-                if (curve.GetType() == GeomAbs_Line) {
-                    const auto n = curve.Line().Direction();
-                    feature.exactDirection = coords(n);
-                    feature.direction = {float(n.X()), float(n.Y()), float(n.Z())};
-                }
+                if (curve.GetType() == GeomAbs_Line)
+                    setDirection(feature, curve.Line().Direction());
             }
+            feature.snapPoint = point(distance.PointOnShape2(1));
             const GCPnts_QuasiUniformDeflection samples(curve, std::max<double>(tolerance * 0.06, 1e-7));
             if (samples.IsDone())
                 for (int i = 2; i <= samples.NbPoints(); ++i) {
                     feature.lines.push_back(point(samples.Value(i - 1)));
                     feature.lines.push_back(point(samples.Value(i)));
                 }
-            return feature;
+            result.push_back(std::move(feature));
         }
-        const BRepAdaptor_Surface surface(face);
-        if (surface.GetType() != GeomAbs_Plane)
-            return makePoint(picked, !std::isfinite(discrepancy));
-        const auto plane = surface.Plane();
-        auto n = plane.Axis().Direction();
-        auto feature = makePoint(picked.Translated(gp_Vec(n) * -gp_Vec(plane.Location(), picked).Dot(gp_Vec(n))));
-        feature.kind = FeatureKind::Plane;
-        if (n.Dot(ray.Direction()) > 0)
-            n.Reverse();
-        feature.exactDirection = coords(n);
-        feature.direction = {float(n.X()), float(n.Y()), float(n.Z())};
-        return feature;
+        return result;
     } catch (const Standard_Failure &) {
         return {};
     }

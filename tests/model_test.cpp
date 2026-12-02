@@ -127,6 +127,86 @@ void geometryTests()
     const auto circle = pickMeasureFeature(disk, {4.99f,0,1}, {0,0,-1}, {}, nullptr, 0.15f);
     check(circle && circle->kind == FeatureKind::Circle && circle->approximate
           && close(measure(*circle)->value, 10), "closed planar loop fits an approximate circle");
+    const auto circleFromOutside = pickMeasureFeature(disk, {5.02f,0,1}, {0,0,-1}, {}, nullptr, 0.15f, MeasureFilter::Circle);
+    check(circleFromOutside && close(circleFromOutside->size, 10), "circle snaps at a visible silhouette");
+    const auto freePoint = pickMeasureFeature(disk, {4.99f,0,1}, {0,0,-1}, {}, nullptr, 0.15f, MeasureFilter::Point);
+    check(freePoint && freePoint->surfacePoint, "circle tessellation vertices are not corners");
+
+    QMatrix4x4 circleTransform;
+    circleTransform.translate(10, -5, 3);
+    circleTransform.scale(2);
+    disk.instances.front().transform = circleTransform;
+    finalize(disk);
+    const auto scaled = pickMeasureFeature(disk, {19.98f,-5,4}, {0,0,-1}, {}, nullptr, 0.3f, MeasureFilter::Circle);
+    check(scaled && close(scaled->size, 20) && close(scaled->anchor.z(), 3)
+          && close(std::abs(scaled->direction.z()), 1), "transformed circle uses world position and radius");
+    circleTransform.scale(1, 0.6f, 1);
+    disk.instances.front().transform = circleTransform;
+    finalize(disk);
+    check(!pickMeasureFeature(disk, {19.98f,-5,4}, {0,0,-1}, {}, nullptr, 0.3f, MeasureFilter::Circle),
+          "a non-uniformly scaled ellipse does not pass as a circle");
+
+    Scene annulus;
+    auto &ring = annulus.meshes.emplace_back();
+    for (int i = 0; i < segments; ++i) {
+        const auto angle = i * 2 * std::numbers::pi / segments;
+        ring.vertices.push_back({float(4 * std::cos(angle)), float(4 * std::sin(angle)), 0});
+        ring.vertices.push_back({float(2 * std::cos(angle)), float(2 * std::sin(angle)), 0});
+        const Index a = 2 * i, b = 2 * ((i + 1) % segments);
+        ring.triangles.insert(ring.triangles.end(), {a, b, a + 1, b, b + 1, a + 1});
+    }
+    annulus.instances.push_back({0, {}});
+    finalize(annulus);
+    const auto inner = pickMeasureFeature(annulus, {2.01f,0,1}, {0,0,-1}, {}, nullptr, 0.08f, MeasureFilter::Circle);
+    const auto outer = pickMeasureFeature(annulus, {3.99f,0,1}, {0,0,-1}, {}, nullptr, 0.08f, MeasureFilter::Circle);
+    check(inner && outer && close(inner->size, 4) && close(outer->size, 8), "typed snap distinguishes inner and outer rims");
+    const auto clipped = pickMeasureFeature(annulus, {2.01f,0,1}, {0,0,-1}, Plane{{0,0,0},{1,0,0}}, nullptr,
+                                            0.08f, MeasureFilter::Circle);
+    const InstanceMask hidden{0};
+    check(!clipped && !pickMeasureFeature(annulus, {2.01f,0,1}, {0,0,-1}, {}, &hidden, 0.08f, MeasureFilter::Circle),
+          "clipped and hidden circle targets cannot snap");
+    ring.triangles.resize(ring.triangles.size() - 6);
+    finalize(annulus);
+    check(!pickMeasureFeature(annulus, {2.01f,0,1}, {0,0,-1}, {}, nullptr, 0.08f, MeasureFilter::Circle),
+          "an open arc cannot produce an automatic diameter");
+
+    Scene tube;
+    auto &wall = tube.meshes.emplace_back();
+    for (int i = 0; i < segments; ++i) {
+        const auto angle = i * 2 * std::numbers::pi / segments;
+        const auto x = float(2 * std::cos(angle)), y = float(2 * std::sin(angle));
+        wall.vertices.push_back({x,y,0});
+        wall.vertices.push_back({x,y,2});
+        const Index a = 2 * i, b = 2 * ((i + 1) % segments);
+        wall.triangles.insert(wall.triangles.end(), {a,b,a + 1,b,b + 1,a + 1});
+    }
+    tube.instances.push_back({0, {}});
+    finalize(tube);
+    const auto tubeRim = pickMeasureFeature(tube, {5,0.1f,1.98f}, {-1,0,0}, {}, nullptr, 0.08f);
+    check(tubeRim && tubeRim->kind == FeatureKind::Circle && close(tubeRim->size, 4)
+          && close(tubeRim->anchor.z(), 2), "an open tube rim snaps from the curved side without a planar cap");
+
+    const MeasureFeature p1{FeatureKind::Point, {2,0,0}}, p2{FeatureKind::Point, {0,2,0}}, p3{FeatureKind::Point, {-2,0,0}};
+    const auto manual = circleThrough({p1, p2, p3});
+    check(manual && manual->approximate && close(manual->size, 4) && manual->anchor.length() < 1e-6,
+          "three points produce the expected circle");
+    const auto diameter = measure(*manual);
+    check(close((diameter->second - diameter->first).length(), 4), "diameter guide spans the computed circle");
+    const MeasureFeature tinyOffset{FeatureKind::Point, {0,0.0001f,0}};
+    check(!circleThrough({p1, p1, p3}) && !circleThrough({p1, tinyOffset, p3}), "degenerate manual circles are rejected");
+    auto tilted = *manual;
+    tilted.anchor = {0,0,6};
+    tilted.exactAnchor = std::array{0.,0.,6.};
+    tilted.direction = {0,1,1};
+    tilted.exactDirection.reset();
+    const auto axisPair = measure(*manual, &tilted);
+    check(axisPair && axisPair->angleDegrees && axisPair->angleGeometry && close(axisPair->value, 6)
+          && close(*axisPair->angleDegrees, 45), "circles measure both center distance and acute axis angle");
+    const auto acrossPlane = measure(*plane, &*manual);
+    const auto inPlane = measure(*edge, &*plane);
+    check(acrossPlane && acrossPlane->angleDegrees && close(*acrossPlane->angleDegrees, 90)
+          && inPlane && inPlane->kind == MeasureKind::Angle && close(inPlane->value, 0),
+          "axis-to-plane and edge-to-plane angles use the plane rather than its normal");
 
     const auto lines = meshSection(scene, {{0.5f,0,0},{1,0,0}});
     check(lines.size() == 4, "two section segments");

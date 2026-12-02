@@ -143,10 +143,16 @@ struct SurfaceHit {
 };
 std::optional<SurfaceHit> pickSurface(const Scene &scene, QVector3D origin, QVector3D direction,
                                       const std::optional<Plane> &clip, const InstanceMask *visibility);
-std::optional<FaceSelection> faceAt(const Scene &scene, const SurfaceHit &hit, QVector3D direction,
-                                     bool featureEdgesOnly = false);
+std::optional<FaceSelection> faceAt(const Scene &scene, const SurfaceHit &hit, QVector3D direction);
 
 enum class FeatureKind { Point, Edge, Circle, Plane };
+enum class MeasureFilter { Auto, Point, Edge, Circle, Plane, ThreePointCircle };
+struct MeasureSource {
+    std::size_t instance;
+    QVector3D position, normal, color;
+    float fallbackWeight = 0;
+};
+
 struct MeasureFeature {
     FeatureKind kind = FeatureKind::Point;
     QVector3D anchor, direction;
@@ -154,20 +160,40 @@ struct MeasureFeature {
     bool approximate = false;
     std::optional<std::array<double, 3>> exactAnchor, exactDirection;
     std::vector<QVector3D> lines;
+    std::vector<MeasureSource> sources;
+    std::optional<QVector3D> snapPoint;
+    bool surfacePoint = false;
 };
 
 enum class MeasureKind { Length, Diameter, Distance, Angle };
+enum class DistanceReference { Points, Centers, Line, Plane };
+struct AngleGeometry {
+    QVector3D anchor, first, second;
+};
 struct Measurement {
     MeasureKind kind;
     double value;
     QVector3D first, second;
     bool approximate = false;
     std::optional<double> angleDegrees;
+    DistanceReference reference = DistanceReference::Points;
+    std::optional<AngleGeometry> angleGeometry;
 };
 
+struct MeshMeasurePatch {
+    Plane plane;
+    std::vector<std::vector<QVector3D>> paths;
+    bool planar = false;
+};
+std::shared_ptr<const MeshMeasurePatch> meshMeasurePatch(const Scene &scene, const SurfaceHit &hit);
+std::vector<Index> meshMeasureNeighbors(const Scene &scene, const SurfaceHit &hit, float tolerance);
+using MeasureLoop = std::shared_ptr<const std::vector<QVector3D>>;
+std::vector<MeasureLoop> meshMeasureLoops(const Scene &scene, const SurfaceHit &hit);
 std::optional<MeasureFeature> pickMeasureFeature(const Scene &scene, QVector3D origin, QVector3D direction,
-    const std::optional<Plane> &clip, const InstanceMask *visibility, float tolerance);
-std::optional<MeasureFeature> cadMeasureFeature(const Scene &scene, const SurfaceHit &hit,
-    QVector3D origin, QVector3D direction, const std::optional<Plane> &clip, float tolerance);
+    const std::optional<Plane> &clip, const InstanceMask *visibility, float tolerance,
+    MeasureFilter filter = MeasureFilter::Auto, const MeasureFeature *reference = nullptr);
+std::vector<MeasureFeature> cadMeasureFeatures(const Scene &scene, const SurfaceHit &hit,
+    QVector3D origin, QVector3D direction, const std::optional<Plane> &clip, float tolerance, MeasureFilter filter);
+std::optional<MeasureFeature> circleThrough(const std::array<MeasureFeature, 3> &points);
 std::optional<Measurement> measure(const MeasureFeature &first, const MeasureFeature *second = nullptr);
 }
