@@ -11,6 +11,7 @@
 #include <QClipboard>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFile>
@@ -156,6 +157,81 @@ void escape(QWidget &widget)
     QApplication::sendEvent(&widget, &key);
 }
 
+void exerciseMeasurementPerformance(const QElapsedTimer &timer, const QDir &fixtures, bool native)
+{
+    QSettings().setValue(QStringLiteral("languageMode"), QStringLiteral("en"));
+    QSettings().setValue(QStringLiteral("resolution"), 2);
+    for (const auto *name : {"large.stl", "large.step"}) {
+        const auto path = fixtures.absoluteFilePath(QString::fromLatin1(name));
+        std::shared_ptr<const Scene> scene;
+        loadModel(path, std::make_shared<std::atomic_bool>(), [&](LoadResult result) { scene = std::move(result.scene); }, false);
+        check(bool(scene), "load measurement performance fixture");
+
+        ViewerWindow window(timer, {});
+        auto *viewportWidget = dynamic_cast<Viewport *>(&control<QWidget>(window, "viewport"));
+        check(viewportWidget != nullptr, "performance viewport");
+        auto &view = *viewportWidget;
+        if (!native)
+            view.setApi(QRhiWidget::Api::Null);
+        window.resize(1200, 735);
+        window.show();
+        bool presented = false;
+        QObject::connect(&window, &ViewerWindow::modelFramePresented, &window, [&](int, const QString &file) {
+            presented |= file == path;
+        });
+        window.openFiles({path});
+        waitFor([&] { return presented; }, "present measurement performance fixture");
+        view.orient(0, {0,0,1});
+        control<QToolButton>(window, "measureTool").click();
+        auto &dimension = control<QWidget>(window, "dimensionA");
+        auto &target = control<QLabel>(window, "measurementTarget");
+        auto &clear = control<QToolButton>(window, "clearMeasurement");
+        waitFor([&] { return target.text() == QStringLiteral("Select a feature"); }, "start performance measurement");
+
+        const auto viewport = view.paneRect(0);
+        const auto inverse = view.paneProjection(0).inverted();
+        std::vector<QPointF> positions;
+        for (int row = -6; row <= 6; ++row)
+            for (int column = -8; column <= 8; ++column) {
+                const float x = column * 0.045f, y = row * 0.065f;
+                const auto rayStart = inverse.map(QVector3D(x, y, -1));
+                const auto rayEnd = inverse.map(QVector3D(x, y, 1));
+                if (pickSurface(*scene, rayStart, (rayEnd - rayStart).normalized(), {}, nullptr))
+                    positions.emplace_back(viewport.x() + viewport.width() * (x + 1) * 0.5,
+                                           viewport.y() + viewport.height() * (1 - y) * 0.5);
+            }
+        check(positions.size() >= 24, "performance fixture covers enough sampling points");
+        std::vector<double> hover, clickTimes;
+        QEvent leave(QEvent::Leave);
+        for (std::size_t sample = 0; sample < 40; ++sample) {
+            const auto &position = positions[sample * (positions.size() - 1) / 39];
+            QElapsedTimer latency;
+            latency.start();
+            mouse(view, QEvent::MouseMove, position);
+            waitFor([&] { return dimension.isVisible(); }, "performance hover produces visible feedback");
+            const auto hoverMs = latency.nsecsElapsed() / 1e6;
+            QApplication::sendEvent(&view, &leave);
+            check(dimension.isHidden(), "performance click starts with no cached hover");
+            latency.restart();
+            click(view, position);
+            waitFor([&] { return clear.isVisible(); }, "performance click commits a measurement feature");
+            const auto clickMs = latency.nsecsElapsed() / 1e6;
+            clear.click();
+            if (sample >= 8) {
+                hover.push_back(hoverMs);
+                clickTimes.push_back(clickMs);
+            }
+        }
+        const auto percentile95 = [](std::vector<double> &times) {
+            std::ranges::sort(times);
+            return times[std::size_t(std::ceil(times.size() * 0.95)) - 1];
+        };
+        const auto hover95 = percentile95(hover), click95 = percentile95(clickTimes);
+        std::cout << name << " p95 hover " << hover95 << " ms, p95 click " << click95 << " ms\n";
+        check(hover95 <= 100 && click95 <= 150, "measurement exceeds the p95 release latency targets");
+    }
+}
+
 void write(const QString &path, const QByteArray &contents)
 {
     QFile file(path);
@@ -221,7 +297,7 @@ void checkLayout(ViewerWindow &window)
 {
     auto &stage = control<QWidget>(window, "stage");
     std::vector<const QWidget *> visible;
-    for (const auto *name : {"toolbar", "displayTools", "unitBadge", "orientationCube", "inspector", "statsInspectorA",
+    for (const auto *name : {"toolbar", "displayTools", "unitBadge", "orientationCube", "inspector", "measureInspector", "measureInspectorB", "statsInspectorA",
                              "statsInspectorB", "partsA", "partsB", "placeholderA", "placeholderB",
                              "selectModelA", "selectModelB"}) {
         const auto &widget = control<QWidget>(window, name);
@@ -253,7 +329,7 @@ void checkLayout(ViewerWindow &window)
               "vertical compare divider starts below toolbar with a gap");
 }
 
-void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths, bool native)
+void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths, bool native, bool measurementOnly)
 {
     auto &compare = control<QToolButton>(window, "compareTool");
     auto &exportTool = control<QToolButton>(window, "exportTool");
@@ -468,6 +544,12 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     const auto emptyA = emptyCard.geometry();
     check(emptyA.width() < desktopCard.width() && emptyB.width() < desktopCard.width(),
           "compare cards use their own pane sizes");
+    measureTool.click();
+    check(control<QWidget>(window, "measureInspector").height() > 45
+          && control<QWidget>(window, "measureInspectorB").height() > 45,
+          "both inspectors are available while Compare panes are empty");
+    checkLayout(window);
+    measureTool.click();
     settingsTool.click();
     checkLayout(window);
     check(control<QWidget>(window, "placeholderB").geometry() == emptyB && emptyCard.geometry() == emptyA,
@@ -541,98 +623,174 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(viewport.orientation(0) != beforeOrbit && target.text() == QStringLiteral("Select a feature"),
           "drag rotates without selecting during measurement");
     viewport.orient(0, {0,0,1});
+    auto &finish = control<QToolButton>(window, "finishMeasurement");
+    auto &finishB = control<QToolButton>(window, "finishMeasurementB");
+    auto &measureInspector = control<QScrollArea>(window, "measureInspector");
+    auto &measureInspectorB = control<QScrollArea>(window, "measureInspectorB");
+    auto &targetB = control<QLabel>(window, "measurementTargetB");
+    auto &valueB = control<QLabel>(window, "measurementValueB");
+    auto &filterA = control<QComboBox>(window, "measurementFilter");
+    auto &filterB = control<QComboBox>(window, "measurementFilterB");
+    auto &decimalsA = control<QComboBox>(window, "measurementDecimals");
+    auto &unitA = control<QComboBox>(window, "measurementUnit");
+    auto &unitB = control<QComboBox>(window, "measurementUnitB");
+    const auto selectFilter = [&](QComboBox &combo, MeasureFilter filter) { combo.setCurrentIndex(combo.findData(int(filter))); };
+    const auto inspectorsFit = [&] {
+        return measureInspector.isVisible() && measureInspectorB.isVisible()
+            && viewport.paneRect(0).contains(measureInspector.geometry())
+            && viewport.paneRect(1).contains(measureInspectorB.geometry())
+            && measureInspector.height() > 45 && measureInspectorB.height() > 45;
+    };
+    check(inspectorsFit() && measureInspector.width() == 280 && measureInspectorB.width() == 280,
+          "both inspectors use a stable width in horizontal Compare");
+    const MeasureSource darkSurface{0, {}, {0,0,1}, {0,0,0}};
+    const MeasureSource lightSurface{0, {}, {0,0,1}, {1,1,1}};
+    const MeasureSource redSurface{1, {}, {0,0,1}, {0.83f,0.016f,0.043f}};
+    check(viewport.measurementInk(0, {darkSurface}).stroke == Qt::white
+          && viewport.measurementInk(1, {lightSurface}).stroke == Qt::black
+          && viewport.measurementInk(0, {redSurface}).stroke == Qt::white,
+          "measurement contrast follows each surface independently");
+    checkLayout(window);
+    selectFilter(filterA, MeasureFilter::Plane);
+    selectFilter(filterB, MeasureFilter::Point);
     click(viewport, viewport.project(0, {1,1.5f,4}));
     waitFor([&] { return target.text() == QStringLiteral("Select second feature") && dimensionA.isVisible(); },
-            "first STEP contact locks A");
+            "first STEP plane starts a measurement on A");
     const auto beforePan = viewport.project(0, {1,1.5f,4});
     dragModel(beforePan, beforePan + QPointF(28, -24), Qt::LeftButton, Qt::ShiftModifier);
     check(viewport.project(0, {1,1.5f,4}) != beforePan && target.text() == QStringLiteral("Select second feature"),
           "shift drag pans and preserves the selected feature");
-    auto &finish = control<QToolButton>(window, "finishMeasurement");
-    auto &measureInspector = control<QScrollArea>(window, "inspector");
-    QApplication::processEvents();
-    check(finish.isVisible() && finish.isEnabled() && measureInspector.verticalScrollBar()->maximum() == 0,
-          "measurement shows Finish in a compact panel");
-    check(viewport.paneRect(0).contains(measureInspector.geometry())
-          && measurePanel.findChild<QLabel *>(QString(), Qt::FindDirectChildrenOnly)->text() == QStringLiteral("Measure"),
-          "measurement uses its position to identify the pane");
-    click(finish, finish.rect().center());
-    check(target.text() == QStringLiteral("Select a feature") && !dimensionA.isVisible(),
-          "Finish ends an incomplete measurement and releases its pane");
+    check(finish.isHidden() && measureInspector.verticalScrollBar()->maximum() == 0,
+          "the inspector fits and Apply is reserved for a valid result");
+
     viewport.fit(0);
     viewport.orient(0, {0,0,1});
-    click(viewport, viewport.project(0, {1,1.5f,4}));
-    waitFor([&] { return target.text() == QStringLiteral("Select second feature"); }, "select A again");
-    auto b = viewport.project(1, {1,1.5f,0});
-    mouse(viewport, QEvent::MouseMove, b);
-    click(viewport, b);
-    settle();
-    check(viewport.cursor().shape() == Qt::ArrowCursor && viewport.activeSide() == 0 && !dimensionB.isVisible(),
-          "locked A ignores B cursor, hover and click");
+    click(viewport, viewport.project(1, {0.005f,0.005f,0}));
+    // Leave B before the first pick reaches the UI.
+    mouse(viewport, QEvent::MouseMove, viewport.project(0, {1,1.5f,4}));
+    waitFor([&] {
+        return targetB.text() == QStringLiteral("Select second feature") && dimensionB.isVisible()
+            && dimensionA.isVisible() && target.text() == QStringLiteral("Select second feature");
+    }, "both panes retain an independent partial measurement");
+
     window.resize(935, 550);
     settle();
-    check(viewport.paneRect(1).left() == 0 && viewport.paneRect(1).top() > 0, "narrow comparison stacks");
-    b = viewport.project(1, {1,1.5f,0});
-    mouse(viewport, QEvent::MouseMove, b);
-    click(viewport, b);
-    check(viewport.activeSide() == 0 && target.text() == QStringLiteral("Select second feature"), "resize preserves A lock");
-    escape(viewport);
-    waitFor([&] { return target.text() == QStringLiteral("Select a feature") && !dimensionA.isVisible(); }, "Escape releases A");
-
-    click(viewport, viewport.project(1, {0.005f,0.005f,0}));
-    // Move to the other pane before the worker has returned the first contact.
-    auto a = viewport.project(0, {1,1.5f,4});
-    mouse(viewport, QEvent::MouseMove, a);
-    waitFor([&] { return target.text() == QStringLiteral("Select second feature") && dimensionB.isVisible(); },
-            "first mesh contact locks B when the cursor leaves");
-    mouse(viewport, QEvent::MouseMove, a);
-    click(viewport, a);
+    check(viewport.paneRect(1).left() == 0 && viewport.paneRect(1).top() > 0 && inspectorsFit(),
+          "narrow comparison stacks both inspectors within their panes");
+    checkLayout(window);
+    window.resize(600, 390);
     settle();
-    check(viewport.cursor().shape() == Qt::ArrowCursor && viewport.activeSide() == 1 && !dimensionA.isVisible(),
-          "locked B ignores A cursor, hover and click");
-    click(viewport, viewport.project(1, {1.995f,2.995f,0}));
-    waitFor([&] { return value.isVisible() && value.text().contains(QStringLiteral("3.606")); },
-            "paired mesh points produce a distance");
-    mouse(viewport, QEvent::MouseMove, a);
-    check(viewport.cursor().shape() == Qt::CrossCursor, "completion releases B lock");
+    check(inspectorsFit(), "both inspectors fit at minimum window size");
+    check(measureInspectorB.horizontalScrollBar()->maximum() == 0,
+          "the measurement panel fits its contents horizontally at minimum window size");
+    auto &languageChoice = control<QComboBox>(window, "languageSetting");
+    languageChoice.setCurrentIndex(languageChoice.findData(QStringLiteral("fr")));
+    settle();
+    check(inspectorsFit() && measureInspector.horizontalScrollBar()->maximum() == 0
+          && measureInspectorB.horizontalScrollBar()->maximum() == 0,
+          "longer translated labels remain usable at minimum window size");
+    languageChoice.setCurrentIndex(languageChoice.findData(QStringLiteral("en")));
+    window.resize(935, 550);
+    settle();
 
+    viewport.activate(1);
+    escape(viewport);
+    waitFor([&] { return targetB.text() == QStringLiteral("Select a feature") && !dimensionB.isVisible(); },
+            "Escape resets the active pane");
+    check(target.text() == QStringLiteral("Select second feature") && dimensionA.isVisible(),
+          "Escape in B preserves the partial measurement in A");
+    click(viewport, viewport.project(1, {0.005f,0.005f,0}));
+    waitFor([&] { return targetB.text() == QStringLiteral("Select second feature"); }, "restart B point measurement");
+    click(viewport, viewport.project(1, {1.995f,2.995f,0}));
+    waitFor([&] { return valueB.isVisible() && valueB.text().contains(QStringLiteral("3.606")); },
+            "mesh corners snap to the point distance");
+
+    viewport.orient(0, {0,0,-1});
+    click(viewport, viewport.project(0, {1,1.5f,0}));
+    waitFor([&] { return value.isVisible() && value.text().contains(QStringLiteral("4.000 mm")); },
+            "A resumes independently and measures between planes");
+    unitA.setCurrentIndex(unitA.findData(QStringLiteral("cm")));
+    decimalsA.setCurrentIndex(decimalsA.findData(2));
+    check(value.text().contains(QStringLiteral("0.40 cm")) && valueB.text().contains(QStringLiteral("3.606")),
+          "local units and precision reformat only the owning result");
+    viewport.orient(1, {0,0,1});
+
+    selectFilter(filterB, MeasureFilter::Edge);
     click(viewport, viewport.project(1, {0.45f,0.005f,0}));
-    waitFor([&] { return control<QToolButton>(window, "finishMeasurement").isEnabled(); },
-            "first straight edge accepts a second hit");
+    waitFor([&] { return finishB.isVisible() && valueB.text().contains(QStringLiteral("2.000")); },
+            "first straight edge previews a length immediately");
     click(viewport, viewport.project(1, {1.55f,2.995f,0}));
-    waitFor([&] { return value.text() == QStringLiteral("Distance 3.000\nAngle 0.000°"); },
-            "parallel-edge distance is independent of the hit positions");
+    waitFor([&] { return valueB.text() == QStringLiteral("Distance to line  3.000\nAngle  0.000°"); },
+            "parallel-line distance is independent of the hit positions");
     auto &decimalPlaces = control<QComboBox>(window, "decimalPlacesSetting");
     settingsTool.click();
-    check(measureTool.isChecked() && measurePanel.isVisible(), "settings keeps the measurement tool open");
+    check(measureTool.isChecked() && inspectorsFit(), "settings keeps both inspectors open");
+    const auto settingsFile = QSettings().fileName();
     decimalPlaces.setCurrentIndex(1);
-    settingsClose.click();
-    check(value.text() == QStringLiteral("Distance 3.0\nAngle 0.0°"), "measurements use the configured precision");
-    settingsTool.click();
+    check(settingsOverlay.isVisible() && valueB.text() == QStringLiteral("Distance to line  3.0\nAngle  0.0°")
+          && value.text().contains(QStringLiteral("0.40 cm")), "only an inherited precision follows the viewer setting");
+    waitFor([&] {
+        QFile persisted(settingsFile);
+        return persisted.open(QIODevice::ReadOnly | QIODevice::Text) && persisted.readAll().contains("decimalPlaces=1\n");
+    }, "the measurement precision is automatically written to disk while settings is open");
     decimalPlaces.setCurrentIndex(3);
     settingsClose.click();
 
     click(viewport, viewport.project(1, {1,0.005f,0}));
-    waitFor([&] { return finish.isEnabled(); }, "one edge shows length and allows Finish");
+    waitFor([&] { return finishB.isVisible(); }, "one edge allows Apply");
     settingsTool.click();
-    check(finish.isVisible() && finish.isEnabled(), "settings preserves a pending measurement");
+    check(finishB.isVisible(), "settings preserves the pending measurement");
     settingsClose.click();
-    click(finish, finish.rect().center());
-    check(!finish.isEnabled() && target.text() == QStringLiteral("Select a feature"), "Finish releases single-feature lock");
-    click(viewport, viewport.project(1, {1,0.005f,0}));
-    waitFor([&] { return finish.isEnabled(); }, "B can start a new measurement");
-    compare.click();
-    check(!compare.isChecked() && target.text() == QStringLiteral("Select a feature") && !dimensionB.isVisible(),
-          "closing B cancels its pending measurement");
-    compare.click();
-    check(control<QWidget>(window, "placeholderB").isHidden(), "manual compare preserves B");
+    finishB.click();
+    check(finishB.isHidden() && targetB.text() == QStringLiteral("Select a feature")
+          && valueB.text().contains(QStringLiteral("2.000")), "Apply keeps a single-feature result");
+    unitB.setCurrentIndex(unitB.findData(QStringLiteral("in")));
+    check(valueB.text().contains(QStringLiteral("2.000 in*")) && valueB.text().contains(QStringLiteral("Assumed source unit in")),
+          "unitless mesh explains the assumed source unit");
 
+    selectFilter(filterB, MeasureFilter::ThreePointCircle);
+    const auto circlePoint = [&](QVector3D point) { click(viewport, viewport.project(1, point)); };
+    circlePoint({0.25f,0.25f,0});
+    waitFor([&] { return targetB.text() == QStringLiteral("Select circle point 2 of 3"); }, "manual circle first point");
+    circlePoint({1.75f,0.25f,0});
+    waitFor([&] { return targetB.text() == QStringLiteral("Select circle point 3 of 3"); }, "manual circle second point");
+    circlePoint({1,0.25f,0});
+    waitFor([&] { return targetB.text().contains(QStringLiteral("different point")); }, "reject collinear third point");
+    circlePoint({0.25f,1.75f,0});
+    waitFor([&] { return finishB.isVisible() && valueB.text().contains(QStringLiteral("2.121")); },
+            "replacement point produces an approximate circle");
+    check(valueB.text().contains(QStringLiteral("≈")), "manual reconstruction is marked as approximate");
+    finishB.click();
+    circlePoint({0.25f,0.25f,0});
+    waitFor([&] { return targetB.text() == QStringLiteral("Select circle point 2 of 3"); }, "B starts another circle");
+
+    compare.click();
+    check(!compare.isChecked() && measureInspectorB.isHidden() && !dimensionB.isVisible() && value.isVisible(),
+          "closing B cancels its pending selection and preserves A");
+    compare.click();
+    check(control<QWidget>(window, "placeholderB").isHidden() && inspectorsFit()
+          && targetB.text() == QStringLiteral("Select circle point 1 of 3") && valueB.text().contains(QStringLiteral("2.121"))
+          && filterB.currentData() == int(MeasureFilter::ThreePointCircle) && unitB.currentData() == QStringLiteral("in"),
+          "reopening Compare restores B result and settings");
+    const auto measureCapture = qEnvironmentVariable("APIUM_MEASURE_CAPTURE");
+    if (native && !measureCapture.isEmpty()) {
+        notice.hide();
+        window.resize(1200, 735);
+        settle();
+        check(window.grab().save(measureCapture), "capture the native measurement inspector");
+    }
+
+    viewport.orient(0, {0,0,1});
     click(viewport, viewport.project(0, {1,1.5f,4}));
-    waitFor([&] { return target.text() == QStringLiteral("Select second feature"); }, "A re-locks");
+    waitFor([&] { return target.text() == QStringLiteral("Select second feature"); }, "A starts measuring again");
     drop(viewport, 0, {paths[2]});
     waitFor([&] { return partsA.isHidden() && control<QWidget>(window, "placeholderA").isHidden(); },
             "single drop replaces hovered pane and hides STEP explorer");
-    check(target.text() == QStringLiteral("Select a feature"), "replacement cancels the bound measurement");
+    check(target.text() == QStringLiteral("Select a feature") && value.isHidden() && valueB.isVisible(),
+          "replacement clears geometry on A and preserves B");
+    if (measurementOnly)
+        return;
+
 
     window.resize(1080, 730);
     settle();
@@ -1266,16 +1424,24 @@ int main(int argc, char **argv)
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, directory.path());
     try {
-        const auto paths = fixtures(directory);
         QElapsedTimer timer;
         timer.start();
+        const bool native = app.platformName() != QStringLiteral("minimal");
+        const auto args = app.arguments();
+        const auto performance = args.indexOf(QStringLiteral("--measurement-performance"));
+        if (performance >= 0) {
+            check(performance + 1 < args.size(), "provide the model fixture directory");
+            exerciseMeasurementPerformance(timer, QDir(args.at(performance + 1)), native);
+            return 0;
+        }
+        const auto paths = fixtures(directory);
         exerciseLanguageSelection(timer);
         const bool surfaceTest = app.arguments().contains(QStringLiteral("--surface"));
+        const bool measurementOnly = args.contains(QStringLiteral("--measurement-only"));
         {
             ViewerWindow window(timer, {});
             auto *viewport = dynamic_cast<Viewport *>(window.findChild<QWidget *>(QStringLiteral("viewport")));
             check(viewport != nullptr, "viewport");
-            const bool native = app.platformName() != QStringLiteral("minimal");
             if (!native)
                 viewport->setApi(QRhiWidget::Api::Null);
             window.show();
@@ -1283,8 +1449,10 @@ int main(int argc, char **argv)
             if (surfaceTest)
                 exerciseSurfaceAndSpaceMouse(window, *viewport, paths, native);
             else
-                exercise(window, *viewport, paths, native);
+                exercise(window, *viewport, paths, native, measurementOnly);
         }
+        if (measurementOnly)
+            return 0;
         ViewerWindow restarted(timer, {});
         if (surfaceTest) {
             check(control<QToolButton>(restarted, "defaultSurfaceColorSetting").text() == QStringLiteral("#4586BD"),

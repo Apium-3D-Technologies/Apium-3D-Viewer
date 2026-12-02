@@ -192,9 +192,11 @@ void ViewerWindow::buildUi()
         } else if (pendingModelAction_) {
             pendingModelAction_.reset();
             refreshUi();
-        } else if (measureOwner_ >= 0 || measureCommit_) {
-            setPick(Pick::None);
-            setPick(Pick::Measure);
+        } else if (panel_ == Panel::Measure && measurementPending(view_->activeSide())) {
+            resetMeasurement(view_->activeSide());
+            refreshUi();
+        } else if (panel_ == Panel::Measure && split_ && measurementPending(1 - view_->activeSide())) {
+            return;
         } else if (pick_ == Pick::Section || pick_ == Pick::Align) {
             setPick(Pick::None);
         } else {
@@ -209,6 +211,16 @@ void ViewerWindow::buildUi()
     };
     view_->cameraUpdated = [this] {
         cube_->setOrientation(view_->orientation(view_->activeSide()));
+        if (pick_ == Pick::Measure) {
+            for (int side = 0; side < (split_ ? 2 : 1); ++side) {
+                auto &state = documents_[side].measure;
+                const auto projection = view_->paneProjection(side);
+                if (state.projection != projection) {
+                    state.projection = projection;
+                    invalidatePick(side);
+                }
+            }
+        }
         refreshDimensions();
     };
     view_->faceRequested = [this](int side, Ray ray, bool commit) { requestPick(side, ray, commit); };
@@ -446,11 +458,7 @@ void ViewerWindow::open(int side, const QString &path)
     if (side == 1)
         setSplit(true);
     auto &doc = documents_[side];
-    if (measureOwner_ == side) {
-        setPick(Pick::None);
-        setPick(Pick::Measure);
-    }
-    invalidatePick(side);
+    resetMeasurement(side);
     doc.loading = true;
     doc.error.clear();
     if (doc.cancel)
@@ -522,8 +530,7 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
         doc.visibility.reset();
         doc.selected.reset();
         doc.unitOverride.clear();
-        doc.measurement.reset();
-        doc.measuredFeature.reset();
+        resetMeasurement(side, true);
         panes_[side].collapsed = false;
         clearCut(side);
         rebuildParts(side);
@@ -577,15 +584,12 @@ void ViewerWindow::setSplit(bool value)
         return;
     pendingModelAction_.reset();
     split_ = value;
-    if (!value && measureOwner_ == 1) {
-        setPick(Pick::None);
-        setPick(Pick::Measure);
-    }
     if (!value)
-        invalidatePick(1);
+        resetMeasurement(1);
     view_->setSplit(value);
     if (!value)
         applyRefinement(1);
+    updateMeasureLines(1);
     updateRenderResolution();
     refreshUi();
     refreshDimensions();
@@ -649,11 +653,22 @@ void ViewerWindow::updateCut(int side)
 {
     auto &doc = documents_[side];
     ++doc.cutVersion;
-    invalidatePick(side);
-    view_->setClip(side, currentPlane(side));
+    const auto plane = currentPlane(side);
+    const auto clipped = [&](const MeasureFeature &feature) {
+        return plane && std::ranges::any_of(feature.sources, [&](const auto &source) {
+            return plane->distance(source.position) > 0;
+        });
+    };
+    if ((doc.measure.first && clipped(*doc.measure.first)) || std::ranges::any_of(doc.measure.circlePoints, clipped))
+        resetMeasurement(side);
+    else
+        invalidatePick(side);
+    view_->setClip(side, plane);
+    updateMeasureLines(side);
     view_->setContour(side, {});
     doc.contourTimer.start();
     refreshUi();
+    refreshDimensions();
 }
 
 void ViewerWindow::computeCut(int side)
@@ -685,12 +700,14 @@ void ViewerWindow::setPick(Pick tool)
 {
     if (pick_ == tool)
         return;
-    if (measureOwner_ >= 0)
-        documents_[measureOwner_].first.reset();
-    measureOwner_ = -1;
+    const bool leavingMeasure = pick_ == Pick::Measure;
     pick_ = tool;
-    for (int side = 0; side < 2; ++side)
-        invalidatePick(side);
+    for (int side = 0; side < 2; ++side) {
+        if (leavingMeasure)
+            resetMeasurement(side);
+        else
+            invalidatePick(side);
+    }
     updatePickTarget();
     refreshUi();
     refreshDimensions();
@@ -699,19 +716,17 @@ void ViewerWindow::setPick(Pick tool)
 void ViewerWindow::updatePickTarget()
 {
     cube_->setSectionPicking(pick_ == Pick::Section);
-    const bool measuring = pick_ == Pick::Measure;
-    view_->setPicking(pick_ != Pick::None, measuring ? measureOwner_ : -1);
-    if (measuring)
-        for (int side : {0, 1})
-            updateMeasureLines(side);
+    view_->setPicking(pick_ != Pick::None);
+    for (int side : {0, 1}) {
+        documents_[side].measure.projection = view_->paneProjection(side);
+        updateMeasureLines(side);
+    }
 }
 
 void ViewerWindow::invalidatePick(int side)
 {
     auto &doc = documents_[side];
     ++doc.pickVersion;
-    if (measureCommit_ && measureCommit_->first == side)
-        measureCommit_.reset();
     doc.pendingPick.reset();
     clearHover(side);
 }
@@ -722,43 +737,69 @@ void ViewerWindow::clearHover(int side)
     ++doc.hoverVersion;
     if (doc.pendingPick && !doc.pendingPick->commit)
         doc.pendingPick.reset();
-    doc.hoverFeature.reset();
-    view_->setFaceHover(side, {});
-    updateMeasureLines(side);
-    refreshDimensions();
+    const bool hadMeasureHover = doc.measure.hover.has_value();
+    doc.measure.hover.reset();
+    doc.measure.previewRay.reset();
+    if (!hadMeasureHover)
+        view_->setFaceHover(side, {});
+    if (hadMeasureHover) {
+        updateMeasureLines(side);
+        refreshDimensions();
+    }
 }
 
 void ViewerWindow::updateMeasureLines(int side)
 {
     const auto &doc = documents_[side];
-    std::vector<QVector3D> lines;
-    if (panel_ == Panel::Measure && (measureOwner_ < 0 || measureOwner_ == side)) {
-        const auto append = [&](const auto &feature) {
-            if (feature)
-                lines.insert(lines.end(), feature->lines.begin(), feature->lines.end());
+    const auto &state = doc.measure;
+    std::vector<MeasureHighlight> highlights;
+    if (panel_ == Panel::Measure && (side == 0 || split_)) {
+        const auto clip = currentPlane(side);
+        const auto append = [&](const auto &feature, bool hover = false) {
+            if (feature && !feature->lines.empty() && std::ranges::all_of(feature->sources, [&](const auto &source) {
+                return visibleInstance(doc.visibility.get(), source.instance) && (!clip || clip->distance(source.position) <= 0);
+            }))
+                highlights.push_back({feature->lines, feature->sources, hover});
         };
-        append(doc.first);
-        append(doc.measuredFeature);
-        append(doc.hoverFeature);
+        if (state.first || !state.circlePoints.empty())
+            append(state.first);
+        else
+            for (const auto &feature : state.completed)
+                append(feature);
+        append(state.hover, true);
     }
-    view_->setHover(side, std::move(lines));
+    view_->setMeasureHighlights(side, std::move(highlights));
 }
 
 void ViewerWindow::requestPick(int side, Ray ray, bool commit)
 {
     auto &doc = documents_[side];
     if (pick_ == Pick::None || !doc.scene || doc.loading || (side == 1 && !split_)
-        || (pick_ == Pick::Measure && measureOwner_ >= 0 && side != measureOwner_)
-        || (pick_ == Pick::Measure && measureCommit_)
         || doc.pickCommitting || (doc.pendingPick && doc.pendingPick->commit))
         return;
-    doc.pendingPick = PickRequest{ray, pick_, view_->pickTolerance(side), commit, doc.pickVersion, ++doc.hoverVersion};
+    auto &state = doc.measure;
+    if (pick_ == Pick::Measure && commit && state.previewRay == ray && state.hover) {
+        auto feature = std::move(*state.hover);
+        invalidatePick(side);
+        acceptMeasure(side, std::move(feature));
+        return;
+    }
+    if (pick_ == Pick::Measure && commit && state.hover)
+        clearHover(side);
+    PickRequest request{ray, pick_, view_->pickTolerance(side), commit, doc.pickVersion, ++doc.hoverVersion};
+    if (pick_ == Pick::Measure) {
+        state.projection = view_->paneProjection(side);
+        request.filter = state.filter;
+        if (state.first) {
+            const auto &f = *state.first;
+            request.reference = MeasureFeature{f.kind, f.anchor, f.direction, f.size, f.approximate, f.exactAnchor, f.exactDirection};
+        }
+    }
+    doc.pendingPick = std::move(request);
     if (commit) {
-        if (pick_ == Pick::Measure)
-            measureCommit_ = std::pair(side, doc.hoverVersion);
         computePick(side);
     } else if (!doc.pickTimer.isActive()) {
-        doc.pickTimer.start();
+        doc.pickTimer.start(pick_ == Pick::Measure ? 16 : 35);
     }
 }
 
@@ -779,7 +820,8 @@ void ViewerWindow::computePick(int side)
         std::vector<QVector3D> triangles;
         QColor surfaceColor;
         if (request.tool == Pick::Measure)
-            feature = pickMeasureFeature(*scene, request.ray.origin, request.ray.direction, clip, mask.get(), request.tolerance);
+            feature = pickMeasureFeature(*scene, request.ray.origin, request.ray.direction, clip, mask.get(),
+                                         request.tolerance, request.filter, request.reference ? &*request.reference : nullptr);
         else
             face = pickFace(*scene, request.ray.origin, request.ray.direction, clip, mask.get());
         if (face && !request.commit) {
@@ -810,14 +852,17 @@ void ViewerWindow::computePick(int side)
             auto &doc = documents_[side];
             doc.pickRunning = false;
             doc.pickCommitting = false;
-            if (request.commit && measureCommit_ == std::pair(side, request.hoverVersion))
-                measureCommit_.reset();
             const bool allowed = pick_ == request.tool && doc.scene == scene && request.version == doc.pickVersion
                 && (request.commit || request.hoverVersion == doc.hoverVersion)
-                && (side == 0 || split_) && (measureOwner_ < 0 || side == measureOwner_);
+                && (side == 0 || split_);
             if (allowed && request.commit) {
                 if (feature)
                     acceptMeasure(side, std::move(*feature));
+                else if (request.tool == Pick::Measure) {
+                    doc.measure.notice = MeasureNotice::NoMatch;
+                    clearHover(side);
+                    refreshUi();
+                }
                 if (face && pick_ == Pick::Section) {
                     doc.flipped = false;
                     setPick(Pick::None);
@@ -828,7 +873,8 @@ void ViewerWindow::computePick(int side)
                 }
             } else if (allowed) {
                 if (request.tool == Pick::Measure) {
-                    doc.hoverFeature = std::move(feature);
+                    doc.measure.hover = std::move(feature);
+                    doc.measure.previewRay = request.ray;
                     updateMeasureLines(side);
                 } else {
                     const auto color = !split_ && face && doc.selected && visibleInstance(doc.selected.get(), face->instance)
@@ -846,36 +892,73 @@ void ViewerWindow::computePick(int side)
 
 void ViewerWindow::acceptMeasure(int side, MeasureFeature feature)
 {
-    auto &doc = documents_[side];
-    if (!doc.first) {
-        doc.measurement.reset();
-        doc.measuredFeature.reset();
-        doc.first = std::move(feature);
-        measureOwner_ = side;
-        view_->activate(side);
-        invalidatePick(1 - side);
-        clearHover(side);
-        updatePickTarget();
-    } else if (auto result = measure(*doc.first, &feature)) {
-        completeMeasurement(side, *result, &feature);
-    } else {
-        showNotice(tr("Choose a compatible feature."));
+    auto &state = documents_[side].measure;
+    state.notice = MeasureNotice::None;
+    clearHover(side);
+    if (state.filter == MeasureFilter::ThreePointCircle) {
+        if (state.circlePoints.size() < 2) {
+            const auto onePixel = view_->pickTolerance(side) * 0.125f;
+            if (!state.circlePoints.empty() && (state.circlePoints.front().anchor - feature.anchor).lengthSquared()
+                <= onePixel * onePixel)
+                state.notice = MeasureNotice::InvalidCircle;
+            else
+                state.circlePoints.push_back(std::move(feature));
+            updateMeasureLines(side);
+            refreshUi();
+            refreshDimensions();
+            return;
+        }
+        auto circle = circleThrough({state.circlePoints[0], state.circlePoints[1], std::move(feature)});
+        if (!circle) {
+            state.notice = MeasureNotice::InvalidCircle;
+            refreshUi();
+            refreshDimensions();
+            return;
+        }
+        state.circlePoints.clear();
+        feature = std::move(*circle);
     }
+    if (!state.first) {
+        state.first = std::move(feature);
+    } else if (auto result = measure(*state.first, &feature)) {
+        completeMeasurement(side, *result, std::move(feature));
+        return;
+    } else {
+        state.notice = MeasureNotice::Incompatible;
+    }
+    updateMeasureLines(side);
     refreshUi();
     refreshDimensions();
 }
 
-void ViewerWindow::completeMeasurement(int side, Measurement result, const MeasureFeature *second)
+bool ViewerWindow::measurementPending(int side) const
 {
-    auto &doc = documents_[side];
-    doc.measuredFeature = std::move(doc.first);
-    doc.first.reset();
-    if (doc.measuredFeature && second)
-        doc.measuredFeature->lines.insert(doc.measuredFeature->lines.end(), second->lines.begin(), second->lines.end());
-    doc.measurement = result;
-    measureOwner_ = -1;
+    const auto &doc = documents_[side];
+    return doc.measure.first || !doc.measure.circlePoints.empty() || (doc.pendingPick && doc.pendingPick->commit)
+        || (doc.pickCommitting && pick_ == Pick::Measure);
+}
+
+void ViewerWindow::resetMeasurement(int side, bool clearResult)
+{
+    auto &state = documents_[side].measure;
+    state.first.reset();
+    state.circlePoints.clear();
+    state.notice = MeasureNotice::None;
+    if (clearResult) {
+        state.completed = {};
+        state.result.reset();
+    }
     invalidatePick(side);
-    updatePickTarget();
+    updateMeasureLines(side);
+    refreshDimensions();
+}
+
+void ViewerWindow::completeMeasurement(int side, Measurement result, std::optional<MeasureFeature> second)
+{
+    auto &state = documents_[side].measure;
+    state.completed = {std::move(state.first), std::move(second)};
+    state.result = std::move(result);
+    resetMeasurement(side);
     refreshUi();
     refreshDimensions();
 }

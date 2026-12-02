@@ -448,15 +448,15 @@ Dimension::Dimension(QWidget *parent) : QWidget(parent)
     hide();
 }
 
-void Dimension::setData(const Colors &colors, std::optional<QPointF> first, std::optional<QPointF> hover,
-                        std::optional<QPointF> end, const QString &label)
+void Dimension::setData(const Colors &colors, std::vector<Path> paths, std::vector<Marker> markers,
+                        std::vector<Label> labels, QRect inspector)
 {
     colors_ = colors;
-    first_ = first;
-    hover_ = hover;
-    end_ = end;
-    label_ = label;
-    setVisible(first_ || hover_);
+    paths_ = std::move(paths);
+    markers_ = std::move(markers);
+    labels_ = std::move(labels);
+    inspector_ = inspector;
+    setVisible(!paths_.empty() || !markers_.empty() || !labels_.empty());
     if (!isHidden())
         update();
 }
@@ -465,26 +465,54 @@ void Dimension::paintEvent(QPaintEvent *)
 {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    p.setPen(QPen(accent, 2.5, Qt::SolidLine, Qt::RoundCap));
-    if (first_ && end_)
-        p.drawLine(*first_, *end_);
-    p.setBrush(colors_.panel);
-    for (const auto at : {first_, hover_, end_})
-        if (at)
-            p.drawEllipse(*at, 3.5, 3.5);
-    if (label_.isEmpty() || !first_)
-        return;
-    const auto at = end_ ? (*first_ + *end_) / 2 : *first_;
-    if (!rect().contains(at.toPoint()))
-        return;
+    for (const auto &path : paths_) {
+        p.setPen(QPen(path.ink.outline, 4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(path.points);
+        p.setPen(QPen(path.ink.stroke, 1.8, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        p.drawPolyline(path.points);
+    }
+    for (const auto &marker : markers_) {
+        if (marker.hover) {
+            p.setBrush(Qt::NoBrush);
+            p.setPen(QPen(marker.ink.outline, 4));
+            p.drawEllipse(marker.position, 4.5, 4.5);
+            p.setPen(QPen(marker.ink.stroke, 1.8, Qt::DashLine));
+            p.drawEllipse(marker.position, 4.5, 4.5);
+        } else {
+            p.setBrush(marker.ink.stroke);
+            p.setPen(QPen(marker.ink.outline, 1.5));
+            p.drawEllipse(marker.position, 3.7, 3.7);
+        }
+    }
     const auto metrics = p.fontMetrics();
-    const int w = std::min(width(), metrics.horizontalAdvance(label_) + 18);
     const int h = metrics.height() + 8;
-    const QRect box(std::clamp(qRound(at.x() - w/2.0), 0, std::max(0, width()-w)),
-                    std::clamp(qRound(at.y() - h-9), 0, std::max(0, height()-h)), w, h);
-    p.setPen(colors_.border);
-    p.drawRoundedRect(box, 6, 6);
-    p.setPen(colors_.text);
-    p.drawText(box, Qt::AlignCenter, label_);
+    std::vector<QRect> occupied{inspector_.adjusted(-4, -4, 4, 4)};
+    for (const auto &label : labels_) {
+        const auto at = label.position;
+        if (!rect().contains(at.toPoint()))
+            continue;
+        const int w = std::min(width(), metrics.horizontalAdvance(label.text) + 18);
+        const int x = std::clamp(qRound(at.x() - w/2.0), 0, std::max(0, width()-w));
+        const auto boxAt = [&](int left, double y) {
+            return QRect(std::clamp(left, 0, std::max(0, width()-w)),
+                         std::clamp(qRound(y), 0, std::max(0, height()-h)), w, h);
+        };
+        auto box = boxAt(x, at.y() - h - 9);
+        const auto overlaps = [&](const QRect &candidate) {
+            return std::ranges::any_of(occupied, [&](const QRect &seen) { return seen.intersects(candidate); });
+        };
+        if (overlaps(box))
+            box = boxAt(x, at.y() + 9);
+        if (overlaps(box))
+            box = boxAt(inspector_.left() - w - 6, at.y() - h - 9);
+        if (overlaps(box))
+            continue;
+        occupied.push_back(box);
+        p.setBrush(colors_.panel);
+        p.setPen(colors_.border);
+        p.drawRoundedRect(box, 6, 6);
+        p.setPen(colors_.text);
+        p.drawText(box, Qt::AlignCenter, metrics.elidedText(label.text, Qt::ElideRight, std::max(0, w - 10)));
+    }
 }
 }

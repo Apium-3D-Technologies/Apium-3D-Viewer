@@ -617,6 +617,90 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <source>Replace %1?</source>
         <translation>%1 ersetzen?</translation>
     </message>
+    <message>
+        <source>Feature</source>
+        <translation>Merkmal</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Automatisch</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>Punkt</translation>
+    </message>
+    <message>
+        <source>Edge</source>
+        <translation>Kante</translation>
+    </message>
+    <message>
+        <source>Circle</source>
+        <translation>Kreis</translation>
+    </message>
+    <message>
+        <source>Plane</source>
+        <translation>Ebene</translation>
+    </message>
+    <message>
+        <source>3-point circle</source>
+        <translation>3-Punkt-Kreis</translation>
+    </message>
+    <message>
+        <source>Viewer default</source>
+        <translation>Viewer-Standard</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Übernehmen</translation>
+    </message>
+    <message>
+        <source>Surface point</source>
+        <translation>Oberflächenpunkt</translation>
+    </message>
+    <message>
+        <source>No matching feature here.</source>
+        <translation>Hier wurde kein passendes Merkmal gefunden.</translation>
+    </message>
+    <message>
+        <source>Choose a different point to form a circle.</source>
+        <translation>Wähle einen anderen Punkt, um einen Kreis zu bilden.</translation>
+    </message>
+    <message>
+        <source>Select circle point %1 of 3</source>
+        <translation>Kreispunkt %1 von 3 wählen</translation>
+    </message>
+    <message>
+        <source>Select another feature or apply</source>
+        <translation>Weiteres Merkmal wählen oder übernehmen</translation>
+    </message>
+    <message>
+        <source>Diameter</source>
+        <translation>Durchmesser</translation>
+    </message>
+    <message>
+        <source>Center distance</source>
+        <translation>Mittelpunktabstand</translation>
+    </message>
+    <message>
+        <source>Distance to center</source>
+        <translation>Abstand zum Mittelpunkt</translation>
+    </message>
+    <message>
+        <source>Distance to line</source>
+        <translation>Abstand zur Geraden</translation>
+    </message>
+    <message>
+        <source>Perpendicular distance</source>
+        <translation>Senkrechter Abstand</translation>
+    </message>
+    <message>
+        <source>* Assumed source unit %1</source>
+        <translation>* Angenommene Ausgangseinheit %1</translation>
+    </message>
+    <message>
+        <source>Loading…</source>
+        <translation>Wird geladen…</translation>
+    </message>
 </context>
 <context>
     <name>apium::ui::OrientationCube</name>

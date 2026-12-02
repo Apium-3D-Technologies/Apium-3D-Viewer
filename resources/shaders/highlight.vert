@@ -27,5 +27,5 @@ void main() {
     gl_Position = mix(start, end, corner.x);
     gl_Position.xy += across * thickness * corner.y * gl_Position.w;
     worldPosition = mix(segmentStart, segmentEnd, corner.x);
-    modelColor = scene.tint.rgb;
+    modelColor = vec3(corner.x * lengthXY * scene.surface.w * 0.5, 0.0, 0.0);
 }

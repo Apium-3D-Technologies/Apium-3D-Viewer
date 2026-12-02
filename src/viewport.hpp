@@ -19,7 +19,16 @@ enum class Display { Solid, Mesh, Xray };
 inline constexpr float spaceMouseRotationAt100Percent = 2.5f;
 inline constexpr float spaceMouseZoomAt100Percent = 4.0f;
 
-struct Ray { QVector3D origin, direction; };
+struct Ray {
+    QVector3D origin, direction;
+    bool operator==(const Ray &) const = default;
+};
+
+struct MeasureHighlight {
+    std::vector<QVector3D> lines;
+    std::vector<MeasureSource> sources;
+    bool hover = false;
+};
 
 class Viewport final : public QRhiWidget {
 public:
@@ -33,9 +42,10 @@ public:
     float renderScale() const { return renderScale_; }
     void setClip(int side, std::optional<Plane> clip);
     void setContour(int side, std::vector<QVector3D> points);
-    void setHover(int side, std::vector<QVector3D> points);
+    void setMeasureHighlights(int side, std::vector<MeasureHighlight> highlights);
+    ui::MeasurementInk measurementInk(int side, const std::vector<MeasureSource> &sources) const;
     void setFaceHover(int side, std::vector<QVector3D> triangles, QColor color = ui::lightFaceHover);
-    void setPicking(bool enabled, int pane = -1);
+    void setPicking(bool enabled);
     void setSplit(bool enabled);
     void setLinked(bool enabled);
     void setColors(const ui::Colors &colors);
@@ -51,6 +61,7 @@ public:
     QRect paneRect(int side) const { return rectangle(side, size()); }
     int paneAt(QPointF point) const;
     QPointF project(int side, QVector3D point) const;
+    QMatrix4x4 paneProjection(int side) const { return viewProjection(side, paneRect(side)); }
     float pickTolerance(int side) const;
     void fit(int side, bool animated = false);
     void queueSpaceMouseMotion(QVector3D translation, QVector3D rotation);
@@ -94,7 +105,8 @@ private:
         Camera camera;
         std::optional<Plane> clip;
         std::shared_ptr<const InstanceMask> visibility, selection;
-        std::vector<QVector3D> contour, hover, faceHover;
+        std::vector<QVector3D> contour, faceHover;
+        std::vector<MeasureHighlight> measureHighlights;
         std::vector<QVector3D> navigationPoints;
         QColor faceHoverColor = ui::lightFaceHover;
         std::uint64_t lineRevision = 0;
@@ -128,7 +140,7 @@ private:
     bool split_ = false;
     bool linked_ = true;
     bool picking_ = false;
-    int pickPane_ = -1, hoverSide_ = -1, dragSide_ = 0;
+    int hoverSide_ = -1, dragSide_ = 0;
     bool error_ = false;
     bool diagnostics_ = false;
     bool frameReady_ = false;

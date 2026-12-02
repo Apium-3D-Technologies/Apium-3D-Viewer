@@ -61,14 +61,29 @@ private:
         float tolerance;
         bool commit;
         std::uint64_t version, hoverVersion;
+        MeasureFilter filter = MeasureFilter::Auto;
+        std::optional<MeasureFeature> reference;
+    };
+
+    enum class MeasureNotice { None, NoMatch, Incompatible, InvalidCircle };
+    struct MeasureState {
+        MeasureFilter filter = MeasureFilter::Auto;
+        QString unit;
+        int decimals = -1;
+        MeasureNotice notice = MeasureNotice::None;
+        std::optional<MeasureFeature> first, hover;
+        std::vector<MeasureFeature> circlePoints;
+        std::array<std::optional<MeasureFeature>, 2> completed;
+        std::optional<Measurement> result;
+        std::optional<Ray> previewRay;
+        QMatrix4x4 projection;
     };
 
     struct Document {
         QString path;
         QString pendingPath, error, unitOverride;
         std::shared_ptr<const InstanceMask> visibility, selected;
-        std::optional<MeasureFeature> first, hoverFeature, measuredFeature;
-        std::optional<Measurement> measurement;
+        MeasureState measure;
         std::optional<Statistics> stats;
         std::size_t visibleCount = 0;
         bool statsRunning = false, statsPending = false, statsAfterFrame = false;
@@ -110,8 +125,6 @@ private:
     Theme themeMode_ = Theme::Dark;
     static constexpr int maxDecimalPlaces = 6;
     int decimalPlaces_ = 3;
-    int measureOwner_ = -1;
-    std::optional<std::pair<int, std::uint64_t>> measureCommit_;
     std::optional<ModelAction> pendingModelAction_;
     ui::Colors colors_ = ui::dark;
     QColor defaultSurfaceColor_ = ui::accent;
@@ -123,7 +136,6 @@ private:
     QScrollArea *inspector_ = nullptr;
     QWidget *settingsBackdrop_ = nullptr;
     QScrollArea *settingsOverlay_ = nullptr;
-    std::array<QWidget *, 2> pages_{};
     ui::OrientationCube *cube_ = nullptr;
     QToolButton *unit_ = nullptr;
     QLabel *notice_ = nullptr;
@@ -135,7 +147,7 @@ private:
     std::vector<SlicerApplication> slicers_;
     QStringList shownSlicers_;
     std::vector<QLabel *> slicerLogos_;
-    std::array<QLabel *, 2> panelTitles_{};
+    QLabel *sectionTitle_ = nullptr;
     QLabel *settingsTitle_ = nullptr;
     QToolButton *settingsClose_ = nullptr;
     QGridLayout *settingsCardsLayout_ = nullptr;
@@ -157,7 +169,6 @@ private:
     QLabel *offsetLabel_ = nullptr;
     QSlider *offset_ = nullptr;
     QToolButton *select_ = nullptr, *invert_ = nullptr, *clearSection_ = nullptr;
-    QLabel *measureInfo_ = nullptr, *measureValue_ = nullptr;
     enum Stat { BoxSize, BoxDiagonal, Area, Volume, Parts, CadSolids, CadFaces,
                 Meshes, UniqueMeshes, Vertices, Triangles, OpenMeshes, BoundaryEdges,
                 MeshesWithErrors, NonManifold, Winding, Degenerate, StatCount };
@@ -172,7 +183,15 @@ private:
         std::array<QLabel *, 3> headings{};
     };
     std::array<StatsUi, 2> statsUi_;
-    QToolButton *finishMeasure_ = nullptr, *clearMeasure_ = nullptr;
+    struct MeasureUi {
+        QScrollArea *inspector = nullptr;
+        QLabel *title = nullptr, *target = nullptr, *features = nullptr, *value = nullptr;
+        QLabel *filterLabel = nullptr, *unitLabel = nullptr, *decimalsLabel = nullptr;
+        QComboBox *filter = nullptr, *unit = nullptr, *decimals = nullptr;
+        QToolButton *finish = nullptr, *clear = nullptr;
+        QBoxLayout *actions = nullptr;
+    };
+    std::array<MeasureUi, 2> measureUi_;
     struct PaneUi {
         QFrame *parts = nullptr, *placeholder = nullptr;
         QTreeWidget *tree = nullptr;
@@ -203,13 +222,17 @@ private:
     QString effectiveUnit(int side) const;
     double displayUnitScale(int side) const;
     QString unitHint(int side) const;
-    QString measurementText(int side, const Measurement &measurement) const;
+    QString measurementText(int side, MeasureKind kind, double value, bool approximate) const;
+    QString measurementFeatureName(const MeasureFeature &feature) const;
+    void refreshMeasureUi(int side);
     QString number(double value) const;
     void showUnits();
     void handleFiles(int side, const QStringList &files);
     void setPick(Pick tool);
     void invalidatePick(int side);
-    void completeMeasurement(int side, Measurement result, const MeasureFeature *second = nullptr);
+    bool measurementPending(int side) const;
+    void resetMeasurement(int side, bool clearResult = false);
+    void completeMeasurement(int side, Measurement result, std::optional<MeasureFeature> second = {});
     void acceptMeasure(int side, MeasureFeature feature);
     void updatePickTarget();
     void updateMeasureLines(int side);

@@ -1,7 +1,9 @@
 #pragma once
 
 #include <QColor>
+#include <QVector3D>
 #include <array>
+#include <cmath>
 
 namespace apium::ui {
 
@@ -19,6 +21,17 @@ inline QColor contrastingFaceHover(const QColor &surface)
 {
     const float brightness = 0.2126f * surface.redF() + 0.7152f * surface.greenF() + 0.0722f * surface.blueF();
     return brightness < 0.52f ? lightFaceHover : darkFaceHover;
+}
+struct MeasurementInk { QColor stroke, outline; };
+
+inline MeasurementInk measurementContrast(QVector3D surface)
+{
+    const auto linear = [](float channel) {
+        return channel <= 0.04045f ? channel / 12.92f : std::pow((channel + 0.055f) / 1.055f, 2.4f);
+    };
+    const float luminance = 0.2126f * linear(surface.x()) + 0.7152f * linear(surface.y()) + 0.0722f * linear(surface.z());
+    const QColor light = Qt::white, dark = Qt::black;
+    return luminance < 0.179f ? MeasurementInk{light, dark} : MeasurementInk{dark, light};
 }
 struct CubeColors {
     QColor face, alternateFace, grid, label, hover;

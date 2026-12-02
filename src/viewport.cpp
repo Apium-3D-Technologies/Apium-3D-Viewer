@@ -135,6 +135,7 @@ struct HighlightVertex {
 struct GpuLines {
     std::vector<Vertex> vertices;
     std::vector<HighlightVertex> highlights;
+    std::vector<std::pair<quint32, quint32>> highlightRanges;
     std::unique_ptr<QRhiBuffer> buffer, highlightBuffer;
     quint32 contour = 0, plane = 0, planeOutline = 0, face = 0;
     std::uint64_t revision = std::numeric_limits<std::uint64_t>::max();
@@ -310,12 +311,17 @@ struct Viewport::Graphics {
         gpu.buffer = upload(*rhi, updates, QRhiBuffer::VertexBuffer, gpu.vertices.data(),
                             int(gpu.vertices.size() * sizeof(Vertex)));
         gpu.highlights.clear();
+        gpu.highlightRanges.clear();
         constexpr std::array<std::array<float, 2>, 6> corners{{{0,-1}, {1,-1}, {1,1}, {0,-1}, {1,1}, {0,1}}};
         const auto coords = [](QVector3D point) { return std::array{point.x(), point.y(), point.z()}; };
-        if (view.hover.size() / 2 <= std::size_t(std::numeric_limits<int>::max()) / (6 * sizeof(HighlightVertex))) {
-            for (std::size_t i = 1; i < view.hover.size(); i += 2)
-                for (const auto &corner : corners)
-                    gpu.highlights.push_back({coords(view.hover[i - 1]), coords(view.hover[i]), corner});
+        for (const auto &highlight : view.measureHighlights) {
+            const auto first = gpu.highlights.size();
+            const auto limit = std::size_t(std::numeric_limits<int>::max()) / sizeof(HighlightVertex);
+            if (highlight.lines.size() / 2 <= (limit - first) / corners.size())
+                for (std::size_t i = 1; i < highlight.lines.size(); i += 2)
+                    for (const auto &corner : corners)
+                        gpu.highlights.push_back({coords(highlight.lines[i - 1]), coords(highlight.lines[i]), corner});
+            gpu.highlightRanges.emplace_back(quint32(first), quint32(gpu.highlights.size() - first));
         }
         gpu.highlightBuffer = upload(*rhi, updates, QRhiBuffer::VertexBuffer, gpu.highlights.data(),
                                      int(gpu.highlights.size() * sizeof(HighlightVertex)));
@@ -452,31 +458,58 @@ void Viewport::setContour(int side, std::vector<QVector3D> points)
     ++views_[side].lineRevision;
     update();
 }
-void Viewport::setHover(int side, std::vector<QVector3D> points)
+void Viewport::setMeasureHighlights(int side, std::vector<MeasureHighlight> highlights)
 {
-    views_[side].hover = std::move(points);
-    ++views_[side].lineRevision;
+    auto &view = views_[side];
+    if (highlights.empty() && view.measureHighlights.empty())
+        return;
+    if (!std::ranges::equal(view.measureHighlights, highlights, {}, &MeasureHighlight::lines, &MeasureHighlight::lines))
+        ++view.lineRevision;
+    view.measureHighlights = std::move(highlights);
     update();
+}
+
+ui::MeasurementInk Viewport::measurementInk(int side, const std::vector<MeasureSource> &sources) const
+{
+    const auto &view = views_[side];
+    const auto axes = screenAxes(view.camera.rotation);
+    const auto light = (-0.62f * axes.right + 0.68f * axes.up + 0.39f * axes.towardViewer).normalized();
+    const auto halfway = (light + axes.towardViewer).normalized();
+    const auto scene = rgbVector(colors_.scene);
+    QVector3D sample;
+    for (const auto &source : sources) {
+        const auto color = !split_ && view.selection && visibleInstance(view.selection.get(), source.instance)
+            ? rgbVector(colors_.active) : source.color + source.fallbackWeight * rgbVector(defaultSurfaceColor_);
+        auto normal = source.normal;
+        if (QVector3D::dotProduct(normal, axes.towardViewer) < 0)
+            normal = -normal;
+        const auto facing = std::max(QVector3D::dotProduct(normal, axes.towardViewer), 0.f);
+        const auto key = std::max(QVector3D::dotProduct(normal, light), 0.f);
+        const auto sheen = 0.09f * std::pow(std::max(QVector3D::dotProduct(normal, halfway), 0.f), 16.f);
+        const auto shaded = color * ((0.38f + 0.17f * facing + 0.45f * key) * (1 - sheen))
+            + QVector3D(sheen, sheen, sheen);
+        sample += display_ == Display::Xray ? shaded * 0.25f + scene * 0.75f : shaded;
+    }
+    return ui::measurementContrast(sources.empty() ? scene : sample / float(sources.size()));
 }
 void Viewport::setFaceHover(int side, std::vector<QVector3D> triangles, QColor color)
 {
+    if (triangles.empty() && views_[side].faceHover.empty())
+        return;
     views_[side].faceHover = std::move(triangles);
     views_[side].faceHoverColor = color;
     ++views_[side].lineRevision;
     update();
 }
-void Viewport::setPicking(bool enabled, int pane)
+void Viewport::setPicking(bool enabled)
 {
-    if (picking_ == enabled && pickPane_ == pane)
+    if (picking_ == enabled)
         return;
     pickPress_.reset();
     picking_ = enabled;
-    pickPane_ = pane;
-    if (pane != hoverSide_)
-        clearPickHover();
+    clearPickHover();
     const auto at = mapFromGlobal(QCursor::pos());
-    const bool allowed = enabled && rect().contains(at) && (pane < 0 || paneAt(at) == pane);
-    setCursor(allowed ? Qt::CrossCursor : Qt::ArrowCursor);
+    setCursor(enabled && rect().contains(at) ? Qt::CrossCursor : Qt::ArrowCursor);
 }
 void Viewport::setSplit(bool enabled)
 {
@@ -772,6 +805,8 @@ void Viewport::resizeEvent(QResizeEvent *event)
     constrainCamera(0);
     if (split_)
         constrainCamera(1);
+    if (cameraUpdated)
+        cameraUpdated();
     update();
 }
 
@@ -797,14 +832,13 @@ void Viewport::mouseMoveEvent(QMouseEvent *event)
     auto delta = at - lastMouse_;
     lastMouse_ = at;
     const int side = paneAt(at);
-    const bool allowed = picking_ && (pickPane_ < 0 || pickPane_ == side);
-    const auto shape = allowed ? Qt::CrossCursor : Qt::ArrowCursor;
+    const auto shape = picking_ ? Qt::CrossCursor : Qt::ArrowCursor;
     if (cursor().shape() != shape)
         setCursor(shape);
     if (picking_ && !event->buttons()) {
-        if (side != hoverSide_ || !allowed)
+        if (side != hoverSide_)
             clearPickHover();
-        if (allowed && faceRequested) {
+        if (faceRequested) {
             hoverSide_ = side;
             faceRequested(side, rayAt(side, at), false);
         }
@@ -842,7 +876,7 @@ void Viewport::mouseReleaseEvent(QMouseEvent *event)
     const auto at = event->position();
     const int side = paneAt(at);
     if (!start || !faceRequested || !rect().contains(at.toPoint()) || side != dragSide_
-        || (pickPane_ >= 0 && pickPane_ != side) || event->modifiers().testFlag(Qt::ShiftModifier)
+        || event->modifiers().testFlag(Qt::ShiftModifier)
         || (at - *start).manhattanLength() >= QApplication::startDragDistance())
         return;
     activate(side);
@@ -1074,11 +1108,23 @@ void Viewport::render(QRhiCommandBuffer *commands)
                     uniforms({}, false, false, 1, rgbVector(ui::accent))});
         }
         if (lines.highlightBuffer) {
-            auto values = uniforms({}, false, true, 1, rgbVector(colors_.active));
             const auto logical = paneRect(side);
-            values.options[2] = 3.0f / std::max(1, logical.width());
-            values.options[3] = 3.0f / std::max(1, logical.height());
-            draws.push_back({nullptr, &lines, highlightPass, side, quint32(lines.highlights.size()), 0, false, values});
+            for (std::size_t i = 0; i < lines.highlightRanges.size(); ++i) {
+                const auto &[first, count] = lines.highlightRanges[i];
+                if (!count)
+                    continue;
+                const auto &feature = view.measureHighlights[i];
+                const auto ink = measurementInk(side, feature.sources);
+                for (const bool outline : {true, false}) {
+                    const float width = outline ? 5.f : 2.5f;
+                    auto values = uniforms({}, false, true, 1, rgbVector(outline ? ink.outline : ink.stroke));
+                    values.options[0] = feature.hover ? -1.f : 0.f;
+                    values.options[2] = width / std::max(1, logical.width());
+                    values.options[3] = width / std::max(1, logical.height());
+                    values.surface[3] = width;
+                    draws.push_back({nullptr, &lines, highlightPass, side, count, first, false, values});
+                }
+            }
         }
     }
     const auto bytes = std::int64_t(g.stride) * std::int64_t(draws.size());

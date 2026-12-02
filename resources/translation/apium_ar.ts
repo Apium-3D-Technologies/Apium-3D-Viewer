@@ -467,7 +467,91 @@
             <source>Show part</source>
             <translation>إظهار الجزء</translation>
         </message>
-    </context>
+        <message>
+        <source>Feature</source>
+        <translation>عنصر هندسي</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>تلقائي</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>نقطة</translation>
+    </message>
+    <message>
+        <source>Edge</source>
+        <translation>حافة</translation>
+    </message>
+    <message>
+        <source>Circle</source>
+        <translation>دائرة</translation>
+    </message>
+    <message>
+        <source>Plane</source>
+        <translation>مستوى</translation>
+    </message>
+    <message>
+        <source>3-point circle</source>
+        <translation>دائرة بثلاث نقاط</translation>
+    </message>
+    <message>
+        <source>Viewer default</source>
+        <translation>الإعداد الافتراضي للعارض</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>تطبيق</translation>
+    </message>
+    <message>
+        <source>Surface point</source>
+        <translation>نقطة على السطح</translation>
+    </message>
+    <message>
+        <source>No matching feature here.</source>
+        <translation>لا يوجد عنصر مطابق هنا.</translation>
+    </message>
+    <message>
+        <source>Choose a different point to form a circle.</source>
+        <translation>اختر نقطة أخرى لتشكيل دائرة.</translation>
+    </message>
+    <message>
+        <source>Select circle point %1 of 3</source>
+        <translation>اختر نقطة الدائرة %1 من 3</translation>
+    </message>
+    <message>
+        <source>Select another feature or apply</source>
+        <translation>اختر عنصرًا آخر أو طبّق القياس</translation>
+    </message>
+    <message>
+        <source>Diameter</source>
+        <translation>القطر</translation>
+    </message>
+    <message>
+        <source>Center distance</source>
+        <translation>المسافة بين المركزين</translation>
+    </message>
+    <message>
+        <source>Distance to center</source>
+        <translation>المسافة إلى المركز</translation>
+    </message>
+    <message>
+        <source>Distance to line</source>
+        <translation>المسافة إلى الخط المستقيم</translation>
+    </message>
+    <message>
+        <source>Perpendicular distance</source>
+        <translation>المسافة العمودية</translation>
+    </message>
+    <message>
+        <source>* Assumed source unit %1</source>
+        <translation>* وحدة المصدر المفترضة %1</translation>
+    </message>
+    <message>
+        <source>Loading…</source>
+        <translation>جارٍ التحميل…</translation>
+    </message>
+</context>
     <context>
         <name>apium::ui::OrientationCube</name>
         <message>

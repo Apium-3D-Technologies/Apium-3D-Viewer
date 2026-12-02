@@ -617,6 +617,90 @@ Licensed under GNU GPL version 3.</source>
         <source>Replace %1?</source>
         <translation>替换 %1 吗？</translation>
     </message>
+    <message>
+        <source>Feature</source>
+        <translation>几何特征</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>自动</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>点</translation>
+    </message>
+    <message>
+        <source>Edge</source>
+        <translation>边</translation>
+    </message>
+    <message>
+        <source>Circle</source>
+        <translation>圆</translation>
+    </message>
+    <message>
+        <source>Plane</source>
+        <translation>平面</translation>
+    </message>
+    <message>
+        <source>3-point circle</source>
+        <translation>三点定圆</translation>
+    </message>
+    <message>
+        <source>Viewer default</source>
+        <translation>查看器默认值</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>应用</translation>
+    </message>
+    <message>
+        <source>Surface point</source>
+        <translation>表面点</translation>
+    </message>
+    <message>
+        <source>No matching feature here.</source>
+        <translation>此处没有匹配的特征。</translation>
+    </message>
+    <message>
+        <source>Choose a different point to form a circle.</source>
+        <translation>请选择另一个点来构成圆。</translation>
+    </message>
+    <message>
+        <source>Select circle point %1 of 3</source>
+        <translation>选择圆上第 %1 个点（共 3 个）</translation>
+    </message>
+    <message>
+        <source>Select another feature or apply</source>
+        <translation>选择另一个特征或应用测量</translation>
+    </message>
+    <message>
+        <source>Diameter</source>
+        <translation>直径</translation>
+    </message>
+    <message>
+        <source>Center distance</source>
+        <translation>圆心距</translation>
+    </message>
+    <message>
+        <source>Distance to center</source>
+        <translation>到圆心的距离</translation>
+    </message>
+    <message>
+        <source>Distance to line</source>
+        <translation>到直线的距离</translation>
+    </message>
+    <message>
+        <source>Perpendicular distance</source>
+        <translation>垂直距离</translation>
+    </message>
+    <message>
+        <source>* Assumed source unit %1</source>
+        <translation>* 假定源单位为 %1</translation>
+    </message>
+    <message>
+        <source>Loading…</source>
+        <translation>正在加载…</translation>
+    </message>
 </context>
 <context>
     <name>apium::ui::OrientationCube</name>

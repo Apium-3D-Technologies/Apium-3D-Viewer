@@ -467,7 +467,91 @@
             <source>Show part</source>
             <translation>भाग दिखाएँ</translation>
         </message>
-    </context>
+        <message>
+        <source>Feature</source>
+        <translation>ज्यामितीय तत्व</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>स्वचालित</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>बिंदु</translation>
+    </message>
+    <message>
+        <source>Edge</source>
+        <translation>किनारा</translation>
+    </message>
+    <message>
+        <source>Circle</source>
+        <translation>वृत्त</translation>
+    </message>
+    <message>
+        <source>Plane</source>
+        <translation>समतल</translation>
+    </message>
+    <message>
+        <source>3-point circle</source>
+        <translation>3-बिंदु वृत्त</translation>
+    </message>
+    <message>
+        <source>Viewer default</source>
+        <translation>व्यूअर का डिफ़ॉल्ट</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>लागू करें</translation>
+    </message>
+    <message>
+        <source>Surface point</source>
+        <translation>सतह का बिंदु</translation>
+    </message>
+    <message>
+        <source>No matching feature here.</source>
+        <translation>यहाँ कोई मेल खाता तत्व नहीं है।</translation>
+    </message>
+    <message>
+        <source>Choose a different point to form a circle.</source>
+        <translation>वृत्त बनाने के लिए कोई दूसरा बिंदु चुनें।</translation>
+    </message>
+    <message>
+        <source>Select circle point %1 of 3</source>
+        <translation>वृत्त का बिंदु %1 चुनें (कुल 3)</translation>
+    </message>
+    <message>
+        <source>Select another feature or apply</source>
+        <translation>दूसरा तत्व चुनें या माप लागू करें</translation>
+    </message>
+    <message>
+        <source>Diameter</source>
+        <translation>व्यास</translation>
+    </message>
+    <message>
+        <source>Center distance</source>
+        <translation>केंद्रों के बीच की दूरी</translation>
+    </message>
+    <message>
+        <source>Distance to center</source>
+        <translation>केंद्र से दूरी</translation>
+    </message>
+    <message>
+        <source>Distance to line</source>
+        <translation>रेखा से दूरी</translation>
+    </message>
+    <message>
+        <source>Perpendicular distance</source>
+        <translation>लंबवत दूरी</translation>
+    </message>
+    <message>
+        <source>* Assumed source unit %1</source>
+        <translation>* मानी गई स्रोत इकाई %1</translation>
+    </message>
+    <message>
+        <source>Loading…</source>
+        <translation>लोड हो रहा है…</translation>
+    </message>
+</context>
     <context>
         <name>apium::ui::OrientationCube</name>
         <message>

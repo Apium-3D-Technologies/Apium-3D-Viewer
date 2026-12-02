@@ -805,8 +805,10 @@ void ViewerWindow::buildOverlays()
         applySpaceMouseSettings();
     });
 
-    auto *sectionPage = page(inspector_, "sectionPanel", panelTitles_[0]);
-    pages_[0] = sectionPage->parentWidget();
+    auto *sectionPage = page(inspector_, "sectionPanel", sectionTitle_);
+    inspector_->setWidget(sectionPage->parentWidget());
+    sectionPage->parentWidget()->setAutoFillBackground(false);
+    inspector_->hide();
     auto *axisRow = new QHBoxLayout;
     axisRow->setSpacing(4);
     const auto axes = std::array{"YZ", "XZ", "XY"};
@@ -941,42 +943,100 @@ void ViewerWindow::buildOverlays()
         statsWidget->setAutoFillBackground(false);
     }
 
-    auto *measurePage = page(inspector_, "measurePanel", panelTitles_[1]);
-    pages_[1] = measurePage->parentWidget();
-    measureInfo_ = new QLabel;
-    measureInfo_->setObjectName(QStringLiteral("measurementTarget"));
-    measureInfo_->setWordWrap(true);
-    measureValue_ = new QLabel;
-    measureValue_->setObjectName(QStringLiteral("measurementValue"));
-    measureValue_->setWordWrap(true);
-    measureValue_->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-    measureValue_->setProperty("heading", true);
-    measurePage->addWidget(measureInfo_);
-    measurePage->addWidget(measureValue_);
-    auto *measureActions = new QHBoxLayout;
-    finishMeasure_ = button(nullptr, "finishMeasurement");
-    clearMeasure_ = button(nullptr, "clearMeasurement");
-    clearMeasure_->setToolButtonStyle(Qt::ToolButtonIconOnly);
-    measureActions->addWidget(finishMeasure_, 1);
-    measureActions->addWidget(clearMeasure_);
-    measurePage->addLayout(measureActions);
-    connect(finishMeasure_, &QToolButton::clicked, this, [this] {
-        if (measureOwner_ < 0)
-            return;
-        if (const auto result = measure(*documents_[measureOwner_].first)) {
-            completeMeasurement(measureOwner_, *result);
-        } else {
-            setPick(Pick::None);
-            setPick(Pick::Measure);
-        }
-    });
-    connect(clearMeasure_, &QToolButton::clicked, this, [this] {
-        const auto side = measureOwner_ >= 0 ? measureOwner_ : view_->activeSide();
-        documents_[side].measurement.reset();
-        documents_[side].measuredFeature.reset();
-        setPick(Pick::None);
-        setPick(Pick::Measure);
-    });
+    for (int side : {0, 1}) {
+        auto &ui = measureUi_[side];
+        const auto suffix = side ? QStringLiteral("B") : QString();
+        ui.inspector = makeInspector(side ? "measureInspectorB" : "measureInspector");
+        auto *layout = page(ui.inspector, side ? "measurePanelB" : "measurePanel", ui.title);
+        layout->setSizeConstraint(QLayout::SetNoConstraint);
+        ui.inspector->setWidgetResizable(false);
+        ui.inspector->setWidget(layout->parentWidget());
+        layout->parentWidget()->setAutoFillBackground(false);
+        ui.inspector->hide();
+
+        auto *form = new QGridLayout;
+        form->setHorizontalSpacing(8);
+        form->setVerticalSpacing(4);
+        form->setColumnStretch(1, 1);
+        layout->addLayout(form);
+        const auto input = [&](int row, const char *name, QLabel *&label, QComboBox *&combo) {
+            label = new QLabel;
+            label->setWordWrap(true);
+            combo = new OverlayComboBox;
+            combo->setObjectName(QString::fromLatin1(name) + suffix);
+            combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            combo->setMinimumContentsLength(4);
+            combo->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+            label->setBuddy(combo);
+            form->addWidget(label, row, 0);
+            form->addWidget(combo, row, 1);
+        };
+        input(0, "measurementFilter", ui.filterLabel, ui.filter);
+        input(1, "measurementUnit", ui.unitLabel, ui.unit);
+        input(2, "measurementDecimals", ui.decimalsLabel, ui.decimals);
+        const auto addLabel = [&](const char *name) {
+            auto *label = new QLabel;
+            label->setObjectName(QString::fromLatin1(name) + suffix);
+            label->setWordWrap(true);
+            label->setTextFormat(Qt::PlainText);
+            layout->addWidget(label);
+            return label;
+        };
+        ui.target = addLabel("measurementTarget");
+        ui.features = addLabel("measurementFeatures");
+        ui.value = addLabel("measurementValue");
+        ui.value->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
+        ui.value->setProperty("heading", true);
+        ui.actions = new QBoxLayout(QBoxLayout::LeftToRight);
+        ui.actions->setSpacing(4);
+        ui.finish = button(nullptr, side ? "finishMeasurementB" : "finishMeasurement");
+        ui.clear = button(nullptr, side ? "clearMeasurementB" : "clearMeasurement");
+        ui.clear->setToolButtonStyle(Qt::ToolButtonIconOnly);
+        ui.actions->addWidget(ui.finish, 1);
+        ui.actions->addWidget(ui.clear, 0, Qt::AlignRight);
+        layout->addLayout(ui.actions);
+
+        connect(ui.filter, &QComboBox::currentIndexChanged, this, [this, side](int index) {
+            if (index < 0 || syncingUi_)
+                return;
+            auto &state = documents_[side].measure;
+            state.filter = MeasureFilter(measureUi_[side].filter->itemData(index).toInt());
+            state.notice = MeasureNotice::None;
+            state.circlePoints.clear();
+            invalidatePick(side);
+            updateMeasureLines(side);
+            refreshUi();
+            refreshDimensions();
+        });
+        connect(ui.unit, &QComboBox::currentIndexChanged, this, [this, side](int index) {
+            if (index >= 0 && !syncingUi_) {
+                documents_[side].measure.unit = measureUi_[side].unit->itemData(index).toString();
+                refreshUi();
+                refreshDimensions();
+            }
+        });
+        connect(ui.decimals, &QComboBox::currentIndexChanged, this, [this, side](int index) {
+            if (index >= 0 && !syncingUi_) {
+                documents_[side].measure.decimals = measureUi_[side].decimals->itemData(index).toInt();
+                refreshUi();
+                refreshDimensions();
+            }
+        });
+        for (auto *control : std::array<QWidget *, 6>{ui.filter, ui.unit, ui.decimals, ui.finish, ui.clear, ui.value})
+            control->installEventFilter(this);
+        connect(ui.finish, &QToolButton::clicked, this, [this, side] {
+            view_->activate(side);
+            if (const auto &first = documents_[side].measure.first)
+                if (const auto result = measure(*first))
+                    completeMeasurement(side, *result);
+        });
+        connect(ui.clear, &QToolButton::clicked, this, [this, side] {
+            view_->activate(side);
+            resetMeasurement(side, true);
+            refreshUi();
+        });
+    }
+
 
     for (int side = 0; side < 2; ++side) {
         auto &pane = panes_[side];
@@ -1151,8 +1211,31 @@ void ViewerWindow::translateUi()
     caption(select_, tr("Select"));
     caption(invert_, tr("Invert"));
     caption(clearSection_, tr("Close section"));
-    caption(finishMeasure_, tr("Finish"));
-    caption(clearMeasure_, tr("Clear measurement"));
+    sectionTitle_->setText(tr("Section"));
+    for (auto &ui : measureUi_) {
+        const QSignalBlocker filterSignals(ui.filter), unitSignals(ui.unit), decimalsSignals(ui.decimals);
+        ui.filterLabel->setText(tr("Feature"));
+        ui.unitLabel->setText(tr("Unit"));
+        ui.decimalsLabel->setText(tr("Decimal places"));
+        ui.filter->setAccessibleName(ui.filterLabel->text());
+        ui.unit->setAccessibleName(ui.unitLabel->text());
+        ui.decimals->setAccessibleName(ui.decimalsLabel->text());
+        const std::array filters{tr("Auto"), tr("Point"), tr("Edge"), tr("Circle"), tr("Plane"), tr("3-point circle")};
+        ui.filter->clear();
+        for (int i = 0; i < int(filters.size()); ++i)
+            ui.filter->addItem(filters[i], i);
+        ui.unit->clear();
+        ui.unit->addItem(tr("Viewer default"), QString());
+        for (const auto &unit : units)
+            if (!unit.isEmpty())
+                ui.unit->addItem(unit, unit);
+        ui.decimals->clear();
+        ui.decimals->addItem(tr("Viewer default"), -1);
+        for (int i = 0; i <= maxDecimalPlaces; ++i)
+            ui.decimals->addItem(QLocale().toString(i), i);
+        caption(ui.finish, tr("Apply"));
+        caption(ui.clear, tr("Clear measurement"));
+    }
     cube_->retranslate();
     for (auto &pane : panes_) {
         caption(pane.selectModel, tr("Select"));
@@ -1259,8 +1342,10 @@ void ViewerWindow::styleUi()
     invert_->setIcon(ui::icon(ui::Icon::Invert, colors_));
     const auto clear = ui::icon(ui::Icon::Clear, colors_);
     clearSection_->setIcon(clear);
-    clearMeasure_->setIcon(clear);
-    finishMeasure_->setIcon(ui::icon(ui::Icon::Check, colors_));
+    for (auto &ui : measureUi_) {
+        ui.clear->setIcon(clear);
+        ui.finish->setIcon(ui::icon(ui::Icon::Check, colors_));
+    }
     settingsClose_->setIcon(clear);
     const auto copy = ui::icon(ui::Icon::Copy, colors_);
     for (auto &stats : statsUi_)
@@ -1363,6 +1448,16 @@ void ViewerWindow::layoutOverlays()
 
     const int cubeSize = size.height() < 480 ? 100 : 122;
     cube_->setGeometry(size.width() - cubeSize - margin, size.height() - cubeSize - margin, cubeSize, cubeSize);
+    constexpr int measureWidth = 280;
+    const auto measureLeft = [&](const QRect &bounds, int width, int maxWidth, int top) {
+        const int right = bounds.right() + 1 - margin;
+        const int left = right - width;
+        const int besideCube = cube_->x() - margin - width;
+        if (cube_->y() - margin - top < 155 && besideCube >= right - maxWidth
+            && cube_->geometry().intersects(QRect(left, top, width, bounds.bottom() + 1 - margin - top)))
+            return besideCube;
+        return left;
+    };
     const int paneCount = split_ ? 2 : 1;
     std::array<int, 2> paneTop{};
     std::array<QRect, 2> emptyCards;
@@ -1406,10 +1501,13 @@ void ViewerWindow::layoutOverlays()
 
         const int bottom = rect.y() + rect.height() - margin;
         const int preferredWidth = std::max(pane.placeholder->sizeHint().width(), canOpen ? qRound(300 * scale) : 0);
-        const int width = std::clamp(preferredWidth, 1, rect.width() - 2 * margin);
+        const int space = rect.width() - 2 * margin;
+        const int cardSpace = panel_ == Panel::Measure
+            ? measureLeft(rect, std::min(measureWidth, space), space, top) - rect.x() - 2 * margin : space;
+        const int width = std::clamp(preferredWidth, 1, std::max(1, cardSpace));
         const int preferredHeight = std::max(layout->totalHeightForWidth(width), canOpen ? qRound(124 * scale) : 1);
         const int height = std::min(preferredHeight, std::max(1, bottom - top));
-        emptyCards[side] = QRect(rect.x() + (rect.width() - width) / 2,
+        emptyCards[side] = QRect(rect.x() + margin + (std::max(width, cardSpace) - width) / 2,
             std::clamp(rect.y() + (rect.height() - height) / 2, top, std::max(top, bottom - height)),
             width, height);
     }
@@ -1422,16 +1520,19 @@ void ViewerWindow::layoutOverlays()
         if (!panes_[side].selectModel->isHidden())
             obstacles[side + 2] = panes_[side].selectModel->geometry();
     std::ranges::sort(obstacles, {}, &QRect::top);
-    const auto placeInspector = [&](QScrollArea *scroll, const QRect &bounds, int maxWidth, int top) {
+    const auto placeInspector = [&](QScrollArea *scroll, const QRect &bounds, int maxWidth, int top, int targetWidth = 0) {
         const auto *page = scroll->widget();
         page->layout()->activate();
         const int frame = 2 * scroll->frameWidth();
-        const int naturalWidth = std::min(page->sizeHint().width() + frame, maxWidth);
-        const int preferredHeight = std::max(page->minimumSizeHint().height(),
-            page->layout()->hasHeightForWidth() ? page->layout()->totalHeightForWidth(naturalWidth - frame)
-                                                : page->sizeHint().height()) + frame;
+        const int naturalWidth = std::clamp(targetWidth ? targetWidth : page->sizeHint().width() + frame, 1, std::max(1, maxWidth));
+        const auto heightFor = [&](int width) {
+            return std::max(page->minimumSizeHint().height(),
+                page->layout()->hasHeightForWidth() ? page->layout()->totalHeightForWidth(std::max(1, width - frame))
+                                                    : page->sizeHint().height()) + frame;
+        };
+        int preferredHeight = heightFor(naturalWidth);
         const auto position = [&](int width) {
-            const int left = bounds.right() + 1 - width - margin;
+            const int left = targetWidth ? measureLeft(bounds, width, maxWidth, top) : bounds.right() + 1 - width - margin;
             int bottom = bounds.bottom() + 1 - margin;
             if (cube_->geometry().intersects(QRect(left, top, width, bottom - top)))
                 bottom = std::max(top, cube_->y() - margin);
@@ -1455,17 +1556,33 @@ void ViewerWindow::layoutOverlays()
         const bool needsScroll = geometry.height() < preferredHeight;
         if (needsScroll) {
             const int scrollBar = scroll->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, scroll);
-            geometry = position(std::min(naturalWidth + scrollBar, maxWidth));
+            const int width = targetWidth ? naturalWidth : std::min(naturalWidth + scrollBar, maxWidth);
+            preferredHeight = heightFor(width - scrollBar);
+            geometry = position(width);
         }
-        scroll->setVerticalScrollBarPolicy(needsScroll ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
+        const auto scrollPolicy = targetWidth ? Qt::ScrollBarAlwaysOn : Qt::ScrollBarAsNeeded;
+        scroll->setVerticalScrollBarPolicy(needsScroll ? scrollPolicy : Qt::ScrollBarAlwaysOff);
         geometry.setHeight(std::max(1, geometry.height()));
         scroll->setGeometry(geometry);
+        if (targetWidth) {
+            const int contentWidth = std::max(1, scroll->viewport()->width());
+            scroll->widget()->resize(contentWidth, heightFor(contentWidth + frame) - frame);
+        }
     };
     if (panel_ == Panel::Stats) {
         for (int side = 0; side < paneCount; ++side)
             placeInspector(statsUi_[side].inspector, view_->paneRect(side), paneWidth(side), paneTop[side]);
-    } else if (panel_ == Panel::Section || panel_ == Panel::Measure) {
-        const int side = panel_ == Panel::Measure && measureOwner_ >= 0 ? measureOwner_ : view_->activeSide();
+    } else if (panel_ == Panel::Measure) {
+        for (int side = 0; side < paneCount; ++side) {
+            const int width = paneWidth(side);
+            auto &ui = measureUi_[side];
+            const auto direction = width >= 225 ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom;
+            if (ui.actions->direction() != direction)
+                ui.actions->setDirection(direction);
+            placeInspector(ui.inspector, view_->paneRect(side), width, paneTop[side], measureWidth);
+        }
+    } else if (panel_ == Panel::Section) {
+        const int side = view_->activeSide();
         placeInspector(inspector_, view_->paneRect(side), paneWidth(side), paneTop[side]);
     }
     if (settingsOpen_) {
@@ -1523,7 +1640,8 @@ void ViewerWindow::layoutOverlays()
         const int right = rect.right() - margin + 1;
 
         int usableRight = right;
-        const auto *overlay = panel_ == Panel::Stats ? statsUi_[side].inspector : inspector_;
+        const auto *overlay = panel_ == Panel::Stats ? statsUi_[side].inspector
+            : panel_ == Panel::Measure ? measureUi_[side].inspector : inspector_;
         if (panel_ != Panel::None && overlay->geometry().intersects(rect))
             usableRight = std::min(usableRight, overlay->x() - margin);
         int partsBottom = bottom;
@@ -1559,6 +1677,8 @@ void ViewerWindow::layoutOverlays()
     inspector_->raise();
     for (auto &stats : statsUi_)
         stats.inspector->raise();
+    for (auto &measure : measureUi_)
+        measure.inspector->raise();
     toolbar_->raise();
     displayTools_->raise();
     unit_->raise();
@@ -1573,8 +1693,6 @@ void ViewerWindow::refreshUi()
         return;
     const int side = view_->activeSide();
     const auto &doc = documents_[side];
-    const int measureSide = measureOwner_ >= 0 ? measureOwner_ : side;
-    const auto &measurementDoc = documents_[measureSide];
     syncingUi_ = true;
     const std::array checked{settingsOpen_, panel_ == Panel::Section, split_, panel_ == Panel::Stats,
                              panel_ == Panel::Measure, pick_ == Pick::Align, false};
@@ -1594,8 +1712,6 @@ void ViewerWindow::refreshUi()
     resolutionControl_->setCurrentIndex(int(resolution_));
     decimals_->setCurrentIndex(decimalPlaces_);
     linked_->setChecked(settings_.value(QStringLiteral("linkedCameras"), true).toBool());
-    panelTitles_[0]->setText(tr("Section"));
-    panelTitles_[1]->setText(tr("Measure"));
     select_->setChecked(pick_ == Pick::Section);
     select_->setEnabled(doc.scene || (split_ && documents_[1-side].scene));
     invert_->setChecked(doc.flipped);
@@ -1607,41 +1723,14 @@ void ViewerWindow::refreshUi()
         cutAxes_[i]->setChecked(doc.basePlane && std::abs(doc.basePlane->normal[i]) > 0.99999f);
     }
 
-    if (panel_ == Panel::Measure) {
-        const auto single = measurementDoc.first ? measure(*measurementDoc.first) : std::nullopt;
-        const auto result = measurementDoc.measurement ? measurementDoc.measurement : single;
-        measureInfo_->setText(!measurementDoc.scene ? tr("No model") : measureOwner_ >= 0
-            ? (single ? tr("Second feature or Finish") : tr("Select second feature")) : tr("Select a feature"));
-        auto value = result ? measurementText(measureSide, *result) : QString();
-        if (result && result->angleDegrees) {
-            value = tr("Distance") + QLatin1Char(' ') + value + QLatin1Char('\n')
-                + tr("Angle") + QLatin1Char(' ') + number(*result->angleDegrees) + QChar(0xb0);
-        } else if (result && result->kind != MeasureKind::Diameter) {
-            const auto name = result->kind == MeasureKind::Length ? tr("Length")
-                : result->kind == MeasureKind::Distance ? tr("Distance") : tr("Angle");
-            value = name + QLatin1Char(' ') + value;
-        }
-        measureValue_->setText(value);
-        measureValue_->setVisible(result.has_value());
-        finishMeasure_->setVisible(measureOwner_ >= 0);
-        finishMeasure_->setEnabled(measureOwner_ >= 0);
-        clearMeasure_->setVisible(measureOwner_ >= 0 || measurementDoc.measurement.has_value());
+    inspector_->setVisible(panel_ == Panel::Section);
+    for (int i = 0; i < int(measureUi_.size()); ++i) {
+        const bool shown = panel_ == Panel::Measure && (i == 0 || split_);
+        measureUi_[i].inspector->setVisible(shown);
+        if (shown)
+            refreshMeasureUi(i);
     }
-    const bool sharedInspector = panel_ != Panel::None && panel_ != Panel::Stats;
-    if (sharedInspector) {
-        auto *page = pages_[int(panel_) - 1];
-        if (inspector_->widget() != page) {
-            if (auto *previous = inspector_->widget()) {
-                previous->hide();
-                previous->removeEventFilter(inspector_);
-                inspector_->takeWidget();
-                previous->setParent(inspector_);
-            }
-            inspector_->setWidget(page);
-            page->setAutoFillBackground(false);
-        }
-    }
-    inspector_->setVisible(sharedInspector);
+
     auto unit = effectiveUnit(side);
     if (!unit.isEmpty() && doc.scene && doc.scene->unit.isEmpty())
         unit += QLatin1Char('*');
@@ -1745,6 +1834,9 @@ void ViewerWindow::setPanel(Panel panel)
     if (next != panel_) {
         panel_ = next;
         inspector_->verticalScrollBar()->setValue(0);
+        if (next == Panel::Measure)
+            for (auto &ui : measureUi_)
+                ui.inspector->verticalScrollBar()->setValue(0);
         setPick(next == Panel::Measure ? Pick::Measure : next == Panel::Section ? Pick::Section : Pick::None);
         if (next == Panel::Stats) {
             for (int side = 0; side < (split_ ? 2 : 1); ++side) {
@@ -1893,6 +1985,7 @@ void ViewerWindow::setDisplay(Display mode)
 {
     view_->setDisplay(mode);
     refreshUi();
+    refreshDimensions();
 }
 
 void ViewerWindow::showNotice(const QString &message)
@@ -1921,9 +2014,17 @@ bool ViewerWindow::eventFilter(QObject *watched, QEvent *event)
     }
     if (event->type() == QEvent::LayoutRequest && notice_
         && (watched == inspector_->widget() || watched == statsUi_[0].inspector->widget()
-            || watched == statsUi_[1].inspector->widget() || watched == settingsOverlay_->widget())
+            || watched == statsUi_[1].inspector->widget() || watched == settingsOverlay_->widget()
+            || watched == measureUi_[0].inspector->widget() || watched == measureUi_[1].inspector->widget())
         && static_cast<QWidget *>(watched)->isVisible() && !overlayLayoutTimer_.isActive())
         overlayLayoutTimer_.start();
+    if (panel_ == Panel::Measure && (event->type() == QEvent::FocusIn || event->type() == QEvent::MouseButtonPress))
+        for (int side = 0; side < (split_ ? 2 : 1); ++side) {
+            const auto &ui = measureUi_[side];
+            if (watched == ui.filter || watched == ui.unit || watched == ui.decimals || watched == ui.finish
+                || watched == ui.clear || watched == ui.value || watched == ui.inspector->widget())
+                view_->activate(side);
+        }
     if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Space)
         for (int side = 0; side < 2; ++side)
             if (watched == panes_[side].tree) {
@@ -2011,46 +2112,199 @@ QString ViewerWindow::number(double value) const
     return QLocale().toString(value, 'f', decimalPlaces_);
 }
 
-QString ViewerWindow::measurementText(int side, const Measurement &measurement) const
+QString ViewerWindow::measurementFeatureName(const MeasureFeature &feature) const
 {
-    const bool angle = measurement.kind == MeasureKind::Angle;
-    const auto scale = angle ? 1 : displayUnitScale(side);
-    const auto unit = effectiveUnit(side);
-    const auto suffix = angle ? QStringLiteral("°") : unit.isEmpty() ? QString() : QStringLiteral(" ") + unit;
-    return (measurement.approximate ? QStringLiteral("≈ ") : QString())
-        + (measurement.kind == MeasureKind::Diameter ? QStringLiteral("⌀ ") : QString())
-        + number(measurement.value / scale) + suffix;
+    switch (feature.kind) {
+    case FeatureKind::Point: return feature.surfacePoint ? tr("Surface point") : tr("Point");
+    case FeatureKind::Edge: return tr("Edge");
+    case FeatureKind::Circle: return tr("Circle");
+    case FeatureKind::Plane: return tr("Plane");
+    }
+    return {};
+}
+
+QString ViewerWindow::measurementText(int side, MeasureKind kind, double value, bool approximate) const
+{
+    const auto &doc = documents_[side];
+    const auto &state = doc.measure;
+    const bool angle = kind == MeasureKind::Angle;
+    const auto viewerUnit = effectiveUnit(side);
+    const auto unit = state.unit.isEmpty() ? viewerUnit : state.unit;
+    const bool unitless = doc.scene && doc.scene->unit.isEmpty();
+    const double scale = angle || unit.isEmpty() ? 1 : unitless
+        ? unitToMillimeters(unit) / unitToMillimeters(viewerUnit.isEmpty() ? unit : viewerUnit)
+        : state.unit.isEmpty() ? displayUnitScale(side) : unitToMillimeters(unit);
+    const auto suffix = angle ? QStringLiteral("°") : unit.isEmpty() ? QString()
+        : QStringLiteral(" ") + unit + (unitless ? QStringLiteral("*") : QString());
+    const int decimals = state.decimals < 0 ? decimalPlaces_ : state.decimals;
+    return (approximate ? QStringLiteral("≈ ") : QString())
+        + (kind == MeasureKind::Diameter ? QStringLiteral("⌀ ") : QString())
+        + QLocale().toString(value / scale, 'f', decimals) + suffix;
+}
+
+void ViewerWindow::refreshMeasureUi(int side)
+{
+    const auto &doc = documents_[side];
+    const auto &state = doc.measure;
+    auto &ui = measureUi_[side];
+    const QSignalBlocker filterSignals(ui.filter), unitSignals(ui.unit), decimalsSignals(ui.decimals);
+    ui.title->setText(tr("Measure"));
+    ui.filter->setCurrentIndex(ui.filter->findData(int(state.filter)));
+    ui.unit->setCurrentIndex(ui.unit->findData(state.unit));
+    ui.decimals->setCurrentIndex(ui.decimals->findData(state.decimals));
+
+    const auto single = state.first ? measure(*state.first) : std::nullopt;
+    const bool assembling = !state.circlePoints.empty();
+    const auto result = state.first ? single : assembling ? std::nullopt : state.result;
+    QString prompt;
+    if (!doc.scene)
+        prompt = tr("No model");
+    else if (doc.loading)
+        prompt = tr("Loading…");
+    else if (state.notice == MeasureNotice::NoMatch)
+        prompt = tr("No matching feature here.");
+    else if (state.notice == MeasureNotice::Incompatible)
+        prompt = tr("Choose a compatible feature.");
+    else if (state.notice == MeasureNotice::InvalidCircle)
+        prompt = tr("Choose a different point to form a circle.");
+    else if (state.filter == MeasureFilter::ThreePointCircle)
+        prompt = tr("Select circle point %1 of 3").arg(state.circlePoints.size() + 1);
+    else if (state.first)
+        prompt = single ? tr("Select another feature or apply") : tr("Select second feature");
+    else
+        prompt = tr("Select a feature");
+    ui.target->setText(prompt);
+
+    QStringList features;
+    if (state.first)
+        features << measurementFeatureName(*state.first);
+    else if (!assembling)
+        for (const auto &feature : state.completed)
+            if (feature)
+                features << measurementFeatureName(*feature);
+    ui.features->setText(features.join(QStringLiteral(" · ")));
+    ui.features->setVisible(!features.isEmpty());
+
+    QStringList values;
+    if (result) {
+        QString label;
+        switch (result->kind) {
+        case MeasureKind::Length: label = tr("Length"); break;
+        case MeasureKind::Diameter: label = tr("Diameter"); break;
+        case MeasureKind::Angle: label = tr("Angle"); break;
+        case MeasureKind::Distance:
+            switch (result->reference) {
+            case DistanceReference::Points: label = tr("Distance"); break;
+            case DistanceReference::Centers:
+                label = state.completed[0] && state.completed[1] && state.completed[0]->kind == FeatureKind::Circle
+                    && state.completed[1]->kind == FeatureKind::Circle ? tr("Center distance") : tr("Distance to center");
+                break;
+            case DistanceReference::Line: label = tr("Distance to line"); break;
+            case DistanceReference::Plane: label = tr("Perpendicular distance"); break;
+            }
+            break;
+        }
+        values << label + QStringLiteral("  ") + measurementText(side, result->kind, result->value, result->approximate);
+        if (result->angleDegrees)
+            values << tr("Angle") + QStringLiteral("  ") + measurementText(side, MeasureKind::Angle, *result->angleDegrees, result->approximate);
+        if (result->kind != MeasureKind::Angle && doc.scene && doc.scene->unit.isEmpty()) {
+            const auto unit = effectiveUnit(side);
+            const auto source = unit.isEmpty() ? state.unit : unit;
+            if (!source.isEmpty())
+                values << tr("* Assumed source unit %1").arg(source);
+        }
+    }
+    ui.value->setText(values.join(QLatin1Char('\n')));
+    ui.value->setVisible(!values.isEmpty());
+    ui.finish->setVisible(single.has_value() && !assembling);
+    ui.finish->setEnabled(single.has_value() && !assembling);
+    ui.clear->setVisible(state.first || assembling || state.result);
 }
 
 void ViewerWindow::refreshDimensions()
 {
-    if (!notice_ || (panel_ != Panel::Measure && panes_[0].dimension->isHidden() && panes_[1].dimension->isHidden()))
+    if (!notice_)
         return;
-    for (int side = 0; side < 2; ++side) {
-        const auto &doc = documents_[side];
+    for (int side : {0, 1}) {
         auto &overlay = *panes_[side].dimension;
+        if ((panel_ != Panel::Measure || (side == 1 && !split_)) && overlay.isHidden())
+            continue;
+        const auto &doc = documents_[side];
+        const auto &state = doc.measure;
         const auto rect = view_->paneRect(side);
         const auto at = [&](QVector3D point) { return view_->project(side, point) - rect.topLeft(); };
-        std::optional<QPointF> first, hover, end;
-        QString label;
-        if (panel_ == Panel::Measure && (split_ || side == 0) && (measureOwner_ < 0 || side == measureOwner_)) {
-            if (doc.hoverFeature)
-                hover = at(doc.hoverFeature->anchor);
-            if (doc.first) {
-                first = at(doc.first->anchor);
-                if (const auto result = measure(*doc.first))
-                    label = measurementText(side, *result);
-            } else if (doc.measurement) {
-                const auto &result = *doc.measurement;
-                first = at(result.first);
-                if (result.first != result.second)
-                    end = at(result.second);
-                label = measurementText(side, result);
+        std::vector<ui::Dimension::Path> paths;
+        std::vector<ui::Dimension::Marker> markers;
+        std::vector<ui::Dimension::Label> labels;
+        if (panel_ == Panel::Measure && (side == 0 || split_)) {
+            const auto clip = currentPlane(side);
+            const auto visible = [&](const MeasureFeature &feature) {
+                return std::ranges::all_of(feature.sources, [&](const auto &source) {
+                    return visibleInstance(doc.visibility.get(), source.instance) && (!clip || clip->distance(source.position) <= 0);
+                });
+            };
+            const auto mark = [&](const MeasureFeature &feature, bool hover = false) {
+                if (visible(feature))
+                    markers.push_back({at(hover ? feature.snapPoint.value_or(feature.anchor) : feature.anchor),
+                                       view_->measurementInk(side, feature.sources), hover});
+            };
+            const bool assembling = !state.circlePoints.empty();
+            for (const auto &p : state.circlePoints)
+                mark(p);
+            if (state.hover)
+                mark(*state.hover, true);
+            std::optional<Measurement> result;
+            const MeasureFeature *first = nullptr;
+            if (state.first) {
+                mark(*state.first);
+                if (!assembling && visible(*state.first)) {
+                    first = &*state.first;
+                    result = measure(*first);
+                }
+            } else if (!assembling) {
+                for (const auto &f : state.completed)
+                    if (f)
+                        mark(*f);
+                if (state.completed[0] && visible(*state.completed[0]) && (!state.completed[1] || visible(*state.completed[1]))) {
+                    first = &*state.completed[0];
+                    result = state.result;
+                }
+            }
+            if (result) {
+                const auto ink = view_->measurementInk(side, first->sources);
+                const auto text = [&](MeasureKind kind, double value) {
+                    return measurementText(side, kind, value, result->approximate);
+                };
+                if (result->kind != MeasureKind::Angle) {
+                    const auto from = at(result->first), to = at(result->second);
+                    if (from != to)
+                        paths.push_back({QPolygonF{from, to}, ink});
+                    markers.push_back({from, ink});
+                    if (from != to)
+                        markers.push_back({to, ink});
+                    labels.push_back({(from + to) * 0.5, text(result->kind, result->value)});
+                }
+                if (const auto &angle = result->angleGeometry) {
+                    const auto size = view_->pickTolerance(side) * 5;
+                    const auto anchor = at(angle->anchor);
+                    const auto end = [&](QVector3D direction, float fraction) { return at(angle->anchor + direction * (fraction * size)); };
+                    paths.push_back({QPolygonF{end(angle->first, 1), anchor, end(angle->second, 1)}, ink});
+                    QPolygonF arc;
+                    for (int i = 0; i <= 24; ++i) {
+                        const auto t = i / 24.f;
+                        arc.push_back(end(((1 - t) * angle->first + t * angle->second).normalized(), 0.65f));
+                    }
+                    paths.push_back({std::move(arc), ink});
+                    labels.push_back({end((angle->first + angle->second).normalized(), 1.05f),
+                                      text(MeasureKind::Angle, result->angleDegrees.value_or(result->value))});
+                }
             }
         }
-        overlay.setData(colors_, first, hover, end, label);
+        const auto inspector = measureUi_[side].inspector->geometry().translated(-rect.topLeft());
+        overlay.setData(colors_, std::move(paths), std::move(markers), std::move(labels), inspector);
     }
 }
+
 
 void ViewerWindow::rebuildParts(int side)
 {
@@ -2129,13 +2383,17 @@ void ViewerWindow::setPartVisible(int side, const QTreeWidgetItem &item, bool vi
     const auto [first, end] = range(item);
     std::fill(mask->begin() + first, mask->begin() + end, visible ? 1 : 0);
     doc.visibility = std::move(mask);
-    if (side == measureOwner_) {
-        setPick(Pick::None);
-        setPick(Pick::Measure);
-    }
-    doc.measurement.reset();
-    doc.measuredFeature.reset();
-    invalidatePick(side);
+    const auto &state = doc.measure;
+    const auto hidden = [&](const MeasureFeature &feature) {
+        return std::ranges::any_of(feature.sources, [&](const auto &source) {
+            return !visibleInstance(doc.visibility.get(), source.instance);
+        });
+    };
+    const bool clearResult = std::ranges::any_of(state.completed, [&](const auto &feature) { return feature && hidden(*feature); });
+    if (clearResult || (state.first && hidden(*state.first)) || std::ranges::any_of(state.circlePoints, hidden))
+        resetMeasurement(side, clearResult);
+    else
+        invalidatePick(side);
     view_->setInstances(side, doc.visibility, doc.selected);
     if (doc.basePlane)
         updateCut(side);
@@ -2159,5 +2417,6 @@ void ViewerWindow::selectPart(int side, const QTreeWidgetItem *item)
         doc.selected.reset();
     }
     view_->setInstances(side, doc.visibility, doc.selected);
+    refreshDimensions();
 }
 }

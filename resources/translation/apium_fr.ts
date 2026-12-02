@@ -617,6 +617,90 @@ Distribué sous licence GNU GPL version 3.</translation>
         <source>Replace %1?</source>
         <translation>Remplacer %1 ?</translation>
     </message>
+    <message>
+        <source>Feature</source>
+        <translation>Élément géométrique</translation>
+    </message>
+    <message>
+        <source>Auto</source>
+        <translation>Automatique</translation>
+    </message>
+    <message>
+        <source>Point</source>
+        <translation>Point</translation>
+    </message>
+    <message>
+        <source>Edge</source>
+        <translation>Arête</translation>
+    </message>
+    <message>
+        <source>Circle</source>
+        <translation>Cercle</translation>
+    </message>
+    <message>
+        <source>Plane</source>
+        <translation>Plan</translation>
+    </message>
+    <message>
+        <source>3-point circle</source>
+        <translation>Cercle à 3 points</translation>
+    </message>
+    <message>
+        <source>Viewer default</source>
+        <translation>Valeur par défaut du visualiseur</translation>
+    </message>
+    <message>
+        <source>Apply</source>
+        <translation>Appliquer</translation>
+    </message>
+    <message>
+        <source>Surface point</source>
+        <translation>Point de surface</translation>
+    </message>
+    <message>
+        <source>No matching feature here.</source>
+        <translation>Aucun élément correspondant ici.</translation>
+    </message>
+    <message>
+        <source>Choose a different point to form a circle.</source>
+        <translation>Choisissez un autre point pour former un cercle.</translation>
+    </message>
+    <message>
+        <source>Select circle point %1 of 3</source>
+        <translation>Sélectionnez le point %1 sur 3 du cercle</translation>
+    </message>
+    <message>
+        <source>Select another feature or apply</source>
+        <translation>Sélectionnez un autre élément ou appliquez la mesure</translation>
+    </message>
+    <message>
+        <source>Diameter</source>
+        <translation>Diamètre</translation>
+    </message>
+    <message>
+        <source>Center distance</source>
+        <translation>Distance entre les centres</translation>
+    </message>
+    <message>
+        <source>Distance to center</source>
+        <translation>Distance au centre</translation>
+    </message>
+    <message>
+        <source>Distance to line</source>
+        <translation>Distance à la droite</translation>
+    </message>
+    <message>
+        <source>Perpendicular distance</source>
+        <translation>Distance perpendiculaire</translation>
+    </message>
+    <message>
+        <source>* Assumed source unit %1</source>
+        <translation>* Unité source supposée %1</translation>
+    </message>
+    <message>
+        <source>Loading…</source>
+        <translation>Chargement…</translation>
+    </message>
 </context>
 <context>
     <name>apium::ui::OrientationCube</name>

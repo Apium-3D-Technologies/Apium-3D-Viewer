@@ -53,13 +53,18 @@ private:
 class Dimension final : public QWidget {
 public:
     explicit Dimension(QWidget *parent);
-    void setData(const Colors &colors, std::optional<QPointF> first, std::optional<QPointF> hover,
-                 std::optional<QPointF> end, const QString &label);
+    struct Path { QPolygonF points; MeasurementInk ink; };
+    struct Marker { QPointF position; MeasurementInk ink; bool hover = false; };
+    struct Label { QPointF position; QString text; };
+    void setData(const Colors &colors, std::vector<Path> paths, std::vector<Marker> markers, std::vector<Label> labels,
+                 QRect inspector);
 protected:
     void paintEvent(QPaintEvent *) override;
 private:
     Colors colors_ = dark;
-    std::optional<QPointF> first_, hover_, end_;
-    QString label_;
+    std::vector<Path> paths_;
+    std::vector<Marker> markers_;
+    std::vector<Label> labels_;
+    QRect inspector_;
 };
 }
