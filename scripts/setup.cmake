@@ -90,6 +90,20 @@ foreach(port IN ITEMS qtshadertools qtsvg qttools qttranslations)
     endif()
 endforeach()
 
+# VS 2026's native ARM64 compiler crashes while optimizing one OpenCASCADE
+# source file. Keep the workaround scoped to that port and host architecture.
+if(CMAKE_HOST_WIN32 AND "$ENV{PROCESSOR_ARCHITECTURE}" STREQUAL "ARM64")
+    file(COPY "${vcpkg}/ports/opencascade" DESTINATION "${overlay_ports}")
+    set(occt_portfile "${overlay_ports}/opencascade/portfile.cmake")
+    file(READ "${occt_portfile}" occt_port)
+    string(REPLACE "        0005-drop-bin-letter.patch"
+        "        0005-drop-bin-letter.patch\n        arm64-msvc-ice.patch"
+        occt_port "${occt_port}")
+    file(WRITE "${occt_portfile}" "${occt_port}")
+    file(COPY_FILE "${CMAKE_CURRENT_LIST_DIR}/../cmake/arm64-msvc-ice.patch"
+        "${overlay_ports}/opencascade/arm64-msvc-ice.patch")
+endif()
+
 # Use the HarfBuzz sources shipped with the pinned Qt release for text shaping.
 # Keep the qtbase feature explicit in the app manifest without a second copy.
 file(COPY "${vcpkg}/ports/qtbase" DESTINATION "${overlay_ports}"

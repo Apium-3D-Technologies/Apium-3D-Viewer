@@ -1,0 +1,13 @@
+diff --git a/src/ModelingData/TKBRep/CMakeLists.txt b/src/ModelingData/TKBRep/CMakeLists.txt
+--- a/src/ModelingData/TKBRep/CMakeLists.txt
++++ b/src/ModelingData/TKBRep/CMakeLists.txt
+@@ -3,4 +3,9 @@ project(TKBRep)
+ OCCT_INCLUDE_CMAKE_FILE (adm/cmake/occt_toolkit)
+ 
+ # Add the precompiled header
+ ADD_PRECOMPILED_HEADER(TKBRep "TKBRep_pch.hxx" FALSE)
++
++# MSVC 14.52 on ARM64 crashes in this source at Release optimization.
++if (MSVC)
++  set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/BRepGraph/BRepGraph_LayerTopoSupplement.cxx" PROPERTIES COMPILE_OPTIONS "/Od")
++endif()
