@@ -8,16 +8,19 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QUrl>
+#include <QVersionNumber>
 #include <array>
 #include <optional>
 #include <utility>
 
-#if defined(Q_OS_WIN)
+#if defined(Q_OS_WIN) || defined(Q_OS_LINUX)
 #include <QDirListing>
 #include <QRegularExpression>
-#include <QVersionNumber>
-#elif defined(Q_OS_MACOS)
+#endif
+#if defined(Q_OS_MACOS)
 #include <CoreServices/CoreServices.h>
+#elif defined(Q_OS_LINUX)
+#include <QSet>
 #endif
 
 namespace apium {
@@ -46,7 +49,7 @@ const std::array slicers{
            {u"orca-slicer"_s, u"OrcaSlicer"_s}, {u"OrcaSlicer"_s, u"OrcaSlicer *"_s, u"OrcaSlicer-*"_s},
            {u"OrcaSlicer/OrcaSlicer"_s, u"OrcaSlicer"_s}, {}},
     Slicer{u"prusa"_s, u"PrusaSlicer"_s, {u"PrusaSlicer"_s, u"Original Prusa Drivers/PrusaSlicer"_s},
-           {u"com.prusa3d.slic3r/"_s, u"com.prusa3d.PrusaSlicer"_s},
+           {u"com.prusa3d.slic3r"_s, u"com.prusa3d.slic3r/"_s, u"com.prusa3d.PrusaSlicer"_s},
            {u"PrusaSlicer"_s, u"prusa-slicer"_s, u"com.prusa3d.PrusaSlicer"_s},
            {u"prusa-slicer"_s, u"PrusaSlicer"_s},
            {u"Prusa3D/PrusaSlicer"_s, u"Prusa3D"_s, u"PrusaSlicer"_s, u"PrusaSlicer-*"_s},
@@ -61,20 +64,20 @@ const std::array slicers{
            {u"UltiMaker-Cura"_s, u"Ultimaker Cura"_s, u"cura"_s},
            {u"UltiMaker Cura"_s, u"Cura"_s, u"UltiMaker Cura *"_s, u"Cura *"_s},
            {u"UltiMaker Cura"_s, u"Cura"_s}, {}},
-    Slicer{u"ideamaker"_s, u"ideaMaker"_s, {u"ideaMaker"_s}, {},
-           {u"ideaMaker"_s, u"ideamaker"_s},
+    Slicer{u"ideamaker"_s, u"ideaMaker"_s, {u"ideaMaker"_s}, {u"com.raise3d.ideaMaker"_s},
+           {u"ideaMaker"_s, u"ideamaker"_s, u"com.raise3d.ideaMaker"_s},
            {u"ideaMaker"_s, u"ideamaker"_s}, {u"Raise3D/ideaMaker"_s, u"Raise3D/ideaMaker-App"_s, u"Raise3D"_s, u"ideaMaker"_s},
            {u"Raise3D/ideaMaker"_s, u"ideaMaker/ideaMaker"_s, u"ideaMaker"_s, u"Raise3D ideaMaker"_s}, {}},
     Slicer{u"simplify3d"_s, u"Simplify3D"_s, {u"Simplify3D"_s, u"Simplify3D/Simplify3D"_s}, {u"com.Simplify3D.S3D-Software"_s},
            {u"Simplify3D"_s, u"simplify3d"_s},
            {u"Simplify3D"_s}, {u"Simplify3D"_s, u"Simplify3D-*"_s, u"Simplify3D *"_s},
            {u"Simplify3D Software/Simplify3D Software"_s, u"Simplify3D/Simplify3D"_s, u"Simplify3D"_s}, {}},
-    Slicer{u"flashprint"_s, u"FlashPrint"_s, {u"FlashPrint 5"_s, u"FlashPrint"_s, u"FlashPrint5"_s}, {},
-           {u"FlashPrint"_s, u"flashprint"_s, u"FlashPrint 5"_s, u"FlashPrint5"_s},
+    Slicer{u"flashprint"_s, u"FlashPrint"_s, {u"FlashPrint 5"_s, u"FlashPrint"_s, u"FlashPrint5"_s}, {u"FlashForge.FlashPrint5"_s},
+           {u"FlashPrint"_s, u"flashprint"_s, u"FlashPrint 5"_s, u"FlashPrint5"_s, u"FlashForge 3D Printer Control Software"_s},
            {u"FlashPrint"_s, u"flashprint"_s, u"FlashPrint 5"_s, u"FlashPrint5"_s},
            {u"FlashForge/FlashPrint"_s, u"FlashForge/FlashPrint 5"_s, u"FlashPrint 5"_s, u"FlashPrint"_s, u"FlashPrint *"_s},
            {u"FlashPrint 5/FlashPrint 5"_s, u"FlashPrint/FlashPrint"_s, u"FlashPrint 5"_s, u"FlashPrint"_s}, {}},
-    Slicer{u"superslicer"_s, u"SuperSlicer"_s, {u"SuperSlicer"_s}, {},
+    Slicer{u"superslicer"_s, u"SuperSlicer"_s, {u"SuperSlicer"_s}, {u"org.SuperSlicer/"_s},
            {u"SuperSlicer"_s, u"superslicer"_s, u"super-slicer"_s, u"org.superslicer.SuperSlicer"_s},
            {u"superslicer"_s, u"SuperSlicer"_s, u"super-slicer"_s}, {u"SuperSlicer"_s, u"SuperSlicer_*"_s},
            {u"SuperSlicer/SuperSlicer"_s, u"SuperSlicer"_s}, {}},
@@ -82,7 +85,7 @@ const std::array slicers{
            {u"slic3r"_s, u"Slic3r"_s, u"org.slic3r.Slic3r"_s},
            {u"slic3r"_s, u"Slic3r"_s}, {u"Slic3r"_s},
            {u"Slic3r/Slic3r"_s, u"Slic3r"_s}, {}},
-    Slicer{u"slicr3d"_s, u"SliCR-3D"_s, {u"SliCR-3D"_s}, {},
+    Slicer{u"slicr3d"_s, u"SliCR-3D"_s, {u"SliCR-3D"_s}, {u"org.SliCR-3D/"_s},
            {u"SliCR-3D"_s, u"slicr-3d"_s}, {u"SliCR-3D"_s, u"slicr-3d"_s}, {u"SliCR-3D"_s},
            {u"SliCR-3D/SliCR-3D"_s, u"SliCR-3D"_s}, {}},
     Slicer{u"preflight"_s, u"preFlight"_s, {u"preFlight"_s, u"preFlight Slicer"_s}, {u"com.oozebot.preFlight"_s},
@@ -110,43 +113,49 @@ const std::array slicers{
            {u"Orca-Flashforge"_s, u"orca-flashforge"_s},
            {u"Orca-Flashforge"_s, u"orca-flashforge"_s}, {u"Orca-Flashforge"_s},
            {u"Orca-Flashforge/Orca-Flashforge"_s, u"Orca-Flashforge"_s}, {}},
-    Slicer{u"anycubicnext"_s, u"Anycubic Slicer Next"_s, {u"Anycubic Slicer Next"_s, u"AnycubicSlicerNext"_s}, {},
-           {u"AnycubicSlicerNext"_s, u"anycubic-slicer-next"_s},
+    Slicer{u"anycubicnext"_s, u"Anycubic Slicer Next"_s, {u"Anycubic Slicer Next"_s, u"AnycubicSlicerNext"_s},
+           {u"com.softfever3d.orca-slicer"_s},
+           {u"AnycubicSlicerNext"_s, u"anycubic-slicer-next"_s, u"AnycubicSlicer"_s, u"com.anycubic.AnycubicSlicer"_s,
+            u"io.github.minetech13.AnycubicSlicer"_s, u"io.github.roccorakete.AnycubicSlicerNext"_s},
            {u"AnycubicSlicerNext"_s, u"Anycubic Slicer Next"_s, u"anycubic-slicer-next"_s}, {u"AnycubicSlicerNext"_s, u"Anycubic Slicer Next"_s},
            {u"Anycubic Slicer Next/Anycubic Slicer Next"_s, u"Anycubic Slicer Next"_s, u"AnycubicSlicerNext"_s}, {}},
     Slicer{u"anycubic"_s, u"Anycubic Slicer"_s, {u"AnycubicSlicer"_s, u"Anycubic Slicer"_s}, {},
-           {u"AnycubicSlicer"_s, u"anycubic-slicer"_s}, {u"AnycubicSlicer"_s, u"Anycubic Slicer"_s, u"anycubic-slicer"_s},
+           {}, {u"AnycubicSlicer"_s, u"Anycubic Slicer"_s, u"anycubic-slicer"_s},
            {u"AnycubicSlicer"_s, u"Anycubic Slicer"_s}, {u"AnycubicSlicer/AnycubicSlicer"_s, u"AnycubicSlicer"_s}, {}},
-    Slicer{u"qidistudio"_s, u"QIDI Studio"_s, {u"QIDIStudio"_s, u"QIDI Studio"_s}, {},
-           {u"QIDIStudio"_s, u"qidi-studio"_s}, {u"qidi-studio"_s, u"QIDIStudio"_s},
+    Slicer{u"qidistudio"_s, u"QIDI Studio"_s, {u"QIDIStudio"_s, u"QIDI Studio"_s},
+           {u"com.qiditech.qidi-studio"_s, u"com.qdt.slic3r/"_s},
+           {u"QIDIStudio"_s, u"qidi-studio"_s, u"com.qiditech.qidi-studio"_s}, {u"qidi-studio"_s, u"QIDIStudio"_s},
            {u"QIDIStudio"_s, u"QIDI Studio"_s}, {u"QIDIStudio/QIDIStudio"_s, u"QIDIStudio"_s}, {}},
-    Slicer{u"qidislicer"_s, u"QIDI Slicer"_s, {u"QIDISlicer"_s, u"QIDI Slicer"_s}, {},
+    Slicer{u"qidislicer"_s, u"QIDI Slicer"_s, {u"QIDISlicer"_s, u"QIDI Slicer"_s}, {u"com.qidi3d.slic3r/"_s},
            {u"QIDISlicer"_s, u"qidi-slicer"_s}, {u"qidi-slicer"_s, u"QIDISlicer"_s},
            {u"QIDISlicer"_s, u"QIDI Slicer"_s}, {u"QIDISlicer/QIDISlicer"_s, u"QIDISlicer"_s}, {}},
-    Slicer{u"elegoo"_s, u"ElegooSlicer"_s, {u"ElegooSlicer"_s, u"Elegoo Slicer"_s}, {},
-           {u"ElegooSlicer"_s, u"elegoo-slicer"_s}, {u"elegoo-slicer"_s, u"ElegooSlicer"_s},
+    Slicer{u"elegoo"_s, u"ElegooSlicer"_s, {u"ElegooSlicer"_s, u"Elegoo Slicer"_s},
+           {u"com.elegoo3d.elegoo-slicer"_s, u"com.elegoo3d.elegoo-slicer/"_s},
+           {u"ElegooSlicer"_s, u"elegoo-slicer"_s, u"com.elegoo3d.elegoo-slicer"_s}, {u"elegoo-slicer"_s, u"ElegooSlicer"_s},
            {u"ElegooSlicer"_s, u"Elegoo Slicer"_s}, {u"ElegooSlicer/ElegooSlicer"_s, u"ElegooSlicer"_s, u"Elegoo Slicer"_s}, {}},
-    Slicer{u"snapmakerorca"_s, u"Snapmaker Orca"_s, {u"Snapmaker Orca"_s, u"Snapmaker_Orca"_s}, {},
-           {u"Snapmaker_Orca"_s, u"snapmaker-orca"_s}, {u"snapmaker-orca"_s, u"Snapmaker_Orca"_s},
+    Slicer{u"snapmakerorca"_s, u"Snapmaker Orca"_s, {u"Snapmaker Orca"_s, u"Snapmaker_Orca"_s}, {u"com.snapmaker.snapmaker-orca"_s},
+           {u"Snapmaker_Orca"_s, u"snapmaker-orca"_s, u"com.snapmaker.snapmaker-orca"_s}, {u"snapmaker-orca"_s, u"Snapmaker_Orca"_s},
            {u"Snapmaker Orca"_s, u"Snapmaker_Orca"_s}, {u"Snapmaker Orca/Snapmaker Orca"_s, u"Snapmaker Orca"_s}, {}},
-    Slicer{u"chitubox"_s, u"CHITUBOX"_s, {u"CHITUBOX Basic"_s, u"CHITUBOX"_s, u"CHITUBOX Pro"_s}, {},
-           {u"CHITUBOX_Basic"_s, u"CHITUBOX"_s, u"chitubox"_s},
+    Slicer{u"chitubox"_s, u"CHITUBOX"_s,
+           {u"CHITUBOX Basic"_s, u"CHITUBOX"_s, u"CHITUBOX Pro"_s, u"CHITUBOX_Basic"_s, u"CHITUBOX_Pro"_s}, {},
+           {u"CHITUBOX_Basic"_s, u"CHITUBOX_Pro"_s, u"CHITUBOX"_s, u"chitubox"_s},
            {u"CHITUBOX_Basic"_s, u"CHITUBOX Basic"_s, u"CHITUBOX"_s, u"chitubox"_s, u"CHITUBOX_Pro"_s, u"CHITUBOX Pro"_s},
            {u"CHITUBOX Basic"_s, u"CHITUBOX"_s, u"CHITUBOX Pro"_s, u"CHITUBOX Basic V*"_s, u"CHITUBOX V*"_s, u"CHITUBOX Pro V*"_s},
            {u"CHITUBOX Basic/CHITUBOX Basic"_s, u"CHITUBOX Basic"_s, u"CHITUBOX"_s, u"CHITUBOX Pro"_s}, {}},
     Slicer{u"lychee"_s, u"Lychee Slicer"_s, {u"Lychee Slicer 8"_s, u"Lychee Slicer"_s, u"LycheeSlicer"_s}, {},
-           {u"lychee-slicer"_s, u"LycheeSlicer"_s, u"Lychee_Slicer"_s},
+           {u"LycheeSlicer8"_s, u"lychee-slicer-8"_s, u"lychee-slicer"_s, u"LycheeSlicer"_s, u"Lychee_Slicer"_s},
            {u"LycheeSlicer"_s, u"lychee-slicer"_s, u"Lychee Slicer"_s}, {u"LycheeSlicer"_s, u"Lychee Slicer"_s, u"Lychee Slicer *"_s},
            {u"Lychee Slicer/Lychee Slicer"_s, u"Lychee Slicer"_s}, {}},
-    Slicer{u"photonworkshop"_s, u"Anycubic Photon Workshop"_s, {u"Anycubic Photon Workshop"_s, u"Photon Workshop"_s}, {}, {},
+    Slicer{u"photonworkshop"_s, u"Anycubic Photon Workshop"_s,
+           {u"Anycubic Photon Workshop"_s, u"AnycubicPhotonWorkshop"_s, u"Photon Workshop"_s, u"PhotonWorkshop"_s, u"Photon_Workshop"_s}, {}, {},
            {u"Anycubic Photon Workshop"_s, u"Photon Workshop"_s, u"PhotonWorkshop"_s, u"Photon_Workshop"_s},
            {u"Anycubic Photon Workshop"_s, u"Photon Workshop"_s, u"PhotonWorkshop"_s, u"Photon_Workshop"_s, u"Photon_Workshop_V*"_s},
            {u"Anycubic Photon Workshop/Anycubic Photon Workshop"_s, u"Photon Workshop"_s, u"Photon_Workshop"_s}, {}},
-    Slicer{u"satellite"_s, u"ELEGOO SatelLite"_s, {u"ELEGOO SatelLite"_s}, {}, {}, {u"ELEGOO SatelLite"_s},
+    Slicer{u"satellite"_s, u"ELEGOO SatelLite"_s, {u"ELEGOO SatelLite"_s, u"SatelLite"_s}, {}, {}, {u"ELEGOO SatelLite"_s},
            {u"ELEGOO SatelLite"_s}, {u"ELEGOO SatelLite/ELEGOO SatelLite"_s, u"ELEGOO SatelLite"_s}, {}},
-    Slicer{u"preform"_s, u"Formlabs PreForm"_s, {u"PreForm"_s}, {}, {}, {u"PreForm"_s},
+    Slicer{u"preform"_s, u"Formlabs PreForm"_s, {u"PreForm"_s, u"Formlabs/PreForm"_s}, {}, {}, {u"PreForm"_s},
            {u"Formlabs/PreForm"_s, u"PreForm"_s, u"Formlabs/PreForm *"_s}, {u"Formlabs/PreForm"_s, u"PreForm"_s}, {}},
-    Slicer{u"zsuite"_s, u"Z-SUITE"_s, {u"Z-SUITE"_s}, {}, {}, {u"Z-SUITE"_s, u"ZSuite"_s},
+    Slicer{u"zsuite"_s, u"Z-SUITE"_s, {u"Z-SUITE"_s, u"ZSuite"_s, u"Zortrax/Z-SUITE"_s}, {}, {}, {u"Z-SUITE"_s, u"ZSuite"_s},
            {u"Zortrax/Z-SUITE"_s, u"Zortrax/ZSuite"_s, u"Z-SUITE"_s, u"ZSuite"_s}, {u"Z-SUITE/Z-SUITE"_s, u"Z-SUITE"_s, u"ZSuite"_s}, {}}
 };
 
@@ -155,13 +164,45 @@ QIcon nativeIcon(const QString &path)
     return QFileIconProvider().icon(QFileInfo(path));
 }
 
+std::optional<QStringView> productSuffix(QStringView name, QStringView product)
+{
+    if (!name.startsWith(product, Qt::CaseInsensitive))
+        return std::nullopt;
+    const auto suffix = name.sliced(product.size());
+    if (suffix.isEmpty() || suffix.front().isSpace() || suffix.front() == u'-' || suffix.front() == u'_')
+        return suffix;
+    return std::nullopt;
+}
+
+QVersionNumber versionNumber(QStringView suffix)
+{
+    if (suffix.startsWith(u'v') || suffix.startsWith(u'V'))
+        suffix = suffix.sliced(1);
+    return QVersionNumber::fromString(suffix);
+}
+
+std::optional<QVersionNumber> productVersion(QStringView displayName, const QStringList &names)
+{
+    for (const auto &name : names) {
+        const auto suffix = productSuffix(displayName, name);
+        if (!suffix)
+            continue;
+        if (suffix->isEmpty())
+            return QVersionNumber{};
+        const auto version = versionNumber(suffix->sliced(1).trimmed());
+        if (!version.isNull())
+            return version;
+    }
+    return std::nullopt;
+}
+
 #if defined(Q_OS_MACOS)
 bool matchesBundle(const QString &path, const Slicer &slicer)
 {
     if (path.isEmpty())
         return false;
     const QDir contents(QDir(path).filePath(u"Contents"_s));
-    if (!contents.exists(u"Info.plist"_s)
+    if (!QFileInfo(contents.filePath(u"Info.plist"_s)).isFile()
         || QDir(contents.filePath(u"MacOS"_s)).entryList(QDir::Files | QDir::Executable).isEmpty())
         return false;
     if (slicer.id != u"apium"_s)
@@ -171,10 +212,37 @@ bool matchesBundle(const QString &path, const Slicer &slicer)
     return dev == slicer.development;
 }
 
-QString findBundle(const Slicer &slicer)
+QString findVersionedBundle(const Slicer &slicer, const QStringList &directories)
 {
     for (const auto &name : slicer.bundles) {
-        for (const auto &dir : QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation)) {
+        const QFileInfo bundleName(name);
+        const auto product = bundleName.fileName();
+        for (const auto &directory : directories) {
+            const QDir parent(QDir(directory).filePath(bundleName.path()));
+            QString best;
+            QVersionNumber bestVersion;
+            for (const auto &folder : parent.entryInfoList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+                const bool app = folder.suffix().compare(u"app"_s, Qt::CaseInsensitive) == 0;
+                const auto version = productVersion(app ? folder.completeBaseName() : folder.fileName(), {product});
+                if (!version || (!best.isEmpty() && *version <= bestVersion))
+                    continue;
+                const auto candidate = app ? folder.filePath() : QDir(folder.filePath()).filePath(product + u".app"_s);
+                if (matchesBundle(candidate, slicer)) {
+                    best = candidate;
+                    bestVersion = *version;
+                }
+            }
+            if (!best.isEmpty())
+                return best;
+        }
+    }
+    return {};
+}
+
+QString findBundle(const Slicer &slicer, const QStringList &directories)
+{
+    for (const auto &name : slicer.bundles) {
+        for (const auto &dir : directories) {
             const auto path = QDir(dir).filePath(name + u".app"_s);
             if (matchesBundle(path, slicer))
                 return path;
@@ -200,7 +268,7 @@ QString findBundle(const Slicer &slicer)
         if (!path.isEmpty())
             return path;
     }
-    return {};
+    return findVersionedBundle(slicer, directories);
 }
 
 #elif defined(Q_OS_WIN)
@@ -242,26 +310,6 @@ QFileInfoList windowsShortcuts(const QStringList &menus)
             shortcuts.append(entry.fileInfo());
     }
     return shortcuts;
-}
-
-std::optional<QVersionNumber> windowsProductVersion(QStringView displayName, const QStringList &names)
-{
-    for (const auto &name : names) {
-        if (!displayName.startsWith(name, Qt::CaseInsensitive))
-            continue;
-        auto suffix = displayName.sliced(name.size());
-        if (suffix.isEmpty())
-            return QVersionNumber{};
-        if (!suffix.front().isSpace() && suffix.front() != u'-' && suffix.front() != u'_')
-            continue;
-        suffix = suffix.sliced(1).trimmed();
-        if (suffix.startsWith(u'v') || suffix.startsWith(u'V'))
-            suffix = suffix.sliced(1);
-        const auto version = QVersionNumber::fromString(suffix);
-        if (!version.isNull())
-            return version;
-    }
-    return std::nullopt;
 }
 
 bool isWindowsExecutable(const QFileInfo &file)
@@ -340,7 +388,7 @@ QString findWindowsExecutable(const Slicer &slicer, const QStringList &menus, co
     QString newestExecutable;
     QVersionNumber newestVersion;
     for (const auto &shortcut : shortcuts) {
-        const auto version = windowsProductVersion(shortcut.completeBaseName(), names);
+        const auto version = productVersion(shortcut.completeBaseName(), names);
         if (!version || (!newestExecutable.isEmpty() && *version <= newestVersion))
             continue;
         const QFileInfo executable(shortcut.symLinkTarget());
@@ -353,7 +401,7 @@ QString findWindowsExecutable(const Slicer &slicer, const QStringList &menus, co
         return newestExecutable;
 
     for (const auto &entry : registrations) {
-        const auto nameVersion = windowsProductVersion(entry.displayName, names);
+        const auto nameVersion = productVersion(entry.displayName, names);
         if (!nameVersion)
             continue;
         const auto version = entry.version.isNull() ? *nameVersion : entry.version;
@@ -394,6 +442,47 @@ QString findWindowsExecutable(const Slicer &slicer, const QStringList &menus, co
 }
 
 #elif defined(Q_OS_LINUX)
+struct LinuxDesktopEntry {
+    QString id, name, path;
+};
+
+QStringList linuxDataDirectories()
+{
+    auto directories = QStandardPaths::standardLocations(QStandardPaths::GenericDataLocation);
+    const QDir home = QDir::home();
+    directories << home.filePath(u".local/share/flatpak/exports/share"_s)
+                << u"/var/lib/flatpak/exports/share"_s << u"/var/lib/snapd/desktop"_s;
+    directories.removeDuplicates();
+    return directories;
+}
+
+std::vector<LinuxDesktopEntry> linuxDesktopEntries(const QStringList &dataDirectories)
+{
+    std::vector<LinuxDesktopEntry> entries;
+    QSet<QString> seen;
+    using Flag = QDirListing::IteratorFlag;
+    for (const auto &directory : dataDirectories) {
+        const QDir applications(QDir(directory).filePath(u"applications"_s));
+        for (const auto &file : QDirListing(applications.path(), {u"*.desktop"_s}, Flag::Recursive)) {
+            if (file.isDir())
+                continue;
+            const auto path = file.filePath();
+            auto id = applications.relativeFilePath(path);
+            id.chop(8);  // .desktop
+            id.replace(u'/', u'-');
+            if (seen.contains(id))
+                continue;
+            seen.insert(id);
+            QSettings entry(path, QSettings::IniFormat);
+            entry.beginGroup(u"Desktop Entry"_s);
+            if (entry.value(u"Hidden"_s).toBool() || entry.value(u"Type"_s, u"Application"_s).toString() != u"Application"_s)
+                continue;
+            entries.push_back({id, entry.value(u"Name"_s).toString(), path});
+        }
+    }
+    return entries;
+}
+
 QStringList desktopCommand(const QString &path)
 {
     QFile desktop(path);
@@ -410,7 +499,7 @@ QStringList desktopCommand(const QString &path)
     return {};
 }
 
-QIcon linuxIcon(const QString &name)
+QIcon linuxIcon(const QString &name, const QStringList &dataDirectories)
 {
     if (name.isEmpty())
         return {};
@@ -419,35 +508,142 @@ QIcon linuxIcon(const QString &name)
     auto icon = QIcon::fromTheme(name);
     if (!icon.isNull())
         return icon;
-    for (const auto &folder : {u"icons/hicolor/128x128/apps/"_s, u"icons/hicolor/256x256/apps/"_s,
-                               u"icons/hicolor/scalable/apps/"_s, u"pixmaps/"_s}) {
-        for (const auto &extension : {u".png"_s, u".svg"_s}) {
-            const auto path = QStandardPaths::locate(QStandardPaths::GenericDataLocation, folder + name + extension);
-            if (!path.isEmpty())
-                return QIcon(path);
+    for (const auto &directory : dataDirectories) {
+        const QDir dir(directory);
+        for (const auto &folder : {u"icons/hicolor/128x128/apps/"_s, u"icons/hicolor/256x256/apps/"_s,
+                                   u"icons/hicolor/scalable/apps/"_s, u"pixmaps/"_s}) {
+            for (const auto &extension : {u".png"_s, u".svg"_s}) {
+                const auto path = dir.filePath(folder + name + extension);
+                if (QFileInfo(path).isFile())
+                    return QIcon(path);
+            }
         }
     }
     return {};
 }
 
-std::optional<SlicerApplication> findLinuxApplication(const Slicer &slicer)
+std::optional<SlicerApplication> linuxAppFromDesktop(const Slicer &slicer, const LinuxDesktopEntry &desktop,
+                                                     const QStringList &dataDirectories)
 {
-    for (const auto &name : slicer.desktops) {
-        const auto path = QStandardPaths::locate(QStandardPaths::ApplicationsLocation, name + u".desktop"_s);
-        if (path.isEmpty())
+    QSettings entry(desktop.path, QSettings::IniFormat);
+    entry.beginGroup(u"Desktop Entry"_s);
+    const auto tryExec = entry.value(u"TryExec"_s).toString();
+    if (!tryExec.isEmpty() && QStandardPaths::findExecutable(tryExec).isEmpty())
+        return std::nullopt;
+    auto command = desktopCommand(desktop.path);
+    if (command.isEmpty())
+        return std::nullopt;
+    const auto executable = QStandardPaths::findExecutable(command.takeFirst());
+    if (executable.isEmpty())
+        return std::nullopt;
+    const auto iconName = entry.value(u"Icon"_s).toString();
+    static const QStringList deprecatedCodes{u"%d"_s, u"%D"_s, u"%n"_s, u"%N"_s, u"%v"_s, u"%m"_s};
+    QStringList args;
+    for (auto &arg : command) {
+        if (arg == u"%i"_s) {
+            if (!iconName.isEmpty())
+                args << u"--icon"_s << iconName;
+        } else if (arg == u"%c"_s) {
+            args << desktop.name;
+        } else if (arg == u"%k"_s) {
+            args << desktop.path;
+        } else if (!deprecatedCodes.contains(arg)) {
+            args << std::move(arg);
+        }
+    }
+    const auto path = entry.value(u"Path"_s).toString();
+    const auto workingDirectory = QDir::isAbsolutePath(path) && QFileInfo(path).isDir() ? path : QString{};
+    return SlicerApplication{slicer.id, slicer.name, executable, args, linuxIcon(iconName, dataDirectories), workingDirectory};
+}
+
+std::optional<QVersionNumber> linuxPackageVersion(QStringView filename, const QStringList &names)
+{
+    static const QRegularExpression platformTags(
+        u"^(?:(?:linux|appimage|(?:ubuntu|ubu)(?:[-_ ]?(?:[0-9]{4}|[0-9]{2}(?:\\.[0-9]{2})?))?"
+        u"|gtk[23]|x86_64|linux64|x64|amd64|arm64|aarch64)(?:[-_ +]+|$))+"_s,
+        QRegularExpression::CaseInsensitiveOption);
+    for (const auto &name : names) {
+        auto suffix = productSuffix(filename, name);
+        if (!suffix)
             continue;
-        QSettings entry(path, QSettings::IniFormat);
-        entry.beginGroup(u"Desktop Entry"_s);
-        if (entry.value(u"Hidden"_s).toBool())
-            continue;
-        auto args = desktopCommand(path);
-        if (args.isEmpty())
-            continue;
-        const auto executable = QStandardPaths::findExecutable(args.takeFirst());
-        if (executable.isEmpty())
-            continue;
-        auto icon = linuxIcon(entry.value(u"Icon"_s).toString());
-        return SlicerApplication{slicer.id, slicer.name, executable, args, icon};
+        while (!suffix->isEmpty() && (suffix->front().isSpace() || suffix->front() == u'-' || suffix->front() == u'_'))
+            *suffix = suffix->sliced(1);
+        const auto platform = platformTags.matchView(*suffix);
+        if (platform.hasMatch())
+            *suffix = suffix->sliced(platform.capturedLength());
+        if (suffix->isEmpty())
+            return QVersionNumber{};
+        const auto version = versionNumber(*suffix);
+        if (!version.isNull())
+            return version;
+    }
+    return std::nullopt;
+}
+
+QString linuxProgramIn(const QDir &install, const Slicer &slicer)
+{
+    auto programs = slicer.executables;
+    if (slicer.id == u"simplify3d"_s)
+        programs.prepend(u"LaunchScript.sh"_s);
+    if (slicer.id == u"chitubox"_s)
+        programs.prepend(u"CHITUBOX_Basic.sh"_s);
+    for (const auto &program : programs) {
+        for (const auto &prefix : {QString{}, u"bin/"_s}) {
+            const auto executable = QStandardPaths::findExecutable(install.filePath(prefix + program));
+            if (!executable.isEmpty())
+                return executable;
+        }
+    }
+    return {};
+}
+
+std::pair<QString, QString> linuxPortableProgram(const Slicer &slicer, const QStringList &names,
+                                                 const std::vector<QFileInfoList> &programs)
+{
+    for (const auto &directory : programs) {
+        QString executable, workingDirectory;
+        QVersionNumber bestVersion;
+        for (const auto &entry : directory) {
+            const auto version = linuxPackageVersion(entry.isDir() ? entry.fileName() : entry.completeBaseName(), names);
+            if (!version || (!executable.isEmpty() && *version <= bestVersion))
+                continue;
+            if (!entry.isDir() && !entry.isExecutable())
+                continue;
+            const auto candidate = entry.isDir() ? linuxProgramIn(QDir(entry.filePath()), slicer) : entry.filePath();
+            if (!candidate.isEmpty()) {
+                executable = candidate;
+                workingDirectory = entry.isDir() ? entry.filePath() : entry.path();
+                bestVersion = *version;
+            }
+        }
+        if (!executable.isEmpty())
+            return {executable, workingDirectory};
+    }
+    return {};
+}
+
+std::optional<SlicerApplication> findLinuxApplication(const Slicer &slicer, const std::vector<LinuxDesktopEntry> &entries,
+                                                      const QStringList &dataDirectories, const std::vector<QFileInfoList> &programs)
+{
+    if (slicer.desktops.isEmpty())
+        return std::nullopt;
+    for (const auto &id : slicer.desktops) {
+        for (const auto &entry : entries) {
+            if (entry.id == id) {
+                if (auto app = linuxAppFromDesktop(slicer, entry, dataDirectories))
+                    return app;
+            }
+        }
+    }
+    QStringList names{slicer.name};
+    for (const auto &bundle : slicer.bundles)
+        names.append(bundle.section(u'/', -1));
+    names << slicer.desktops;
+    for (const auto &entry : entries) {
+        if (productVersion(entry.name, names)) {
+            if (auto app = linuxAppFromDesktop(slicer, entry, dataDirectories))
+                return app;
+        }
     }
     for (const auto &name : slicer.executables) {
         if (slicer.development && name == u"apium-slicer"_s)
@@ -455,11 +651,17 @@ std::optional<SlicerApplication> findLinuxApplication(const Slicer &slicer)
         const auto executable = QStandardPaths::findExecutable(name);
         if (executable.isEmpty())
             continue;
-        auto icon = linuxIcon(slicer.name);
+        auto icon = linuxIcon(slicer.name, dataDirectories);
         if (icon.isNull())
-            icon = linuxIcon(name);
+            icon = linuxIcon(name, dataDirectories);
         return SlicerApplication{slicer.id, slicer.name, executable, {}, icon};
     }
+    names << slicer.executables;
+    if (slicer.development)
+        names.removeAll(u"apium-slicer"_s);
+    const auto [executable, workingDirectory] = linuxPortableProgram(slicer, names, programs);
+    if (!executable.isEmpty())
+        return SlicerApplication{slicer.id, slicer.name, executable, {}, linuxIcon(slicer.name, dataDirectories), workingDirectory};
     return std::nullopt;
 }
 #endif
@@ -468,17 +670,30 @@ std::optional<SlicerApplication> findLinuxApplication(const Slicer &slicer)
 std::vector<SlicerApplication> installedSlicers()
 {
     std::vector<SlicerApplication> result;
-#if defined(Q_OS_WIN)
+#if defined(Q_OS_MACOS)
+    const auto directories = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
+#elif defined(Q_OS_WIN)
     const auto menus = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
     const auto shortcuts = windowsShortcuts(menus);
     const auto registrations = windowsRegistrations();
+#elif defined(Q_OS_LINUX)
+    const auto dataDirectories = linuxDataDirectories();
+    const auto desktopEntries = linuxDesktopEntries(dataDirectories);
+    const QDir home = QDir::home();
+    const QStringList portableDirectories{home.filePath(u"Applications"_s), home.filePath(u"AppImages"_s),
+        home.filePath(u".local/bin"_s), home.filePath(u".local/opt"_s), u"/opt"_s, u"/usr/local/bin"_s, u"/usr/share"_s};
+    std::vector<QFileInfoList> portablePrograms;
+    for (const auto &directory : portableDirectories) {
+        portablePrograms.push_back(QDir(directory).entryInfoList({u"*.AppImage"_s},
+            QDir::Dirs | QDir::AllDirs | QDir::Files | QDir::NoDotAndDotDot));
+    }
 #endif
     for (const auto &slicer : slicers) {
         if (!result.empty() && result.back().id == slicer.id)
             continue;  // The Apium development build precedes the release.
         std::optional<SlicerApplication> app;
 #if defined(Q_OS_MACOS)
-        const auto bundle = findBundle(slicer);
+        const auto bundle = findBundle(slicer, directories);
         if (!bundle.isEmpty())
             app = SlicerApplication{slicer.id, slicer.name, u"/usr/bin/open"_s, {u"-a"_s, bundle}, nativeIcon(bundle)};
 #elif defined(Q_OS_WIN)
@@ -486,7 +701,7 @@ std::vector<SlicerApplication> installedSlicers()
         if (!executable.isEmpty())
             app = SlicerApplication{slicer.id, slicer.name, executable, {}, nativeIcon(executable)};
 #elif defined(Q_OS_LINUX)
-        app = findLinuxApplication(slicer);
+        app = findLinuxApplication(slicer, desktopEntries, dataDirectories, portablePrograms);
 #endif
         if (!app)
             continue;
@@ -499,19 +714,23 @@ std::vector<SlicerApplication> installedSlicers()
 
 bool SlicerApplication::open(const QString &model) const
 {
+    const QFileInfo file(model);
+    if (!file.isFile())
+        return false;
+    const auto path = file.absoluteFilePath();
     auto args = arguments;
     bool placed = false;
     for (auto &argument : args) {
         if (argument == u"%f"_s || argument == u"%F"_s) {
-            argument = model;
+            argument = path;
             placed = true;
         } else if (argument == u"%u"_s || argument == u"%U"_s) {
-            argument = QUrl::fromLocalFile(model).toString();
+            argument = QUrl::fromLocalFile(path).toString();
             placed = true;
         }
     }
     if (!placed)
-        args.push_back(model);
-    return QFileInfo(model).isFile() && QProcess::startDetached(executable, args);
+        args.push_back(path);
+    return QProcess::startDetached(executable, args, workingDirectory);
 }
 }

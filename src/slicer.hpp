@@ -10,6 +10,7 @@ struct SlicerApplication {
     QString id, name, executable;
     QStringList arguments;
     QIcon icon;
+    QString workingDirectory{};
 
     bool open(const QString &model) const;
 };
