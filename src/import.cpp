@@ -20,6 +20,7 @@
 #include <assimp/DefaultIOSystem.h>
 #include <assimp/Importer.hpp>
 #include <assimp/ProgressHandler.hpp>
+#include <assimp/commonMetaData.h>
 #include <assimp/config.h>
 #include <assimp/postprocess.h>
 #include <assimp/scene.h>
@@ -540,6 +541,8 @@ void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFor
         throw std::runtime_error("Asset import failed");
 
     const bool linearColor = format == ModelFormat::Gltf;
+    const auto assetVersion = metadata(*asset, AI_METADATA_SOURCE_FORMAT_VERSION, aiString{});
+    const bool gltf2 = linearColor && assetVersion.C_Str()[0] == '2';
     const auto encode = [&](float value) {
         if (!linearColor || value <= 0)
             return channel(value);
@@ -565,7 +568,22 @@ void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFor
             ? asset->mMaterials[source.mMaterialIndex] : nullptr;
         const bool hasColor = material && (material->Get(AI_MATKEY_BASE_COLOR, base) == AI_SUCCESS
             || material->Get(AI_MATKEY_COLOR_DIFFUSE, base) == AI_SUCCESS);
-        const auto uniform = hasColor ? color(base, {1,1,1,1}) : fallbackColor;
+        auto uniform = hasColor ? color(base, {1,1,1,1}) : fallbackColor;
+        if (hasColor) {
+            // Assimp adds a material when the source has none. Keep its RGB for exports.
+            const bool implicit = format == ModelFormat::Off
+                || (gltf2 && source.mMaterialIndex == asset->mNumMaterials - 1)
+                || (format == ModelFormat::Fbx && material->mNumProperties == 2
+                    && material->GetName() == aiString(AI_DEFAULT_MATERIAL_NAME));
+            aiColor3D ambient, specular;
+            const auto white = aiColor3D(1,1,1);
+            const bool implicitPly = format == ModelFormat::Ply && asset->mNumMaterials == 1
+                && material->mNumProperties == 5 && base == aiColor4D(1,1,1,1)
+                && material->Get(AI_MATKEY_COLOR_AMBIENT, ambient) == AI_SUCCESS && ambient == white
+                && material->Get(AI_MATKEY_COLOR_SPECULAR, specular) == AI_SUCCESS && specular == white;
+            if (implicit || implicitPly)
+                uniform &= 0x00ffffff;
+        }
         const bool hasVertexColors = source.HasVertexColors(0);
         for (unsigned i = 0; i < source.mNumVertices && !*cancel; ++i) {
             const auto &p = source.mVertices[i];

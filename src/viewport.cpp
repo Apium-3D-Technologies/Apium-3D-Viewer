@@ -59,7 +59,6 @@ QVector2D projectionHalfExtents(QRect rect, float zoom)
     const float half = 1.0f / (0.88f * zoom);
     return {half * std::max(1.0f, aspect), half * std::max(1.0f, 1 / aspect)};
 }
-const QVector3D defaultLight = QVector3D(-0.35f, -0.45f, 0.82f).normalized();
 constexpr int solidPass = 0;
 constexpr int xrayPass = 1;
 constexpr int wirePass = 2;
@@ -77,6 +76,7 @@ struct alignas(16) Uniform {
     float plane[4];
     float tint[4];
     float options[4];
+    float surface[4];
 };
 
 QShader shader(const QString &name)
@@ -500,6 +500,7 @@ void Viewport::setLinked(bool enabled)
     update();
 }
 void Viewport::setColors(const ui::Colors &colors) { colors_ = colors; update(); }
+void Viewport::setDefaultSurfaceColor(QColor color) { defaultSurfaceColor_ = color; update(); }
 void Viewport::setInstances(int side, std::shared_ptr<const InstanceMask> visibility,
                             std::shared_ptr<const InstanceMask> selection)
 {
@@ -1009,20 +1010,21 @@ void Viewport::render(QRhiCommandBuffer *commands)
         auto &scene = g.scene(view.scene, *updates);
         uploadMs[side] = scene.uploadMs;
         const auto vp = g.rhi->clipSpaceCorrMatrix() * viewProjection(side, paneRect(side));
-        const auto light = view.camera.rotation.rotatedVector(defaultLight);
-        const auto direction = view.camera.rotation.rotatedVector(defaultView);
+        const auto axes = screenAxes(view.camera.rotation);
+        const auto light = (-0.62f * axes.right + 0.68f * axes.up + 0.39f * axes.towardViewer).normalized();
         const auto uniforms = [&](const QMatrix4x4 &world, bool lit, bool clippable, float opacity, QVector3D tint) {
             Uniform result{};
             const auto mvp = vp * world;
             std::copy_n(mvp.constData(), 16, result.mvp);
             std::copy_n(world.constData(), 16, result.world);
             vector(result.light, light, 0);
-            vector(result.view, direction, 0);
+            vector(result.view, axes.towardViewer, 0);
             if (clippable && view.clip)
                 vector(result.plane, view.clip->normal, -QVector3D::dotProduct(view.clip->normal, view.clip->point));
             vector(result.tint, tint, opacity);
             result.options[0] = lit ? 1.0f : 0.0f;
             result.options[1] = view.radius * 1e-6f;
+            vector(result.surface, rgbVector(defaultSurfaceColor_), 0);
             return result;
         };
         for (std::size_t n = 0; n < view.scene->instances.size(); ++n) {
@@ -1034,7 +1036,8 @@ void Viewport::render(QRhiCommandBuffer *commands)
                 continue;
             visible[side] = true;
             const bool xray = display_ == Display::Xray;
-            const auto color = view.selection && visibleInstance(view.selection.get(), n) ? rgbVector(colors_.active) : QVector3D(-1, 0, 0);
+            const auto color = !split_ && view.selection && visibleInstance(view.selection.get(), n)
+                ? rgbVector(colors_.active) : QVector3D(-1, 0, 0);
             draws.push_back({&mesh, nullptr, xray ? xrayPass : solidPass, side, mesh.indices, 0, false,
                 uniforms(instance.transform, true, true, xray ? 0.25f : 1.0f, color)});
         }

@@ -39,6 +39,7 @@ public:
     void setSplit(bool enabled);
     void setLinked(bool enabled);
     void setColors(const ui::Colors &colors);
+    void setDefaultSurfaceColor(QColor color);
     void setInstances(int side, std::shared_ptr<const InstanceMask> visibility,
                       std::shared_ptr<const InstanceMask> selection);
     void orient(int side, QVector3D towardViewer, bool animated = false);
@@ -121,6 +122,7 @@ private:
     float spaceMouseZoomSpeed_ = spaceMouseZoomAt100Percent;
     bool legacySpaceMouse_ = false;
     ui::Colors colors_ = ui::dark;
+    QColor defaultSurfaceColor_ = ui::accent;
     Display display_ = Display::Solid;
     int active_ = 0;
     bool split_ = false;

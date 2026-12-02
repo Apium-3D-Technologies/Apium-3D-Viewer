@@ -14,6 +14,7 @@ layout(std140, binding = 0) uniform Scene {
     vec4 plane;
     vec4 tint;
     vec4 options;
+    vec4 surface;
 } scene;
 
 void main() {

@@ -12,15 +12,21 @@ layout(std140, binding = 0) uniform Scene {
     vec4 plane;
     vec4 tint;
     vec4 options;
+    vec4 surface;
 } scene;
 
 void main() {
     vec3 shadeColor = scene.tint.x < 0.0 ? modelColor : scene.tint.rgb;
     if (scene.options.x > 0.5) {
         vec3 normal = normalize(cross(dFdx(worldPosition), dFdy(worldPosition)));
-        float shade = clamp(0.41 + 0.62 * abs(dot(normal, scene.light.xyz))
-                            + 0.15 * abs(dot(normal, scene.view.xyz)), 0.18, 1.0);
-        shadeColor *= shade;
+        if (dot(normal, scene.view.xyz) < 0.0)
+            normal = -normal;
+        float facing = max(dot(normal, scene.view.xyz), 0.0);
+        float key = max(dot(normal, scene.light.xyz), 0.0);
+        float shade = 0.38 + 0.17 * facing + 0.45 * key;
+        vec3 halfway = normalize(scene.light.xyz + scene.view.xyz);
+        float sheen = 0.09 * pow(max(dot(normal, halfway), 0.0), 16.0);
+        shadeColor = mix(shadeColor * shade, vec3(1.0), sheen);
     }
     if (dot(scene.plane, vec4(worldPosition, 1.0)) > scene.options.y)
         discard;

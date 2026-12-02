@@ -15,7 +15,8 @@
 
 namespace apium {
 
-constexpr std::uint32_t fallbackColor = 0xffc7bfb6;
+// Imported colors have an opaque high byte. A zero high byte marks uncolored vertices.
+constexpr std::uint32_t fallbackColor = 0x00c7bfb6;
 using Index = std::uint32_t;
 using InstanceMask = std::vector<std::uint8_t>;
 inline bool visibleInstance(const InstanceMask *mask, std::size_t index)

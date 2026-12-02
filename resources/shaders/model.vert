@@ -13,6 +13,7 @@ layout(std140, binding = 0) uniform Scene {
     vec4 plane;
     vec4 tint;
     vec4 options;
+    vec4 surface;
 } scene;
 
 void main() {
@@ -20,5 +21,5 @@ void main() {
     if (scene.options.x < 0.5)
         gl_Position.z -= 0.00001 * gl_Position.w;
     worldPosition = (scene.world * vec4(position, 1.0)).xyz;
-    modelColor = color.rgb;
+    modelColor = mix(scene.surface.rgb, color.rgb, color.a);
 }
