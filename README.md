@@ -26,7 +26,7 @@ Preview CAD and mesh files on Windows, macOS, and Linux. Check dimensions and re
 | `.fbx`, `.dae`, `.gltf`, `.glb` | Static meshes and basic colors. No textures and animations. |
 | `.ply` | Meshes with faces. Point clouds are unsupported. |
 | `.step`, `.stp`, `.iges`, `.igs`, `.brep` | CAD geometry |
-| _`.sat`, `.sab`, `.f3d`_ | *Limited support* |
+| _`.sat`, `.sab`, `.f3d`_ | Limited support only |
 
 
 ## Build
