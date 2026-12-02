@@ -70,10 +70,10 @@ jobs:
         if: matrix.os == 'windows'
         shell: cmd
         run: |
-          python scripts\cmake-tool.py cmake -P scripts\setup.cmake
-          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --preset windows-release -DBUILD_TESTING=OFF -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }}
-          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --build --preset windows-release --target apium-3d-viewer
-          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --install out\build\windows-release --prefix "%GITHUB_WORKSPACE%\dist\apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}"
+          python scripts\cmake-tool.py cmake -P scripts\setup.cmake || exit /b 1
+          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --preset windows-release -DBUILD_TESTING=OFF -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} -DVCPKG_INSTALL_OPTIONS=${{ matrix.arch == 'arm64' && '--allow-unsupported' || '' }} || exit /b 1
+          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --build --preset windows-release --target apium-3d-viewer || exit /b 1
+          call scripts\msvc.cmd python scripts\cmake-tool.py cmake --install out\build\windows-release --prefix "%GITHUB_WORKSPACE%\dist\apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}" || exit /b 1
       - name: Configure and build on macOS or Linux
         if: matrix.os != 'windows'
         shell: bash
@@ -83,6 +83,7 @@ jobs:
           set -euo pipefail
           python3 scripts/cmake-tool.py cmake -P scripts/setup.cmake
           options=(-DBUILD_TESTING=OFF -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }})
+          if [ "${{ matrix.arch }}" = arm64 ] && [ "${{ matrix.os }}" = linux ]; then options+=(-DVCPKG_INSTALL_OPTIONS=--allow-unsupported); fi
           if [ -n "$OSX_ARCH" ]; then options+=(-DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH"); fi
           python3 scripts/cmake-tool.py cmake --preset ${{ matrix.os }}-release "${options[@]}"
           python3 scripts/cmake-tool.py cmake --build --preset ${{ matrix.os }}-release --target apium-3d-viewer
