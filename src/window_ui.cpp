@@ -153,9 +153,8 @@ protected:
         QPainter painter(this);
         painter.setRenderHint(QPainter::Antialiasing);
         const auto border = palette().color(QPalette::Mid);
-        const auto focus = palette().color(QPalette::WindowText);
         const QRectF track = QRectF(rect()).adjusted(2, 2, -2, -2);
-        painter.setPen(hasFocus() ? focus : isChecked() ? ui::accent : border);
+        painter.setPen(isChecked() ? ui::accent : border);
         painter.setBrush(isChecked() ? ui::accent : border);
         painter.drawRoundedRect(track, track.height() / 2, track.height() / 2);
         const qreal diameter = track.height() - 6;
