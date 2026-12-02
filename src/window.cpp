@@ -185,7 +185,7 @@ void ViewerWindow::buildUi()
 
     new QShortcut(QKeySequence::Open, this, [this] { chooseFile(view_->activeSide()); });
     new QShortcut(QKeySequence(Qt::Key_F), this, [this] {
-        if (!settingsOpen_)
+        if (!settingsOpen_ && hasVisibleModel())
             view_->fit(view_->activeSide());
     });
     const std::array views{
@@ -197,7 +197,7 @@ void ViewerWindow::buildUi()
         auto *shortcut = new QShortcut(this);
         shortcut->setKeys({QKeySequence(key), QKeySequence(QKeyCombination(Qt::KeypadModifier, key))});
         connect(shortcut, &QShortcut::activated, this, [this, direction = views[i]] {
-            if (settingsOpen_)
+            if (settingsOpen_ || !hasVisibleModel())
                 return;
             if (direction.isNull())
                 view_->fit(view_->activeSide(), true);
@@ -691,6 +691,11 @@ void ViewerWindow::applyRefinement(int side)
         applyLoad(side, doc.modelLoad, {std::move(doc.refinement)});
 }
 
+bool ViewerWindow::hasVisibleModel() const
+{
+    return documents_[0].scene || (split_ && documents_[1].scene);
+}
+
 void ViewerWindow::setSplit(bool value)
 {
     if (split_ == value)
@@ -702,6 +707,8 @@ void ViewerWindow::setSplit(bool value)
     view_->setSplit(value);
     if (!value)
         applyRefinement(1);
+    if (!hasVisibleModel() && (panel_ != Panel::None || pick_ != Pick::None))
+        setPanel(Panel::None);
     updateMeasureLines(1);
     updateRenderResolution();
     refreshUi();

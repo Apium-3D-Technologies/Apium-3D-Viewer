@@ -540,7 +540,15 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
 {
     auto &compare = control<QToolButton>(window, "compareTool");
     auto &exportTool = control<QToolButton>(window, "exportTool");
-    check(!exportTool.isEnabled(), "export requires an active model");
+    const auto checkEmptyTools = [&] {
+        check(compare.isEnabled() && control<QToolButton>(window, "settingsTool").isEnabled(),
+              "Compare and Settings are available without a model");
+        for (const auto *name : {"sectionTool", "statsTool", "measureTool", "alignTool", "exportTool",
+                                 "solidDisplay", "meshDisplay", "xrayDisplay", "unitBadge", "slicerOverflow"})
+            check(!control<QToolButton>(window, name).isEnabled(), name);
+        check(control<QWidget>(window, "orientationCube").isHidden(), "the orientation cube requires a model");
+    };
+    checkEmptyTools();
     for (const auto *name : {"settingsTool", "sectionTool", "compareTool", "statsTool", "measureTool", "alignTool",
                              "solidDisplay", "meshDisplay", "xrayDisplay"}) {
         auto &tool = control<QToolButton>(window, name);
@@ -671,7 +679,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(settingsClose.accessibleName() == QStringLiteral("Close settings") && !settingsClose.icon().isNull()
               && !window.findChild<QToolButton *>(QStringLiteral("settingsOk")),
           "settings has a named close icon and requires no confirmation");
-    check(openModel.focusPolicy() == Qt::TabFocus, "open model uses keyboard focus");
+    check(openModel.isEnabled() && openModel.focusPolicy() == Qt::TabFocus,
+          "the empty pane can open a model using keyboard focus");
     auto &tooltip = control<QLabel>(window, "overlayTooltip");
     const auto cursor = settingsTool.mapToGlobal(settingsTool.rect().center());
     QHelpEvent help(QEvent::ToolTip, settingsTool.rect().center(), cursor);
@@ -763,6 +772,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
 
     compare.click();
     check(control<QWidget>(window, "openModelB").isVisible(), "manual compare has an empty B slot");
+    checkEmptyTools();
     window.resize(600, 390);
     settle();
     checkLayout(window);
@@ -771,20 +781,23 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(emptyA.width() < desktopCard.width() && emptyB.width() < desktopCard.width(),
           "compare cards use their own pane sizes");
     measureTool.click();
-    check(control<QWidget>(window, "measureInspector").height() > 45
-          && control<QWidget>(window, "measureInspectorB").height() > 45,
-          "both inspectors are available while Compare panes are empty");
-    checkLayout(window);
-    measureTool.click();
+    sectionTool.click();
+    check(!measureTool.isChecked() && !measurePanel.isVisible()
+          && !control<QWidget>(window, "measurePanelB").isVisible() && !sectionTool.isChecked(),
+          "model inspectors stay closed while both Compare panes are empty");
     settingsTool.click();
     checkLayout(window);
     check(control<QWidget>(window, "placeholderB").geometry() == emptyB && emptyCard.geometry() == emptyA,
           "Settings leaves both stacked drop cards in place");
     settingsClose.click();
-    sectionTool.click();
     drop(viewport, 0, {paths[0]});
-    check(!selectSectionA.isEnabled() && !selectSectionB.isEnabled(), "Section waits while a pane loads");
+    checkEmptyTools();
     waitFor([&] { return partsA.isVisible(); }, "load only A in Compare");
+    check(sectionTool.isEnabled() && measureTool.isEnabled() && control<QToolButton>(window, "statsTool").isEnabled()
+              && control<QToolButton>(window, "meshDisplay").isEnabled()
+              && control<QWidget>(window, "orientationCube").isVisible(),
+          "model tools are available when one Compare pane has a model");
+    sectionTool.click();
     auto &offsetA = control<QSlider>(window, "sectionOffset");
     check(selectSectionA.isChecked() && !selectSectionB.isEnabled() && offsetA.value() == 500,
           "Section enables only the loaded pane and initializes the offset at 50 percent");
@@ -1959,6 +1972,25 @@ int main(int argc, char **argv)
             check(option && !option->isChecked() && tool && tool->isHidden(),
                   "deselected slicers stay hidden in a new viewer");
         }
+        auto *viewport = dynamic_cast<Viewport *>(&control<QWidget>(restarted, "viewport"));
+        check(viewport != nullptr, "viewport");
+        if (!native)
+            viewport->setApi(QRhiWidget::Api::Null);
+        restarted.show();
+        auto &compare = control<QToolButton>(restarted, "compareTool");
+        auto &measure = control<QToolButton>(restarted, "measureTool");
+        auto &measurePanel = control<QWidget>(restarted, "measurePanel");
+        compare.click();
+        drop(*viewport, 1, {paths[1]});
+        waitFor([&] { return measure.isEnabled(); }, "a model in B enables the shared tools");
+        measure.click();
+        check(measure.isChecked() && measurePanel.isVisible(), "Measure opens when only B has a model");
+        compare.click();
+        check(compare.isEnabled() && !measure.isEnabled() && !measure.isChecked() && !measurePanel.isVisible()
+                  && control<QWidget>(restarted, "orientationCube").isHidden(),
+              "closing Compare disables model tools when the remaining pane is empty");
+        compare.click();
+        check(measure.isEnabled() && !measure.isChecked(), "reopening Compare makes B available for a new tool action");
     } catch (const std::exception &error) {
         std::cerr << error.what() << '\n';
         return 1;

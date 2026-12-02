@@ -1879,6 +1879,8 @@ void ViewerWindow::refreshUi()
     for (int side : {0, 1})
         updateFaceTargets(side);
     const int side = view_->activeSide();
+    const bool hasModel = hasVisibleModel();
+    cube_->setVisible(hasModel);
     cube_->setSectionPicking(pickFor(side) == Pick::Section);
     const auto &doc = documents_[side];
     syncingUi_ = true;
@@ -1890,6 +1892,8 @@ void ViewerWindow::refreshUi()
     const auto modelReady = [this](int pane) {
         return documents_[pane].scene && !documents_[pane].loading;
     };
+    for (const int index : {1, 3, 4})
+        tools_[index]->setEnabled(hasModel);
     tools_[5]->setEnabled(pick_ == Pick::Align || modelReady(0) || (split_ && modelReady(1)));
     tools_[6]->setEnabled(exportPending || canUseModel(0, {}) || (split_ && canUseModel(1, {})));
     for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
@@ -1903,8 +1907,10 @@ void ViewerWindow::refreshUi()
     theme_->setCurrentIndex(int(themeMode_));
     locale_->setCurrentIndex(std::max(0, locale_->findData(language_)));
     defaultDisplayControl_->setCurrentIndex(int(defaultDisplay_));
-    for (std::size_t i = 0; i < displayModes_.size(); ++i)
+    for (std::size_t i = 0; i < displayModes_.size(); ++i) {
         displayModes_[i]->setChecked(i == std::size_t(view_->display()));
+        displayModes_[i]->setEnabled(hasModel);
+    }
     assumedUnit_->setCurrentIndex(std::max(0, assumedUnit_->findData(defaultUnit_)));
     resolutionControl_->setCurrentIndex(resolutionControl_->findData(int(resolution_)));
     decimals_->setCurrentIndex(decimalPlaces_);

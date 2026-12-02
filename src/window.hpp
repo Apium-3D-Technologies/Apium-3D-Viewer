@@ -217,6 +217,7 @@ private:
     std::array<PaneUi, 2> panes_;
 
     void buildOverlays();
+    bool hasVisibleModel() const;
     const SlicerApplication *slicerById(const QString &id) const;
     void chooseSlicer();
     void addSlicerControls(const SlicerApplication &app);
