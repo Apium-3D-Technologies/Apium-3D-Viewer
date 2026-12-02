@@ -48,6 +48,14 @@
         <translation>Résolution</translation>
     </message>
     <message>
+        <source>Low</source>
+        <translation>Basse</translation>
+    </message>
+    <message>
+        <source>Extra High</source>
+        <translation>Très élevée</translation>
+    </message>
+    <message>
         <source>Adaptive</source>
         <translation>Adaptative</translation>
     </message>

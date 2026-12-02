@@ -48,6 +48,14 @@
         <translation>分辨率</translation>
     </message>
     <message>
+        <source>Low</source>
+        <translation>低</translation>
+    </message>
+    <message>
+        <source>Extra High</source>
+        <translation>超高</translation>
+    </message>
+    <message>
         <source>Adaptive</source>
         <translation>自适应</translation>
     </message>

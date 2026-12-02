@@ -224,6 +224,14 @@
             <translation>एक्स-रे</translation>
         </message>
         <message>
+            <source>Low</source>
+            <translation>कम</translation>
+        </message>
+        <message>
+            <source>Extra High</source>
+            <translation>बहुत उच्च</translation>
+        </message>
+        <message>
             <source>Adaptive</source>
             <translation>अनुकूली</translation>
         </message>

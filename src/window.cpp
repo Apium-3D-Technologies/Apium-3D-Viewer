@@ -102,7 +102,8 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
     setAcceptDrops(true);
     workers_.setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 2, 2, 4));
     defaultUnit_ = settings_.value(QStringLiteral("defaultUnit")).toString();
-    resolution_ = Resolution(std::clamp(settings_.value(QStringLiteral("resolution"), 0).toInt(), 0, 2));
+    resolution_ = Resolution(std::clamp(settings_.value(QStringLiteral("resolution"), 0).toInt(),
+                                        int(Resolution::Adaptive), int(Resolution::ExtraHigh)));
     decimalPlaces_ = std::clamp(settings_.value(QStringLiteral("decimalPlaces"), 3).toInt(), 0, maxDecimalPlaces);
     defaultDisplay_ = Display(std::clamp(settings_.value(QStringLiteral("displayMode"), 0).toInt(), 0, 2));
     const auto surfaceColor = QColor::fromString(settings_.value(QStringLiteral("defaultSurfaceColor")).toString());
@@ -509,7 +510,7 @@ void ViewerWindow::open(int side, const QString &path)
     updateMeasureLines(side);
     refreshUi();
     refreshDimensions();
-    const bool previewCad = resolution_ != Resolution::High;
+    const bool previewCad = resolution_ != Resolution::High && resolution_ != Resolution::ExtraHigh;
     workers_.start([this, side, token, path = doc.pendingPath, previewCad] {
         loadModel(path, token, [this, side, token](LoadResult result) {
             if (!*token)
@@ -604,7 +605,13 @@ void ViewerWindow::updateRenderResolution()
     constexpr float mediumScale = 0.75f;
     if (resolution_ != Resolution::Adaptive) {
         resolutionTimer_.stop();
-        view_->setRenderScale(resolution_ == Resolution::Medium ? mediumScale : 1.0f);
+        switch (resolution_) {
+        case Resolution::Low: view_->setRenderScale(0.5f); break;
+        case Resolution::Medium: view_->setRenderScale(mediumScale); break;
+        case Resolution::High: view_->setRenderScale(1.0f); break;
+        case Resolution::ExtraHigh: view_->setRenderScale(1.5f); break;
+        case Resolution::Adaptive: break;
+        }
         return;
     }
 

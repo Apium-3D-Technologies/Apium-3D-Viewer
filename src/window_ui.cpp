@@ -679,7 +679,9 @@ void ViewerWindow::buildOverlays()
     locale_->addItem(QStringLiteral("العربية"), QStringLiteral("ar"));
     locale_->addItem(QString(), QStringLiteral("system"));
     defaultDisplayControl_->addItems({QString(), QString(), QString()});
-    resolutionControl_->addItems({QString(), QString(), QString()});
+    for (const auto mode : {Resolution::Adaptive, Resolution::Low, Resolution::Medium,
+                            Resolution::High, Resolution::ExtraHigh})
+        resolutionControl_->addItem({}, int(mode));
     for (int places = 0; places <= maxDecimalPlaces; ++places)
         decimals_->addItem(QString::number(places));
     for (const auto &unit : units)
@@ -726,8 +728,9 @@ void ViewerWindow::buildOverlays()
     });
     connect(resolutionControl_, &QComboBox::currentIndexChanged, this, [this](int at) {
         if (!syncingUi_ && at >= 0) {
-            resolution_ = Resolution(at);
-            settings_.setValue(QStringLiteral("resolution"), at);
+            const int mode = resolutionControl_->itemData(at).toInt();
+            resolution_ = Resolution(mode);
+            settings_.setValue(QStringLiteral("resolution"), mode);
             updateRenderResolution();
         }
     });
@@ -1239,9 +1242,11 @@ void ViewerWindow::translateUi()
         defaultDisplayControl_->setItemText(int(i), displayNames[i]);
         caption(displayModes_[i], displayNames[i]);
     }
-    resolutionControl_->setItemText(0, tr("Adaptive"));
-    resolutionControl_->setItemText(1, tr("Medium"));
-    resolutionControl_->setItemText(2, tr("High"));
+    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::Adaptive)), tr("Adaptive"));
+    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::Low)), tr("Low"));
+    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::Medium)), tr("Medium"));
+    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::High)), tr("High"));
+    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::ExtraHigh)), tr("Extra High"));
     for (int places = 0; places <= maxDecimalPlaces; ++places)
         decimals_->setItemText(places, QLocale().toString(places));
     const std::array labels{tr("Bounding box"), tr("Box diagonal"), tr("Area"), tr("Volume"), tr("Visible parts"),
@@ -1792,7 +1797,7 @@ void ViewerWindow::refreshUi()
     for (std::size_t i = 0; i < displayModes_.size(); ++i)
         displayModes_[i]->setChecked(i == std::size_t(view_->display()));
     assumedUnit_->setCurrentIndex(std::max(0, assumedUnit_->findData(defaultUnit_)));
-    resolutionControl_->setCurrentIndex(int(resolution_));
+    resolutionControl_->setCurrentIndex(resolutionControl_->findData(int(resolution_)));
     decimals_->setCurrentIndex(decimalPlaces_);
     linked_->setChecked(settings_.value(QStringLiteral("linkedCameras"), true).toBool());
     for (int pane = 0; pane < 2; ++pane) {

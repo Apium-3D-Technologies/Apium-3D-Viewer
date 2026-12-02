@@ -138,10 +138,11 @@ if(BUILD_TESTING)
     target_link_libraries(apium-viewer-tests PRIVATE apium_viewer lib3mf::lib3mf TKPrim)
     add_test(NAME viewer COMMAND apium-viewer-tests -platform minimal)
     add_test(NAME viewer-surface COMMAND apium-viewer-tests -platform minimal --surface)
+    add_test(NAME viewer-resolution COMMAND apium-viewer-tests -platform minimal --resolution)
     if(WIN32 AND TARGET Qt6::QMinimalIntegrationPlugin)
         get_target_property(qminimal_type Qt6::QMinimalIntegrationPlugin TYPE)
         if(qminimal_type STREQUAL "MODULE_LIBRARY")
-            set_tests_properties(viewer viewer-surface PROPERTIES
+            set_tests_properties(viewer viewer-surface viewer-resolution PROPERTIES
                 ENVIRONMENT "QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QMinimalIntegrationPlugin>")
         endif()
     endif()

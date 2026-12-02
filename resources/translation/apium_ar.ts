@@ -224,6 +224,14 @@
             <translation>أشعة سينية</translation>
         </message>
         <message>
+            <source>Low</source>
+            <translation>منخفضة</translation>
+        </message>
+        <message>
+            <source>Extra High</source>
+            <translation>عالية جدًا</translation>
+        </message>
+        <message>
             <source>Adaptive</source>
             <translation>تكيّفي</translation>
         </message>

@@ -51,7 +51,8 @@ protected:
 private:
     enum class Panel { None, Section, Measure, Stats };
     enum class Pick { None, Section, Align, Measure, Model };
-    enum class Resolution { Adaptive, Medium, High };
+    // The values are stored in settings independently of the dropdown order.
+    enum class Resolution { Adaptive = 0, Medium = 1, High = 2, Low = 3, ExtraHigh = 4 };
     enum class Theme { Dark, Light, System };
     struct ModelAction {
         QString slicerId;

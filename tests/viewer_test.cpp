@@ -373,6 +373,60 @@ void checkAngleCorner(ViewerWindow &window, Viewport &viewport, int side, bool n
     check(stroke, "the native angle arc follows the corner between the two selected edges");
 }
 
+void checkResolutionSettings(ViewerWindow &window, Viewport &viewport)
+{
+    auto &resolution = control<QComboBox>(window, "resolutionSetting");
+    check(resolution.count() == 5 && resolution.currentText() == QStringLiteral("Adaptive"),
+          "Adaptive remains the default among the five resolution presets");
+    const std::array presets{
+        std::tuple{"Low", 3, 0.5f},
+        std::tuple{"Medium", 1, 0.75f},
+        std::tuple{"High", 2, 1.0f},
+        std::tuple{"Extra High", 4, 1.5f}
+    };
+    for (std::size_t n = 0; n < presets.size(); ++n) {
+        const auto [name, setting, scale] = presets[n];
+        resolution.setCurrentIndex(int(n) + 1);
+        const auto pixels = viewport.size() * (viewport.devicePixelRatioF() * scale);
+        check(resolution.currentText() == QString::fromLatin1(name)
+                  && viewport.renderScale() == scale
+                  && (scale == 1.0f ? viewport.fixedColorBufferSize().isEmpty() : viewport.fixedColorBufferSize() == pixels)
+                  && QSettings().value(QStringLiteral("resolution")).toInt() == setting,
+              "each resolution preset uses the expected buffer size and persisted value");
+    }
+    resolution.setCurrentIndex(resolution.findText(QStringLiteral("High")));
+    resolution.setCurrentIndex(0);
+}
+
+void exerciseResolution(QElapsedTimer timer, bool native)
+{
+    QSettings().setValue(QStringLiteral("languageMode"), QStringLiteral("en"));
+    {
+        ViewerWindow window(timer, {});
+        auto *viewport = dynamic_cast<Viewport *>(window.findChild<QWidget *>(QStringLiteral("viewport")));
+        check(viewport != nullptr, "viewport");
+        if (!native)
+            viewport->setApi(QRhiWidget::Api::Null);
+        window.show();
+        settle();
+        checkResolutionSettings(window, *viewport);
+        auto &resolution = control<QComboBox>(window, "resolutionSetting");
+        resolution.setCurrentIndex(resolution.findText(QStringLiteral("Extra High")));
+        if (native)
+            check(viewport->grabFramebuffer().size() == viewport->fixedColorBufferSize(),
+                  "Extra High renders to the supersampled buffer");
+    }
+    ViewerWindow restarted(timer, {});
+    check(control<QComboBox>(restarted, "resolutionSetting").currentText() == QStringLiteral("Extra High"),
+          "a new viewer restores the saved Extra High resolution");
+    for (const auto &[setting, label] : {std::pair{1, "Medium"}, std::pair{2, "High"}}) {
+        QSettings().setValue(QStringLiteral("resolution"), setting);
+        ViewerWindow previous(timer, {});
+        check(control<QComboBox>(previous, "resolutionSetting").currentText() == QString::fromLatin1(label),
+              "previously stored resolution values still select the same preset");
+    }
+}
+
 void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths, bool native, bool measurementOnly)
 {
     auto &compare = control<QToolButton>(window, "compareTool");
@@ -1285,6 +1339,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(decimals.currentIndex() == 3, "three decimal places by default");
     decimals.setCurrentIndex(2);
     check(QSettings().value(QStringLiteral("decimalPlaces")).toInt() == 2, "decimal precision is persisted");
+    checkResolutionSettings(window, viewport);
     viewport.activate(0);
     check(unit.text() == QStringLiteral("—"), "OBJ starts unitless");
     const auto unitCombo = std::ranges::find_if(combos, [](const QComboBox *combo) {
@@ -1663,6 +1718,10 @@ int main(int argc, char **argv)
         timer.start();
         const bool native = app.platformName() != QStringLiteral("minimal");
         const auto args = app.arguments();
+        if (args.contains(QStringLiteral("--resolution"))) {
+            exerciseResolution(timer, native);
+            return 0;
+        }
         const auto performance = args.indexOf(QStringLiteral("--measurement-performance"));
         if (performance >= 0) {
             check(performance + 1 < args.size(), "provide the model fixture directory");
