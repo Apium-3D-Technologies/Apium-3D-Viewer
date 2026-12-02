@@ -15,6 +15,7 @@ Preview CAD and mesh files on Windows, macOS, and Linux. Check dimensions and re
 - Export to common mesh formats or STEP for CAD models.
 - Open files in supported slicers.
 - Support for SpaceMouse navigation (including legacy versions).
+- Translation: 🇬🇧 English · 🇩🇪 German · 🇨🇳 Simplified Chinese · 🇮🇳 Hindi · 🇪🇸 Spanish · 🇫🇷 French · 🇸🇦 Arabic.
 
 
 ## Supported File Formats
