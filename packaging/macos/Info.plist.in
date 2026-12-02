@@ -53,6 +53,48 @@
       <key>LSHandlerRank</key><string>Alternate</string>
       <key>CFBundleTypeExtensions</key><array><string>glb</string><string>gltf</string></array>
     </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>IGES model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>igs</string><string>iges</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Open CASCADE BREP model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>brep</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>PLY mesh</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>ply</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>OFF mesh</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>off</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>COLLADA model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>dae</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>ACIS model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>sat</string><string>sab</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Autodesk Fusion model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>f3d</string></array>
+    </dict>
   </array>
 </dict>
 </plist>

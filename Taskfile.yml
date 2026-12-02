@@ -55,38 +55,7 @@ tasks:
       - '{{.CMAKE_TOOL}} ctest --preset {{.PRESET}}-dev'
       - '{{.PYTHON}} scripts/run-model-smoke.py "./out/build/{{.PRESET}}-dev/apium-model-smoke{{.EXE_SUFFIX}}" "./out/build/{{.PRESET}}-dev/{{.EXE}}"'
   bundle:
-    desc: Build and package the viewer for the host in dist/
+    desc: Build the host packages in dist/ (or choose formats with task bundle -- FORMAT)
     platforms: [windows, darwin, linux]
     cmds:
-      - task: bundle:desktop
-      - task: bundle:snap
-
-  bundle:desktop:
-    internal: true
-    platforms: [windows, darwin]
-    deps: [build]
-    vars:
-      PACKAGE_STEM: 'apium_3d_viewer_{{.PRESET}}_{{if eq OS "darwin"}}arm64{{else}}x64{{end}}'
-      PACKAGE_FILE: '{{.PACKAGE_STEM}}.{{if eq OS "darwin"}}dmg{{else}}msi{{end}}'
-    cmds:
-      - '{{.CMAKE_TOOL}} cpack --preset {{.PRESET}}-release -B out/packages -D "CPACK_PACKAGE_FILE_NAME={{.PACKAGE_STEM}}"'
-      - '{{.CMAKE_TOOL}} cmake -E make_directory dist'
-      - '{{.CMAKE_TOOL}} cmake -E copy "out/packages/{{.PACKAGE_FILE}}" "dist/{{.PACKAGE_FILE}}"'
-
-  bundle:snap:
-    internal: true
-    platforms: [linux]
-    set: [errexit, pipefail]
-    cmds:
-      - '{{.CMAKE_TOOL}} cmake -E make_directory out dist'
-      - |
-        root="$PWD"
-        staging="$(mktemp -d "$root/out/bundle-snap.XXXXXX")"
-        trap 'rm -rf -- "$staging"' EXIT
-        # Give Snapcraft a clean source tree on every run.
-        tar -cf - CMakeLists.txt CMakePresets.json LICENSE version.inc vcpkg.json \
-          cmake doc packaging resources scripts snap src | tar -xf - -C "$staging"
-        cd "$staging"
-        snapcraft pack --output apium_3d_viewer_linux_x64.snap
-        cd "$root"
-        python3 scripts/cmake-tool.py cmake -E copy "$staging/apium_3d_viewer_linux_x64.snap" dist/
+      - '{{.PYTHON}} scripts/package-viewer.py {{.CLI_ARGS}}'

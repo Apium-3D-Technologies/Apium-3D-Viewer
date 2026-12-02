@@ -1,0 +1,45 @@
+name: apium-3d-viewer
+base: core24
+version: '@A3DV_VERSION@'
+summary: A fast desktop viewer for 3D models
+description: >
+  Open and inspect OBJ, STL, 3MF, STEP, IGES, BREP, FBX, glTF, PLY, OFF, and COLLADA models.
+  ACIS SAT, ACIS SAB, and Autodesk Fusion F3D can be opened with cadmpeg installed.
+grade: devel
+confinement: classic
+license: GPL-3.0-only
+icon: packaging/linux/apium-3d-viewer.png
+platforms:
+  amd64:
+apps:
+  apium-3d-viewer:
+    command: usr/bin/apium-3d-viewer
+    desktop: usr/share/applications/apium-3d-viewer.desktop
+parts:
+  viewer:
+    plugin: nil
+    source: .
+    source-type: local
+    build-attributes: [enable-patchelf]
+    build-packages:
+      [ninja-build, gcc, g++, git, curl, zip, unzip, tar, pkg-config, autoconf, patchelf,
+       autoconf-archive, automake, libtool, python3, libgl1-mesa-dev, libegl1-mesa-dev, libx11-dev,
+       libx11-xcb-dev, libxkbcommon-dev, libxkbcommon-x11-dev, libxcb1-dev,
+       libxcb-cursor-dev, libxcb-glx0-dev, libxcb-icccm4-dev, libxcb-image0-dev,
+       libxcb-keysyms1-dev, libxcb-randr0-dev, libxcb-render0-dev, libxcb-render-util0-dev,
+       libxcb-shape0-dev, libxcb-shm0-dev, libxcb-sync-dev, libxcb-xfixes0-dev,
+       libxcb-xkb-dev, libglu1-mesa-dev, libxext-dev, libxfixes-dev, libxrender-dev,
+       libxrandr-dev, libxi-dev, libwayland-dev, wayland-protocols, libvulkan-dev]
+    stage-packages:
+      [libegl1, libgl1, libvulkan1, libwayland-client0, libwayland-cursor0, libwayland-egl1,
+       libx11-6, libx11-xcb1, libxcb-cursor0, libxcb-glx0, libxcb-icccm4, libxcb-image0,
+       libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xfixes0,
+       libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0]
+    override-build: |
+      python3 scripts/cmake-tool.py cmake -P scripts/setup.cmake
+      python3 scripts/cmake-tool.py cmake --preset linux-release -DBUILD_TESTING=OFF \
+        -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DATADIR=share
+      python3 scripts/cmake-tool.py cmake --build --preset linux-release
+      python3 scripts/cmake-tool.py cmake --install out/build/linux-release --prefix "$CRAFT_PART_INSTALL/usr"
+      sed -i 's|^Icon=.*|Icon=${SNAP}/usr/share/icons/hicolor/scalable/apps/apium-3d-viewer.svg|' \
+        "$CRAFT_PART_INSTALL/usr/share/applications/apium-3d-viewer.desktop"

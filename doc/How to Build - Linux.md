@@ -11,7 +11,7 @@ Wayland, OpenGL, and Vulkan support. [Qt for Linux requirements](https://doc.qt.
 ```sh
 sudo apt update
 sudo apt install build-essential git ninja-build curl zip unzip tar \
-  pkg-config autoconf autoconf-archive automake libtool python3 \
+  pkg-config autoconf autoconf-archive automake libtool python3 patchelf \
   libgl1-mesa-dev libegl1-mesa-dev \
   libglu1-mesa-dev libx11-dev libx11-xcb-dev libxext-dev libxfixes-dev \
   libxrender-dev libxrandr-dev libxi-dev libxkbcommon-dev libxkbcommon-x11-dev \

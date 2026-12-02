@@ -29,4 +29,35 @@
     <comment>glTF model</comment>
     <glob pattern="*.gltf"/>
   </mime-type>
+  <mime-type type="model/iges">
+    <comment>IGES model</comment>
+    <glob pattern="*.igs"/>
+    <glob pattern="*.iges"/>
+  </mime-type>
+  <mime-type type="model/x-brep">
+    <comment>Open CASCADE BREP model</comment>
+    <glob pattern="*.brep"/>
+  </mime-type>
+  <mime-type type="model/x-ply">
+    <comment>PLY mesh</comment>
+    <glob pattern="*.ply"/>
+  </mime-type>
+  <mime-type type="model/x-off">
+    <comment>OFF mesh</comment>
+    <glob pattern="*.off"/>
+  </mime-type>
+  <mime-type type="model/vnd.collada+xml">
+    <comment>COLLADA model</comment>
+    <sub-class-of type="application/xml"/>
+    <glob pattern="*.dae"/>
+  </mime-type>
+  <mime-type type="model/x-acis">
+    <comment>ACIS model</comment>
+    <glob pattern="*.sat"/>
+    <glob pattern="*.sab"/>
+  </mime-type>
+  <mime-type type="model/x-fusion-archive">
+    <comment>Autodesk Fusion model</comment>
+    <glob pattern="*.f3d"/>
+  </mime-type>
 </mime-info>

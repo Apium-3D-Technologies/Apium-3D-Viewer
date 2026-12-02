@@ -4,7 +4,7 @@
       <RegistryValue Root="HKLM" Key="Software\Classes\Apium3DViewer.Model"
           Type="string" Value="Apium 3D model" KeyPath="yes" />
       <RegistryValue Root="HKLM" Key="Software\Classes\Apium3DViewer.Model\shell\open\command"
-          Type="string" Value="&quot;[INSTALL_ROOT]bin\apium-3d-viewer.exe&quot; &quot;%1&quot;" />
+          Type="string" Value="&quot;[INSTALL_ROOT]@CMAKE_INSTALL_BINDIR@\apium-3d-viewer.exe&quot; &quot;%1&quot;" />
       <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities"
           Name="ApplicationName" Type="string" Value="Apium 3D Viewer" />
       <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities"
@@ -43,6 +43,42 @@
           Name="Apium3DViewer.Model" Type="string" Value="" />
       <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
           Name=".gltf" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.igs\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".igs" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.iges\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".iges" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.brep\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".brep" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.ply\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".ply" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.off\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".off" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.dae\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".dae" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.sat\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".sat" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.sab\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".sab" Type="string" Value="Apium3DViewer.Model" />
+      <RegistryValue Root="HKLM" Key="Software\Classes\.f3d\OpenWithProgids"
+          Name="Apium3DViewer.Model" Type="string" Value="" />
+      <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities\FileAssociations"
+          Name=".f3d" Type="string" Value="Apium3DViewer.Model" />
     </Component>
   </Fragment>
 </Wix>
