@@ -2,6 +2,7 @@ version: '3'
 
 vars:
   PRESET: '{{if eq OS "windows"}}windows{{else if eq OS "darwin"}}macos{{else}}linux{{end}}'
+  EXE_SUFFIX: '{{if eq OS "windows"}}.exe{{end}}'
   EXE: '{{if eq OS "windows"}}apium-3d-viewer.exe{{else if eq OS "darwin"}}apium-3d-viewer.app/Contents/MacOS/apium-3d-viewer{{else}}apium-3d-viewer{{end}}'
   PYTHON: '{{if eq OS "windows"}}python{{else}}python3{{end}}'
   CMAKE_TOOL: '{{.PYTHON}} scripts/cmake-tool.py'
@@ -46,12 +47,13 @@ tasks:
       - '{{.CMAKE}} --build --preset {{.PRESET}}-dev'
       - '"./out/build/{{.PRESET}}-dev/{{.EXE}}" {{.CLI_ARGS}}'
   test:
-    desc: Build and test the host development preset
+    desc: Run all tests, then load and rotate the fixture models in Compare
     deps: [bootstrap]
     cmds:
       - '{{.CMAKE}} --preset {{.PRESET}}-dev -DBUILD_TESTING=ON'
       - '{{.CMAKE}} --build --preset {{.PRESET}}-dev'
       - '{{.CMAKE_TOOL}} ctest --preset {{.PRESET}}-dev'
+      - '{{.PYTHON}} scripts/run-model-smoke.py "./out/build/{{.PRESET}}-dev/apium-model-smoke{{.EXE_SUFFIX}}" "./out/build/{{.PRESET}}-dev/{{.EXE}}"'
   bundle:
     desc: Build and package the viewer for the host in dist/
     platforms: [windows, darwin, linux]

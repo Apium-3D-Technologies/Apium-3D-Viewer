@@ -467,6 +467,7 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
         qWarning().noquote() << error;
         updateRenderResolution();
         refreshUi();
+        Q_EMIT modelLoadFailed(side, doc.pendingPath, error);
         return;
     }
     const bool keepCamera = doc.displayingLoad && !result.preview;
@@ -887,6 +888,7 @@ void ViewerWindow::presented(int side, double submitMs, double uploadMs, double 
     auto &doc = documents_[side];
     if (!doc.displayingLoad)
         return;
+    Q_EMIT modelFramePresented(side, doc.path);
     if (doc.statsAfterFrame && !doc.preview) {
         doc.statsAfterFrame = false;
         QTimer::singleShot(0, this, [this, side, version = doc.statsVersion] {

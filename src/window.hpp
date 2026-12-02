@@ -35,6 +35,10 @@ public:
     void openFiles(const QStringList &files);
     void openSystemFile(const QString &path);
 
+Q_SIGNALS:
+    void modelLoadFailed(int side, const QString &path, const QString &message);
+    void modelFramePresented(int side, const QString &path);
+
 protected:
     void dragEnterEvent(QDragEnterEvent *) override;
     void dropEvent(QDropEvent *) override;
