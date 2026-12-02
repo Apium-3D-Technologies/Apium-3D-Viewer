@@ -38,6 +38,11 @@ void drawIcon(QPainter &p, Icon shape, const QColor &baseColor)
         ellipse(8.5,8.5,7,7);
         break;
     }
+    case Icon::Globe:
+        ellipse(2,2,20,20);
+        ellipse(7.5,2,9,20);
+        line(2,12,22,12);
+        break;
     case Icon::Section:
         poly({{12,2},{21,6},{12,10},{3,6},{12,2}});
         poly({{3,6},{3,10},{1,11},{12,16},{23,11},{21,10},{21,6}});

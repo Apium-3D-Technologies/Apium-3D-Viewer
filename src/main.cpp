@@ -1,8 +1,11 @@
 #include "window.hpp"
 #include <QApplication>
+#include <QByteArrayView>
 #include <QCommandLineParser>
 #include <QFileOpenEvent>
+#include <QFontDatabase>
 #include <QIcon>
+#include <QMessageLogger>
 #include <QPainter>
 #include <QStyleFactory>
 #include <QSvgRenderer>
@@ -34,11 +37,21 @@ int main(int argc, char **argv)
 {
     QElapsedTimer start;
     start.start();
+    static const auto defaultMessageHandler = qInstallMessageHandler(nullptr);
+    qInstallMessageHandler([](QtMsgType type, const QMessageLogContext &context, const QString &message) {
+        if (type == QtInfoMsg && QByteArrayView(context.category) == "qt.text.font.db"
+            && message.startsWith(QStringLiteral("OpenType support missing for ")))
+            return;
+        defaultMessageHandler(type, context, message);
+    });
 #ifdef Q_OS_LINUX
     if (qEnvironmentVariableIsEmpty("QT_QPA_PLATFORMTHEME"))
         qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
 #endif
     Application app(argc, argv);
+    const int devanagariFont = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NotoSansDevanagariUI-Regular.ttf"));
+    for (const auto &family : QFontDatabase::applicationFontFamilies(devanagariFont))
+        QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Devanagari, family);
     app.setOrganizationName(QStringLiteral("Apium"));
     app.setApplicationName(QStringLiteral("Apium 3D Viewer"));
     app.setApplicationVersion(QStringLiteral(A3DV_VERSION));

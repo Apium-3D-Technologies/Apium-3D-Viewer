@@ -232,7 +232,9 @@ void ViewerWindow::setLanguage(const QString &code)
                                QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
             qApp->installTranslator(&qtTranslator_);
     }
-    QLocale::setDefault(QLocale(code));
+    const QLocale locale(code);
+    QLocale::setDefault(locale);
+    qApp->setLayoutDirection(locale.textDirection());
     settings_.setValue(QStringLiteral("language"), code);
     translateUi();
 }

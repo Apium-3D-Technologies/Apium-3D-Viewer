@@ -821,6 +821,19 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
           "settings offers only installed slicers alongside the camera switch");
     const auto combos = settings.findChildren<QComboBox *>();
     check(combos.size() == 6, "settings controls");
+    auto *language = &control<QComboBox>(window, "languageSetting");
+    auto *theme = combos[1];
+    check(language == combos.front() && language->geometry().top() < theme->geometry().top(),
+          "language is the first setting");
+    const QStringList languageCodes{QStringLiteral("en"), QStringLiteral("de"), QStringLiteral("zh_CN"),
+        QStringLiteral("hi"), QStringLiteral("es"), QStringLiteral("fr"), QStringLiteral("ar")};
+    const QStringList settingsCaptions{QStringLiteral("Settings"), QStringLiteral("Einstellungen"), QStringLiteral("设置"),
+        QStringLiteral("सेटिंग्स"), QStringLiteral("Ajustes"), QStringLiteral("Paramètres"), QStringLiteral("الإعدادات")};
+    check(language->count() == languageCodes.size(), "settings offers all supported languages");
+    for (int i = 0; i < language->count(); ++i) {
+        check(language->itemData(i).toString() == languageCodes[i], "languages appear in the requested order");
+        check(!language->itemIcon(i).isNull(), "language selector keeps its icon for every selected language");
+    }
     auto &linked = control<QCheckBox>(window, "linkedCamerasSwitch");
     check(linked.isChecked() && linked.accessibleName() == QStringLiteral("Link cameras")
               && linked.geometry().right() == combos.front()->geometry().right(),
@@ -835,7 +848,6 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(linked.isChecked() && QSettings().value(QStringLiteral("linkedCameras")).toBool(),
           "camera switch supports the Space key");
     auto *appearance = QApplication::styleHints();
-    auto *theme = combos.front();
     check(theme->count() == 3 && theme->itemText(2) == QStringLiteral("System"), "settings offers the system theme");
     theme->setCurrentIndex(2);
     const auto checkTheme = [&](const ui::Colors &colors) { return qApp->palette().color(QPalette::Base) == colors.panel; };
@@ -892,13 +904,13 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(unit.text() == QStringLiteral("in"), "assumed unit leaves 3MF source unit intact");
     for (const auto extent : {QSize(600,390), QSize(959,450), QSize(960,450), QSize(1440,840)}) {
         window.resize(extent);
-        for (int lang : {1, 3, 4, 0}) {
-            combos[1]->setCurrentIndex(lang);
-            const auto translated = lang == 1 ? QStringLiteral("Einstellungen") : lang == 3 ? QStringLiteral("Paramètres")
-                : lang == 4 ? QStringLiteral("设置") : QStringLiteral("Settings");
-            check(control<QToolButton>(window, "settingsTool").text() == translated, "language applies immediately");
-            for (int theme : {0, 1}) {
-                combos[0]->setCurrentIndex(theme);
+        for (int lang : {1, 2, 3, 4, 5, 6, 0}) {
+            language->setCurrentIndex(lang);
+            check(settingsTool.text() == settingsCaptions[lang], "language applies immediately");
+            check(settings.layoutDirection() == (lang == 6 ? Qt::RightToLeft : Qt::LeftToRight),
+                  "settings switches layout direction for Arabic");
+            for (int themeIndex : {0, 1}) {
+                theme->setCurrentIndex(themeIndex);
                 QApplication::processEvents();
                 checkLayout(window);
                 if (native && extent.width() == 1440 && lang == 0)

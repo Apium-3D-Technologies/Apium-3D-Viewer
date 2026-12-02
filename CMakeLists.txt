@@ -26,6 +26,9 @@ if(APPLE)
     set(VCPKG_APPLOCAL_DEPS OFF)
 endif()
 find_package(Qt6 6.11.2 EXACT REQUIRED COMPONENTS Core Gui GuiPrivate Widgets Svg ShaderTools LinguistTools)
+if(NOT QT_FEATURE_harfbuzz)
+    message(FATAL_ERROR "Qt must include HarfBuzz to render Devanagari text.")
+endif()
 find_package(OpenCASCADE CONFIG REQUIRED)
 find_package(lib3mf CONFIG REQUIRED)
 find_package(fast-obj CONFIG REQUIRED)
@@ -99,12 +102,16 @@ qt_add_shaders(apium_viewer viewer_shaders ${viewer_shader_options}
 qt_add_resources(apium-3d-viewer viewer_icons
     PREFIX "/icons" BASE "resources/icons"
     FILES resources/icons/logo.svg)
+qt_add_resources(apium-3d-viewer viewer_fonts
+    PREFIX "/fonts" BASE "resources/fonts"
+    FILES resources/fonts/NotoSansDevanagariUI-Regular.ttf resources/fonts/OFL-NotoSansDevanagariUI.txt)
 qt_add_resources(apium_viewer slicer_icons
     PREFIX "/icons" BASE "resources/icons"
     FILES resources/icons/slicer.png resources/icons/slicer-dev.png)
 qt_add_translations(apium_viewer
     TS_FILES resources/translation/apium_de.ts resources/translation/apium_zh_CN.ts
-             resources/translation/apium_es.ts resources/translation/apium_fr.ts
+             resources/translation/apium_hi.ts resources/translation/apium_es.ts
+             resources/translation/apium_fr.ts resources/translation/apium_ar.ts
     RESOURCE_PREFIX "/i18n")
 if(BUILD_TESTING)
     add_executable(apium-model-tests tests/model_test.cpp)
@@ -147,6 +154,7 @@ if(APIUM_CADMPEG_DIR)
     install(FILES "${APIUM_CADMPEG_DIR}/NOTICE" DESTINATION "${cadmpeg_license_destination}" OPTIONAL)
 endif()
 install(FILES LICENSE doc/NOTICE.md DESTINATION "${viewer_install_data}")
+install(FILES resources/fonts/OFL-NotoSansDevanagariUI.txt DESTINATION "${viewer_install_data}/licenses")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     install(FILES packaging/linux/apium-3d-viewer.desktop DESTINATION "${CMAKE_INSTALL_DATADIR}/applications")
     install(FILES packaging/linux/apium-3d-viewer.xml DESTINATION "${CMAKE_INSTALL_DATADIR}/mime/packages")

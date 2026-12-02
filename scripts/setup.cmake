@@ -90,6 +90,23 @@ foreach(port IN ITEMS qtshadertools qtsvg qttools qttranslations)
     endif()
 endforeach()
 
+# Use the HarfBuzz sources shipped with the pinned Qt release for text shaping.
+# Keep the qtbase feature explicit in the app manifest without a second copy.
+file(COPY "${vcpkg}/ports/qtbase" DESTINATION "${overlay_ports}"
+    PATTERN "portfile.cmake" EXCLUDE PATTERN "vcpkg.json" EXCLUDE)
+file(READ "${vcpkg}/ports/qtbase/vcpkg.json" qtbase_manifest)
+string(JSON qtbase_manifest REMOVE "${qtbase_manifest}" features harfbuzz dependencies 0)
+file(CONFIGURE OUTPUT "${overlay_ports}/qtbase/vcpkg.json" CONTENT "${qtbase_manifest}" @ONLY)
+file(READ "${vcpkg}/ports/qtbase/portfile.cmake" qtbase_portfile)
+string(REPLACE [=[    if("${_input}" IN_LIST FEATURES)
+        string(APPEND INPUT_OPTIONS system)]=]
+    [=[    if(_input STREQUAL "harfbuzz" AND "harfbuzz" IN_LIST FEATURES)
+        string(APPEND INPUT_OPTIONS qt)
+    elseif("${_input}" IN_LIST FEATURES)
+        string(APPEND INPUT_OPTIONS system)]=]
+    qtbase_portfile "${qtbase_portfile}")
+file(CONFIGURE OUTPUT "${overlay_ports}/qtbase/portfile.cmake" CONTENT "${qtbase_portfile}" @ONLY)
+
 # GitHub's regenerated kubazip 0.3.15 archive has the checksum corrected
 # by upstream vcpkg. Keep the port version and other pinned sources intact.
 file(COPY "${vcpkg}/ports/kubazip" DESTINATION "${overlay_ports}"

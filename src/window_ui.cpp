@@ -43,8 +43,6 @@ constexpr int endRole = Qt::UserRole + 1;
 constexpr int unnamedRole = Qt::UserRole + 2;
 const std::array units{QString{}, QStringLiteral("µm"), QStringLiteral("mm"), QStringLiteral("cm"),
                        QStringLiteral("m"), QStringLiteral("in"), QStringLiteral("ft")};
-const std::array languages{QStringLiteral("en"), QStringLiteral("de"), QStringLiteral("es"),
-                           QStringLiteral("fr"), QStringLiteral("zh_CN")};
 
 class OverlayComboBox final : public QComboBox {
 public:
@@ -450,6 +448,8 @@ void ViewerWindow::buildOverlays()
     settingsForm->setColumnStretch(1, 1);
     theme_ = new OverlayComboBox;
     locale_ = new OverlayComboBox;
+    locale_->setObjectName(QStringLiteral("languageSetting"));
+    locale_->setIconSize(QSize(16, 16));
     defaultDisplayControl_ = new OverlayComboBox;
     defaultDisplayControl_->setObjectName(QStringLiteral("defaultDisplaySetting"));
     assumedUnit_ = new OverlayComboBox;
@@ -460,7 +460,7 @@ void ViewerWindow::buildOverlays()
     linked_ = new SettingsSwitch;
     linked_->setObjectName(QStringLiteral("linkedCamerasSwitch"));
     const std::array<QWidget *, 7> settingControls{
-        theme_, locale_, defaultDisplayControl_, assumedUnit_, resolutionControl_, decimals_, linked_};
+        locale_, theme_, defaultDisplayControl_, assumedUnit_, resolutionControl_, decimals_, linked_};
     for (std::size_t i = 0; i < settingControls.size(); ++i) {
         auto *control = settingControls[i];
         if (auto *combo = qobject_cast<QComboBox *>(control))
@@ -472,8 +472,13 @@ void ViewerWindow::buildOverlays()
         settingsForm->addWidget(control, int(i), 1, control == linked_ ? Qt::AlignRight : Qt::Alignment{});
     }
     theme_->addItems({QString(), QString(), QString()});
-    locale_->addItems({QStringLiteral("English"), QStringLiteral("Deutsch"),
-                      QStringLiteral("Español"), QStringLiteral("Français"), QStringLiteral("简体中文")});
+    locale_->addItem(QStringLiteral("English"), QStringLiteral("en"));
+    locale_->addItem(QStringLiteral("Deutsch"), QStringLiteral("de"));
+    locale_->addItem(QStringLiteral("简体中文"), QStringLiteral("zh_CN"));
+    locale_->addItem(QStringLiteral("हिन्दी"), QStringLiteral("hi"));
+    locale_->addItem(QStringLiteral("Español"), QStringLiteral("es"));
+    locale_->addItem(QStringLiteral("Français"), QStringLiteral("fr"));
+    locale_->addItem(QStringLiteral("العربية"), QStringLiteral("ar"));
     defaultDisplayControl_->addItems({QString(), QString(), QString()});
     resolutionControl_->addItems({QString(), QString(), QString()});
     for (int places = 0; places <= maxDecimalPlaces; ++places)
@@ -547,7 +552,7 @@ void ViewerWindow::buildOverlays()
     });
     connect(locale_, &QComboBox::currentIndexChanged, this, [this](int at) {
         if (!syncingUi_ && at >= 0)
-            setLanguage(languages[at]);
+            setLanguage(locale_->itemData(at).toString());
     });
     connect(defaultDisplayControl_, &QComboBox::currentIndexChanged, this, [this](int at) {
         if (!syncingUi_ && at >= 0) {
@@ -883,7 +888,7 @@ void ViewerWindow::translateUi()
     slicerSettingsTitle_->setText(tr("Slicers"));
     if (noInstalledSlicers_)
         noInstalledSlicers_->setText(tr("No installed slicers found."));
-    const auto settings = std::array{tr("Theme"), tr("Language"), tr("Default Display"), tr("Default unit"),
+    const auto settings = std::array{tr("Language"), tr("Theme"), tr("Default Display"), tr("Default unit"),
                                      tr("Resolution"), tr("Decimal places"), tr("Link cameras")};
     for (std::size_t i = 0; i < settings.size(); ++i) {
         settingLabels_[i]->setText(settings[i]);
@@ -1007,6 +1012,9 @@ void ViewerWindow::styleUi()
                                 ui::Icon::Measure, ui::Icon::Align, ui::Icon::Export};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         tools_[i]->setIcon(ui::icon(shapes[i], colors_, toolbarIconSize.width(), tools_[i]->isCheckable()));
+    const auto globe = ui::icon(ui::Icon::Globe, colors_, locale_->iconSize().width());
+    for (int i = 0; i < locale_->count(); ++i)
+        locale_->setItemIcon(i, globe);
     slicerOverflow_->setIcon(ui::icon(ui::Icon::More, colors_));
     constexpr std::array displayShapes{ui::Icon::SolidModel, ui::Icon::MeshModel, ui::Icon::XrayModel};
     for (std::size_t i = 0; i < displayModes_.size(); ++i)
@@ -1325,8 +1333,7 @@ void ViewerWindow::refreshUi()
         slicerTools_[i]->setEnabled(canUseModel(0, {i}) || (split_ && canUseModel(1, {i})));
     divider_->setVisible(split_);
     theme_->setCurrentIndex(int(themeMode_));
-    const auto locale = std::ranges::find(languages, language_);
-    locale_->setCurrentIndex(locale != languages.end() ? int(locale - languages.begin()) : 0);
+    locale_->setCurrentIndex(std::max(0, locale_->findData(language_)));
     defaultDisplayControl_->setCurrentIndex(int(defaultDisplay_));
     for (std::size_t i = 0; i < displayModes_.size(); ++i)
         displayModes_[i]->setChecked(i == std::size_t(view_->display()));

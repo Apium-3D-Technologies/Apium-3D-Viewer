@@ -1,0 +1,462 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!DOCTYPE TS>
+<TS version="2.1" language="ar" sourcelanguage="en">
+    <context>
+        <name>apium::ViewerWindow</name>
+        <message>
+            <source>Could not start the graphics renderer.</source>
+            <translation>تعذّر تشغيل محرّك عرض الرسومات.</translation>
+        </message>
+        <message>
+            <source>No system file picker available.</source>
+            <translation>منتقي ملفات النظام غير متاح.</translation>
+        </message>
+        <message>
+            <source>Open model</source>
+            <translation>فتح نموذج</translation>
+        </message>
+        <message>
+            <source>3D models</source>
+            <translation>نماذج ثلاثية الأبعاد</translation>
+        </message>
+        <message>
+            <source>Could not open %1 in %2.</source>
+            <translation>تعذّر فتح %1 في %2.</translation>
+        </message>
+        <message>
+            <source>Export model</source>
+            <translation>تصدير النموذج</translation>
+        </message>
+        <message>
+            <source>Replace %1?</source>
+            <translation>هل تريد استبدال %1؟</translation>
+        </message>
+        <message>
+            <source>Exporting…</source>
+            <translation>جارٍ التصدير…</translation>
+        </message>
+        <message>
+            <source>Exported %1.</source>
+            <translation>تم تصدير %1.</translation>
+        </message>
+        <message>
+            <source>Could not export %1.</source>
+            <translation>تعذّر تصدير %1.</translation>
+        </message>
+        <message>
+            <source>Drop one model or two to compare.</source>
+            <translation>أفلت نموذجًا واحدًا أو نموذجين للمقارنة.</translation>
+        </message>
+        <message>
+            <source>Drop local model files.</source>
+            <translation>أفلت ملفات نماذج محلية.</translation>
+        </message>
+        <message>
+            <source>Unsupported file type: %1</source>
+            <translation>نوع الملف غير مدعوم: %1</translation>
+        </message>
+        <message>
+            <source>Could not open %1.</source>
+            <translation>تعذّر فتح %1.</translation>
+        </message>
+        <message>
+            <source>%1 contains no displayable geometry.</source>
+            <translation>لا يحتوي %1 على أشكال هندسية قابلة للعرض.</translation>
+        </message>
+        <message>
+            <source>Install cadmpeg to open %1.</source>
+            <translation>ثبّت cadmpeg لفتح %1.</translation>
+        </message>
+        <message>
+            <source>cadmpeg could not convert %1.</source>
+            <translation>تعذّر على cadmpeg تحويل %1.</translation>
+        </message>
+        <message>
+            <source>Could not read model data in %1.</source>
+            <translation>تعذّرت قراءة بيانات النموذج في %1.</translation>
+        </message>
+        <message>
+            <source>Choose a compatible feature.</source>
+            <translation>اختر عنصرًا هندسيًا متوافقًا.</translation>
+        </message>
+        <message>
+            <source>Settings</source>
+            <translation>الإعدادات</translation>
+        </message>
+        <message>
+            <source>Section</source>
+            <translation>مقطع</translation>
+        </message>
+        <message>
+            <source>Compare</source>
+            <translation>مقارنة</translation>
+        </message>
+        <message>
+            <source>Stats</source>
+            <translation>إحصاءات</translation>
+        </message>
+        <message>
+            <source>Measure</source>
+            <translation>قياس</translation>
+        </message>
+        <message>
+            <source>Align view</source>
+            <translation>محاذاة المنظور</translation>
+        </message>
+        <message>
+            <source>Export</source>
+            <translation>تصدير</translation>
+        </message>
+        <message>
+            <source>Open in %1</source>
+            <translation>فتح في %1</translation>
+        </message>
+        <message>
+            <source>More slicers</source>
+            <translation>المزيد من برامج التقطيع</translation>
+        </message>
+        <message>
+            <source>Slicers</source>
+            <translation>برامج التقطيع</translation>
+        </message>
+        <message>
+            <source>No installed slicers found.</source>
+            <translation>لم يُعثر على أي برامج تقطيع مثبّتة.</translation>
+        </message>
+        <message>
+            <source>Theme</source>
+            <translation>المظهر</translation>
+        </message>
+        <message>
+            <source>Language</source>
+            <translation>اللغة</translation>
+        </message>
+        <message>
+            <source>Default Display</source>
+            <translation>وضع العرض الافتراضي</translation>
+        </message>
+        <message>
+            <source>Default unit</source>
+            <translation>الوحدة الافتراضية</translation>
+        </message>
+        <message>
+            <source>Resolution</source>
+            <translation>الدقّة</translation>
+        </message>
+        <message>
+            <source>Decimal places</source>
+            <translation>المنازل العشرية</translation>
+        </message>
+        <message>
+            <source>Link cameras</source>
+            <translation>ربط الكاميرات</translation>
+        </message>
+        <message>
+            <source>Dark</source>
+            <translation>داكن</translation>
+        </message>
+        <message>
+            <source>Light</source>
+            <translation>فاتح</translation>
+        </message>
+        <message>
+            <source>System</source>
+            <translation>النظام</translation>
+        </message>
+        <message>
+            <source>Solid</source>
+            <translation>مجسّم</translation>
+        </message>
+        <message>
+            <source>Mesh</source>
+            <translation>شبكة</translation>
+        </message>
+        <message>
+            <source>X-ray</source>
+            <translation>أشعة سينية</translation>
+        </message>
+        <message>
+            <source>Adaptive</source>
+            <translation>تكيّفي</translation>
+        </message>
+        <message>
+            <source>Medium</source>
+            <translation>متوسط</translation>
+        </message>
+        <message>
+            <source>High</source>
+            <translation>عالٍ</translation>
+        </message>
+        <message>
+            <source>OK</source>
+            <translation>موافق</translation>
+        </message>
+        <message>
+            <source>Bounding box</source>
+            <translation>الصندوق المحيط</translation>
+        </message>
+        <message>
+            <source>Box diagonal</source>
+            <translation>قطر الصندوق</translation>
+        </message>
+        <message>
+            <source>Area</source>
+            <translation>المساحة</translation>
+        </message>
+        <message>
+            <source>Volume</source>
+            <translation>الحجم</translation>
+        </message>
+        <message>
+            <source>Visible parts</source>
+            <translation>الأجزاء الظاهرة</translation>
+        </message>
+        <message>
+            <source>Solids</source>
+            <translation>الأجسام الصلبة</translation>
+        </message>
+        <message>
+            <source>Faces</source>
+            <translation>الأوجه</translation>
+        </message>
+        <message>
+            <source>Mesh instances</source>
+            <translation>نسخ الشبكات</translation>
+        </message>
+        <message>
+            <source>Unique meshes</source>
+            <translation>الشبكات الفريدة</translation>
+        </message>
+        <message>
+            <source>Vertices</source>
+            <translation>الرؤوس</translation>
+        </message>
+        <message>
+            <source>Triangles</source>
+            <translation>المثلثات</translation>
+        </message>
+        <message>
+            <source>Open meshes</source>
+            <translation>الشبكات المفتوحة</translation>
+        </message>
+        <message>
+            <source>Open edges</source>
+            <translation>الحواف المفتوحة</translation>
+        </message>
+        <message>
+            <source>Meshes with errors</source>
+            <translation>الشبكات التي تحتوي على أخطاء</translation>
+        </message>
+        <message>
+            <source>Non-manifold edges</source>
+            <translation>الحواف غير المتشعّبية</translation>
+        </message>
+        <message>
+            <source>Winding errors</source>
+            <translation>أخطاء ترتيب رؤوس الأوجه</translation>
+        </message>
+        <message>
+            <source>Degenerate triangles</source>
+            <translation>المثلثات المنحلّة</translation>
+        </message>
+        <message>
+            <source>Dimensions</source>
+            <translation>الأبعاد</translation>
+        </message>
+        <message>
+            <source>Mesh diagnostics</source>
+            <translation>تشخيص الشبكة</translation>
+        </message>
+        <message>
+            <source>Copy %1</source>
+            <translation>نسخ %1</translation>
+        </message>
+        <message>
+            <source>Offset</source>
+            <translation>الإزاحة</translation>
+        </message>
+        <message>
+            <source>Select</source>
+            <translation>تحديد</translation>
+        </message>
+        <message>
+            <source>Invert</source>
+            <translation>عكس</translation>
+        </message>
+        <message>
+            <source>Close section</source>
+            <translation>إغلاق المقطع</translation>
+        </message>
+        <message>
+            <source>Finish</source>
+            <translation>إنهاء</translation>
+        </message>
+        <message>
+            <source>Clear measurement</source>
+            <translation>مسح القياس</translation>
+        </message>
+        <message>
+            <source>Parts</source>
+            <translation>الأجزاء</translation>
+        </message>
+        <message>
+            <source>Press Space to toggle visibility.</source>
+            <translation>اضغط مفتاح المسافة للتبديل بين الإظهار والإخفاء.</translation>
+        </message>
+        <message>
+            <source>No model</source>
+            <translation>لا يوجد نموذج</translation>
+        </message>
+        <message>
+            <source>Second feature or Finish</source>
+            <translation>اختر عنصرًا ثانيًا أو أنهِ القياس</translation>
+        </message>
+        <message>
+            <source>Select second feature</source>
+            <translation>اختر عنصرًا ثانيًا</translation>
+        </message>
+        <message>
+            <source>Select a feature</source>
+            <translation>اختر عنصرًا</translation>
+        </message>
+        <message>
+            <source>Distance</source>
+            <translation>المسافة</translation>
+        </message>
+        <message>
+            <source>Angle</source>
+            <translation>الزاوية</translation>
+        </message>
+        <message>
+            <source>Length</source>
+            <translation>الطول</translation>
+        </message>
+        <message>
+            <source>Unit</source>
+            <translation>الوحدة</translation>
+        </message>
+        <message>
+            <source>Opening…</source>
+            <translation>جارٍ الفتح…</translation>
+        </message>
+        <message>
+            <source>Drop a model here</source>
+            <translation>أفلت نموذجًا هنا</translation>
+        </message>
+        <message>
+            <source>Model Statistics</source>
+            <translation>إحصاءات النموذج</translation>
+        </message>
+        <message>
+            <source>Mesh Statistics</source>
+            <translation>إحصاءات الشبكة</translation>
+        </message>
+        <message>
+            <source>3D Model Statistics</source>
+            <translation>إحصاءات النموذج ثلاثي الأبعاد</translation>
+        </message>
+        <message>
+            <source>Calculating…</source>
+            <translation>جارٍ الحساب…</translation>
+        </message>
+        <message>
+            <source>Mesh geometry</source>
+            <translation>هندسة الشبكة</translation>
+        </message>
+        <message>
+            <source>CAD structure</source>
+            <translation>بنية CAD</translation>
+        </message>
+        <message>
+            <source>Model units</source>
+            <translation>وحدات النموذج</translation>
+        </message>
+        <message>
+            <source>%1 · Display unit</source>
+            <translation>%1 · وحدة العرض</translation>
+        </message>
+        <message>
+            <source>File units converted to %1</source>
+            <translation>حُوّلت وحدات الملف إلى %1</translation>
+        </message>
+        <message>
+            <source>%1 · From file</source>
+            <translation>%1 · من الملف</translation>
+        </message>
+        <message>
+            <source>%1* · Assigned to document</source>
+            <translation>%1* · مخصّصة للمستند</translation>
+        </message>
+        <message>
+            <source>%1* · Assumed from settings</source>
+            <translation>%1* · مأخوذة من الإعدادات</translation>
+        </message>
+        <message>
+            <source>Use default unit</source>
+            <translation>استخدام الوحدة الافتراضية</translation>
+        </message>
+        <message>
+            <source>Use file unit</source>
+            <translation>استخدام وحدة الملف</translation>
+        </message>
+        <message>
+            <source>Expand parts</source>
+            <translation>توسيع قائمة الأجزاء</translation>
+        </message>
+        <message>
+            <source>Collapse parts</source>
+            <translation>طي قائمة الأجزاء</translation>
+        </message>
+        <message>
+            <source>Part %1</source>
+            <translation>الجزء %1</translation>
+        </message>
+        <message>
+            <source>Hide part</source>
+            <translation>إخفاء الجزء</translation>
+        </message>
+        <message>
+            <source>Show part</source>
+            <translation>إظهار الجزء</translation>
+        </message>
+    </context>
+    <context>
+        <name>apium::ui::OrientationCube</name>
+        <message>
+            <source>Orientation cube</source>
+            <translation>مكعّب الاتجاه</translation>
+        </message>
+        <message>
+            <source>Right</source>
+            <translation>اليمين</translation>
+        </message>
+        <message>
+            <source>Left</source>
+            <translation>اليسار</translation>
+        </message>
+        <message>
+            <source>Front</source>
+            <translation>الأمام</translation>
+        </message>
+        <message>
+            <source>Back</source>
+            <translation>الخلف</translation>
+        </message>
+        <message>
+            <source>Top</source>
+            <translation>الأعلى</translation>
+        </message>
+        <message>
+            <source>Bottom</source>
+            <translation>الأسفل</translation>
+        </message>
+        <message>
+            <source>45° views</source>
+            <translation>مناظير بزاوية 45°</translation>
+        </message>
+        <message>
+            <source>Corner views</source>
+            <translation>مناظير الزوايا</translation>
+        </message>
+    </context>
+</TS>
