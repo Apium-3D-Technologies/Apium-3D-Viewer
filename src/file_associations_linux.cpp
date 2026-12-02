@@ -85,7 +85,8 @@ bool ensureDesktopEntry(QString *error)
     executable.replace(u'"', QStringLiteral("\\\""));
     executable.replace(u'%', QStringLiteral("%%"));
     const auto entry = QStringLiteral("[Desktop Entry]\nType=Application\nName=Apium 3D Viewer\n"
-        "Exec=\"%1\" %f\nIcon=apium-3d-viewer\nTerminal=false\nNoDisplay=true\n"
+        "Exec=\"%1\" %f\nIcon=apium-3d-viewer\nTerminal=false\n"
+        "Categories=Graphics;3DGraphics;Viewer;\n"
         "MimeType=model/obj;model/stl;model/3mf;model/step;application/x-fbx;"
         "model/gltf-binary;model/gltf+json;model/iges;model/x-brep;model/x-ply;"
         "model/x-off;model/vnd.collada+xml;model/x-acis;model/x-fusion-archive;\n"
