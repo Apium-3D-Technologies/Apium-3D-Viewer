@@ -1463,11 +1463,12 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(QSettings().value(QStringLiteral("decimalPlaces")).toInt() == 2, "decimal precision is persisted");
     checkResolutionSettings(window, viewport);
     viewport.activate(0);
-    check(unit.text() == QStringLiteral("—"), "OBJ starts unitless");
+    check(unit.text() == QStringLiteral("--"), "inconclusive OBJ unit remains unknown");
     const auto unitCombo = std::ranges::find_if(combos, [](const QComboBox *combo) {
         return combo->findData(QStringLiteral("mm")) >= 0;
     });
     check(unitCombo != combos.end(), "settings offers the default model unit");
+    check((*unitCombo)->currentText() == QStringLiteral("Auto"), "default unit starts in Auto mode");
     (*unitCombo)->setCurrentIndex((*unitCombo)->findData(QStringLiteral("mm")));
     check(unit.text() == QStringLiteral("mm*"), "assumed units are marked");
     viewport.activate(1);

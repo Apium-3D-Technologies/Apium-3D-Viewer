@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
 #include <map>
 #include <mutex>
@@ -55,6 +56,108 @@ double unitToMillimeters(QStringView unit)
     return 1;
 }
 
+QString inferUnit(const Scene &scene)
+{
+    if (!scene.unit.isEmpty() || !scene.bounds.valid)
+        return {};
+    const double extent = (scene.bounds.high - scene.bounds.low).length();
+    if (!std::isfinite(extent) || extent <= 0)
+        return {};
+
+    struct Sample { double size; double weight; };
+    std::vector<Sample> samples;
+    const auto add = [&](double size, double weight) {
+        if (!std::isfinite(size) || size < extent * 0.015 || size > extent * 1.01)
+            return;
+        if (std::ranges::any_of(samples, [size](const Sample &sample) {
+            return std::abs(std::log(sample.size / size)) < 0.012;
+        }))
+            return;
+        if (samples.size() < 128)
+            samples.push_back({size, weight});
+    };
+    std::size_t edges = 0;
+    for (const auto &instance : scene.instances) {
+        const auto &mesh = scene.meshes[instance.mesh];
+        for (std::size_t i = 0; i + 2 < mesh.triangles.size() && edges < 30000; i += 3)
+            for (int j = 0; j < 3; ++j, ++edges) {
+                const auto a = instance.transform.map(mesh.vertices[mesh.triangles[i + j]].point());
+                const auto b = instance.transform.map(mesh.vertices[mesh.triangles[i + (j + 1) % 3]].point());
+                add((a - b).length(), 1);
+            }
+
+        // A circular rim has many angular positions at a common outer radius.
+        // This excludes the four corners of a rectangular face.
+        Bounds bounds;
+        for (std::size_t i = 0; i < mesh.vertices.size() && i < 4096; ++i)
+            bounds.add(instance.transform.map(mesh.vertices[i].point()));
+        if (!bounds.valid)
+            continue;
+        for (const auto axes : {std::pair{0, 1}, std::pair{0, 2}, std::pair{1, 2}}) {
+            const auto [x, y] = axes;
+            const auto width = bounds.high[x] - bounds.low[x];
+            const auto height = bounds.high[y] - bounds.low[y];
+            if (width <= 0 || std::abs(width - height) > 0.02 * std::max(width, height))
+                continue;
+            const auto center = bounds.center();
+            const double radius = (width + height) * 0.25;
+            std::uint32_t sectors = 0;
+            for (std::size_t i = 0; i < mesh.vertices.size() && i < 4096; ++i) {
+                const auto point = instance.transform.map(mesh.vertices[i].point()) - center;
+                const double distance = std::hypot(point[x], point[y]);
+                if (std::abs(distance - radius) > radius * 0.025)
+                    continue;
+                const double angle = std::atan2(point[y], point[x]) + 3.141592653589793;
+                sectors |= 1u << std::min(15, int(angle * (16 / (2 * 3.141592653589793))));
+            }
+            if (std::popcount(sectors) >= 8)
+                add(2 * radius, 2);
+        }
+    }
+
+    constexpr std::array metric{0.25, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0,
+        8.0, 10.0, 12.0, 16.0, 20.0, 25.0, 30.0, 40.0, 50.0, 60.0, 80.0, 100.0,
+        120.0, 150.0, 200.0, 250.0, 300.0, 400.0, 500.0, 600.0, 800.0, 1000.0};
+    constexpr std::array imperial{1.0 / 32, 1.0 / 16, 1.0 / 8, 3.0 / 16, 1.0 / 4,
+        5.0 / 16, 3.0 / 8, 1.0 / 2, 5.0 / 8, 3.0 / 4, 1.0, 1.25, 1.5, 2.0,
+        3.0, 4.0, 6.0, 8.0, 12.0, 24.0};
+    const auto nominal = [&](double millimeters) {
+        return std::ranges::any_of(metric, [millimeters](double size) {
+            return std::abs(std::log(millimeters / size)) < 0.012;
+        }) || std::ranges::any_of(imperial, [millimeters](double size) {
+            return std::abs(std::log(millimeters / (size * 25.4))) < 0.012;
+        });
+    };
+    constexpr std::array candidates{QStringView{u"µm"}, QStringView{u"mm"}, QStringView{u"cm"},
+        QStringView{u"m"}, QStringView{u"in"}, QStringView{u"ft"}};
+    double best = 0, runnerUp = 0;
+    QString result;
+    for (const auto candidate : candidates) {
+        const auto scale = unitToMillimeters(candidate);
+        const double size = extent * scale;
+        if (size < 0.1 || size > 10000)
+            continue;
+        double score = 0;
+        int matches = 0;
+        for (const auto &sample : samples)
+            if (nominal(sample.size * scale)) {
+                score += sample.weight;
+                ++matches;
+            }
+        if (matches < 2)
+            continue;
+        score -= 0.35 * std::abs(std::log(size / 100));
+        if (score > best) {
+            runnerUp = best;
+            best = score;
+            result = candidate.toString();
+        } else {
+            runnerUp = std::max(runnerUp, score);
+        }
+    }
+    return best >= 2 && best - runnerUp >= 1.5 ? result : QString{};
+}
+
 std::optional<std::pair<float, float>> planeRange(const Scene &scene, const Plane &plane)
 {
     float low = std::numeric_limits<float>::infinity(), high = -low;
@@ -82,6 +185,7 @@ void finalize(Scene &scene)
     scene.triangles = 0;
     for (const auto &instance : scene.instances)
         scene.triangles += scene.meshes[instance.mesh].triangles.size() / 3;
+    scene.inferredUnit = inferUnit(scene);
 }
 
 Bounds visibleBounds(const Scene &scene, const InstanceMask *visibility)

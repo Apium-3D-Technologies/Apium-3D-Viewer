@@ -706,7 +706,7 @@ void ViewerWindow::buildOverlays()
     for (int places = 0; places <= maxDecimalPlaces; ++places)
         decimals_->addItem(QString::number(places));
     for (const auto &unit : units)
-        assumedUnit_->addItem(unit.isEmpty() ? QStringLiteral("—") : unit, unit);
+        assumedUnit_->addItem(unit.isEmpty() ? QStringLiteral("Auto") : unit, unit);
     auto *slicerHeader = new QFrame;
     slicerHeader->setObjectName(QStringLiteral("slicerSettingsHeader"));
     auto *slicerHeaderLayout = new QHBoxLayout(slicerHeader);
@@ -1943,7 +1943,7 @@ void ViewerWindow::refreshUi()
     auto unit = effectiveUnit(side);
     if (!unit.isEmpty() && doc.scene && doc.scene->unit.isEmpty())
         unit += QLatin1Char('*');
-    unit_->setText(unit.isEmpty() ? QStringLiteral("—") : unit);
+    unit_->setText(unit.isEmpty() ? QStringLiteral("--") : unit);
     unit_->setToolTip(unitHint(side));
     unit_->setAccessibleName(tr("Unit") + QStringLiteral(" · ") + unitHint(side));
     unit_->setEnabled(doc.scene && !doc.loading);
@@ -2284,7 +2284,7 @@ QString ViewerWindow::effectiveUnit(int side) const
         return doc.unitOverride;
     if (!doc.scene->unit.isEmpty())
         return doc.scene->fileUnit.isEmpty() ? doc.scene->unit : doc.scene->fileUnit;
-    return defaultUnit_;
+    return defaultUnit_.isEmpty() ? doc.scene->inferredUnit : defaultUnit_;
 }
 
 double ViewerWindow::displayUnitScale(int side) const
@@ -2300,7 +2300,7 @@ QString ViewerWindow::unitHint(int side) const
     const auto &doc = documents_[side];
     const auto unit = effectiveUnit(side);
     if (unit.isEmpty())
-        return tr("Model units");
+        return tr("Unknown model unit");
     if (!doc.scene->unit.isEmpty()) {
         if (!doc.unitOverride.isEmpty())
             return tr("%1 · Display unit").arg(unit);
@@ -2309,6 +2309,8 @@ QString ViewerWindow::unitHint(int side) const
     }
     if (!doc.unitOverride.isEmpty())
         return tr("%1* · Assigned to document").arg(unit);
+    if (defaultUnit_.isEmpty())
+        return tr("%1* · Estimated from geometry").arg(unit);
     return tr("%1* · Assumed from settings").arg(unit);
 }
 

@@ -58,6 +58,36 @@ Scene square()
     return scene;
 }
 
+void unitInferenceTests()
+{
+    Scene ambiguous;
+    auto &flat = ambiguous.meshes.emplace_back();
+    flat.vertices = {{0,0,0},{1,0,0},{1,2,0},{0,2,0}};
+    flat.triangles = {0,1,2,0,2,3};
+    ambiguous.instances.push_back({0, {}});
+    finalize(ambiguous);
+    check(ambiguous.inferredUnit.isEmpty(), "ambiguous edge sizes have no assumed unit");
+
+    Scene cylinder;
+    auto &mesh = cylinder.meshes.emplace_back();
+    constexpr int segments = 12;
+    for (int i = 0; i < segments; ++i) {
+        const float angle = float(2 * std::numbers::pi * i / segments);
+        const float x = 12.7f * std::cos(angle), y = 12.7f * std::sin(angle);
+        mesh.vertices.push_back({x, y, 0});
+        mesh.vertices.push_back({x, y, 50.8f});
+    }
+    for (int i = 0; i < segments; ++i) {
+        const Index a = 2 * i, b = 2 * ((i + 1) % segments);
+        mesh.triangles.insert(mesh.triangles.end(), {a,b,a + 1,b,b + 1,a + 1});
+    }
+    cylinder.instances.push_back({0, {}});
+    finalize(cylinder);
+    check(cylinder.inferredUnit == QStringLiteral("mm"), "edge length and circular diameter identify millimeters");
+    cylinder.unit = QStringLiteral("in");
+    check(inferUnit(cylinder).isEmpty(), "file unit takes precedence over geometric inference");
+}
+
 void geometryTests()
 {
     const auto scene = square();
@@ -904,3 +934,4 @@ int main(int argc, char **argv)
     }
     return 0;
 }
+        unitInferenceTests();

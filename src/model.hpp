@@ -76,7 +76,7 @@ struct Scene {
     std::shared_ptr<CadGeometry> cad;
     std::shared_ptr<const std::vector<Part>> parts;
     Bounds bounds;
-    QString unit, fileUnit;
+    QString unit, fileUnit, inferredUnit;
     double millimetersPerUnit = 1;
     bool isCad = false;
     std::uint64_t triangles = 0;
@@ -97,6 +97,7 @@ bool supportsModel(const QString &path);
 QString modelFilePatterns();
 void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewCad = true);
 void finalize(Scene &scene);
+QString inferUnit(const Scene &scene);
 bool validPoint(QVector3D point);
 double unitToMillimeters(QStringView unit);
 

@@ -418,6 +418,10 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <translation>%1* · Aus Einstellungen übernommen</translation>
     </message>
     <message>
+        <source>%1* · Estimated from geometry</source>
+        <translation>%1* · Aus Geometrie geschätzt</translation>
+    </message>
+    <message>
         <source>Align view</source>
         <translation>Ansicht ausrichten</translation>
     </message>
@@ -496,6 +500,10 @@ Lizenziert unter der GNU GPL Version 3.</translation>
     <message>
         <source>Model units</source>
         <translation>Modelleinheiten</translation>
+    </message>
+    <message>
+        <source>Unknown model unit</source>
+        <translation>Modelleinheit unbekannt</translation>
     </message>
     <message>
         <source>Offset</source>
