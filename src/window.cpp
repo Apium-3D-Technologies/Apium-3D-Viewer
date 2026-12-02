@@ -461,7 +461,7 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
         case Error::Unsupported: error = tr("Unsupported file type: %1").arg(file); break;
         case Error::Unreadable: error = tr("Could not open %1.").arg(file); break;
         case Error::Empty: error = tr("%1 contains no displayable geometry.").arg(file); break;
-        case Error::ConverterUnavailable: error = tr("Install cadmpeg to open %1.").arg(file); break;
+        case Error::ConverterUnavailable: error = tr("Could not start cadmpeg for %1.").arg(file); break;
         case Error::ConversionFailed: error = tr("cadmpeg could not convert %1.").arg(file); break;
         default: error = tr("Could not read model data in %1.").arg(file); break;
         }

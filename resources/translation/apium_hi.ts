@@ -64,8 +64,8 @@
             <translation>%1 में प्रदर्शित करने योग्य ज्यामिति नहीं है।</translation>
         </message>
         <message>
-            <source>Install cadmpeg to open %1.</source>
-            <translation>%1 खोलने के लिए cadmpeg इंस्टॉल करें।</translation>
+            <source>Could not start cadmpeg for %1.</source>
+            <translation>%1 के लिए cadmpeg शुरू नहीं हो सका।</translation>
         </message>
         <message>
             <source>cadmpeg could not convert %1.</source>

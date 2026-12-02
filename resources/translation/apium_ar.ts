@@ -64,8 +64,8 @@
             <translation>لا يحتوي %1 على أشكال هندسية قابلة للعرض.</translation>
         </message>
         <message>
-            <source>Install cadmpeg to open %1.</source>
-            <translation>ثبّت cadmpeg لفتح %1.</translation>
+            <source>Could not start cadmpeg for %1.</source>
+            <translation>تعذّر تشغيل cadmpeg لفتح %1.</translation>
         </message>
         <message>
             <source>cadmpeg could not convert %1.</source>

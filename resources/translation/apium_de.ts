@@ -314,8 +314,8 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <translation>Die Modelldaten in %1 konnten nicht gelesen werden.</translation>
     </message>
     <message>
-        <source>Install cadmpeg to open %1.</source>
-        <translation>Installiere cadmpeg, um %1 zu öffnen.</translation>
+        <source>Could not start cadmpeg for %1.</source>
+        <translation>cadmpeg konnte für %1 nicht gestartet werden.</translation>
     </message>
     <message>
         <source>cadmpeg could not convert %1.</source>

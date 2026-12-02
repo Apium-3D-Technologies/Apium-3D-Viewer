@@ -314,8 +314,8 @@ Licensed under GNU GPL version 3.</source>
         <translation>无法读取 %1 中的模型数据。</translation>
     </message>
     <message>
-        <source>Install cadmpeg to open %1.</source>
-        <translation>请安装 cadmpeg 以打开 %1。</translation>
+        <source>Could not start cadmpeg for %1.</source>
+        <translation>无法启动 cadmpeg 来打开 %1。</translation>
     </message>
     <message>
         <source>cadmpeg could not convert %1.</source>
