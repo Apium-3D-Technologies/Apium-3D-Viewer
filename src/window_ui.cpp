@@ -3,9 +3,12 @@
 
 #include <QApplication>
 #include <QActionGroup>
+#include <QBoxLayout>
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QEvent>
 #include <QFont>
 #include <QFrame>
@@ -16,11 +19,15 @@
 #include <QImage>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QLocale>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
 #include <QPointer>
+#include <QPushButton>
+#include <QRegularExpressionValidator>
 #include <QScrollArea>
 #include <QScrollBar>
 #include <QSignalBlocker>
@@ -139,6 +146,112 @@ protected:
 private:
     QVariantAnimation slide_;
     qreal position_ = 0;
+};
+
+QIcon colorSwatch(QColor color)
+{
+    QPixmap pixmap(36, 36);
+    pixmap.setDevicePixelRatio(2);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QColor(127, 127, 127, 170));
+    painter.setBrush(color);
+    painter.drawRoundedRect(QRectF(1, 1, 16, 16), 4, 4);
+    painter.end();
+    return QIcon(pixmap);
+}
+
+class SaturationValueField final : public QWidget {
+public:
+    SaturationValueField()
+    {
+        setMinimumSize(270, 158);
+        setFocusPolicy(Qt::StrongFocus);
+        setCursor(Qt::CrossCursor);
+    }
+
+    void setChannels(qreal hue, qreal saturation, qreal value)
+    {
+        hue_ = hue;
+        selected_ = {saturation, 1 - value};
+        update();
+    }
+
+    std::function<void(qreal, qreal)> changed;
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const auto area = fieldRect();
+        QLinearGradient saturation(area.topLeft(), area.topRight());
+        saturation.setColorAt(0, Qt::white);
+        saturation.setColorAt(1, QColor::fromHsvF(hue_, 1, 1));
+        QLinearGradient value(area.topLeft(), area.bottomLeft());
+        value.setColorAt(0, Qt::transparent);
+        value.setColorAt(1, Qt::black);
+        painter.setPen(Qt::NoPen);
+        for (const auto &gradient : {saturation, value}) {
+            painter.setBrush(gradient);
+            painter.drawRoundedRect(area, 7, 7);
+        }
+        painter.setBrush(Qt::NoBrush);
+        if (hasFocus()) {
+            painter.setPen(palette().color(QPalette::WindowText));
+            painter.drawRoundedRect(area.adjusted(-2, -2, 2, 2), 8, 8);
+        }
+        const auto marker = area.topLeft() + QPointF(selected_.x() * area.width(), selected_.y() * area.height());
+        painter.setPen(QPen(Qt::black, 4));
+        painter.drawEllipse(marker, 5, 5);
+        painter.setPen(QPen(Qt::white, 2));
+        painter.drawEllipse(marker, 5, 5);
+    }
+
+    void mousePressEvent(QMouseEvent *event) override
+    {
+        if (event->button() == Qt::LeftButton)
+            selectAt(event->position());
+    }
+
+    void mouseMoveEvent(QMouseEvent *event) override
+    {
+        if (event->buttons().testFlag(Qt::LeftButton))
+            selectAt(event->position());
+    }
+
+    void keyPressEvent(QKeyEvent *event) override
+    {
+        const qreal step = event->modifiers().testFlag(Qt::ShiftModifier) ? 0.05 : 0.01;
+        QPointF delta;
+        switch (event->key()) {
+        case Qt::Key_Left: delta.setX(-step); break;
+        case Qt::Key_Right: delta.setX(step); break;
+        case Qt::Key_Up: delta.setY(-step); break;
+        case Qt::Key_Down: delta.setY(step); break;
+        default: QWidget::keyPressEvent(event); return;
+        }
+        select(selected_ + delta);
+    }
+
+private:
+    QRectF fieldRect() const { return QRectF(rect()).adjusted(7, 7, -7, -7); }
+
+    void selectAt(QPointF position)
+    {
+        const auto area = fieldRect();
+        select({(position.x() - area.x()) / area.width(), (position.y() - area.y()) / area.height()});
+    }
+
+    void select(QPointF value)
+    {
+        if (changed)
+            changed(std::clamp(value.x(), 0.0, 1.0), 1 - std::clamp(value.y(), 0.0, 1.0));
+    }
+
+    qreal hue_ = 0;
+    QPointF selected_;
 };
 
 class OverlayTooltip final : public QLabel {
@@ -438,14 +551,45 @@ void ViewerWindow::buildOverlays()
     };
 
     auto *settingsPage = page(settingsOverlay_, "settingsPanel", settingsTitle_);
-    settingsPage->setContentsMargins(18, 16, 18, 16);
-    settingsPage->setSpacing(12);
+    settingsPage->setContentsMargins(20, 16, 20, 16);
+    settingsPage->setSpacing(10);
     settingsOverlay_->setWidget(settingsPage->parentWidget());
     settingsPage->parentWidget()->setAutoFillBackground(false);
-    auto *settingsForm = new QGridLayout;
-    settingsForm->setHorizontalSpacing(8);
-    settingsForm->setVerticalSpacing(8);
-    settingsForm->setColumnStretch(1, 1);
+    settingsTitle_->setObjectName(QStringLiteral("settingsTitle"));
+    settingsPage->removeWidget(settingsTitle_);
+    auto *settingsHeader = new QHBoxLayout;
+    settingsHeader->addWidget(settingsTitle_, 1);
+    settingsClose_ = button(nullptr, "settingsClose");
+    settingsClose_->setToolButtonStyle(Qt::ToolButtonIconOnly);
+    settingsClose_->setFixedSize(32, 32);
+    settingsHeader->addWidget(settingsClose_, 0, Qt::AlignVCenter);
+    settingsPage->addLayout(settingsHeader);
+    connect(settingsClose_, &QToolButton::clicked, this, [this] { setSettingsOpen(false); });
+    settingsCardsLayout_ = new QGridLayout;
+    settingsCardsLayout_->setSpacing(12);
+    settingsPage->addLayout(settingsCardsLayout_);
+    std::array<QGridLayout *, 4> forms{};
+    constexpr std::array cardNames{"settingsAppearance", "settingsSpaceMouse", "settingsModels", "settingsSlicers"};
+    for (std::size_t i = 0; i < forms.size(); ++i) {
+        auto *card = new QFrame(settingsPage->parentWidget());
+        card->setObjectName(QString::fromLatin1(cardNames[i]));
+        card->setProperty("settingsCard", true);
+        auto *form = new QGridLayout(card);
+        form->setContentsMargins(16, 12, 16, 12);
+        form->setHorizontalSpacing(12);
+        form->setVerticalSpacing(8);
+        form->setColumnStretch(0, 1);
+        auto *title = new QLabel;
+        title->setProperty("heading", true);
+        form->addWidget(title, 0, 0, 1, 2);
+        settingsCards_[i] = card;
+        settingsCardTitles_[i] = title;
+        forms[i] = form;
+    }
+    forms[0]->setColumnMinimumWidth(1, 152);
+    modelSettingsLayout_ = new QHBoxLayout;
+    modelSettingsLayout_->setSpacing(12);
+    forms[2]->addLayout(modelSettingsLayout_, 1, 0, 1, 2);
     theme_ = new OverlayComboBox;
     locale_ = new OverlayComboBox;
     locale_->setObjectName(QStringLiteral("languageSetting"));
@@ -459,18 +603,82 @@ void ViewerWindow::buildOverlays()
     decimals_->setObjectName(QStringLiteral("decimalPlacesSetting"));
     linked_ = new SettingsSwitch;
     linked_->setObjectName(QStringLiteral("linkedCamerasSwitch"));
-    const std::array<QWidget *, 7> settingControls{
-        locale_, theme_, defaultDisplayControl_, assumedUnit_, resolutionControl_, decimals_, linked_};
+    legacySpaceMouse_ = new SettingsSwitch;
+    legacySpaceMouse_->setObjectName(QStringLiteral("legacySpaceMouseSetting"));
+    legacySpaceMouse_->setChecked(settings_.value(QStringLiteral("spaceMouseLegacy"), false).toBool());
+    const auto speedPercent = [this](const QString &key, const QString &oldKey, float baseline) {
+        const auto oldValue = settings_.value(oldKey);
+        const int initial = oldValue.isValid() ? qRound(oldValue.toInt() / baseline) : 100;
+        return settings_.value(key, initial).toInt();
+    };
+    spaceMouseRotation_ = new QSlider(Qt::Horizontal);
+    spaceMouseRotation_->setObjectName(QStringLiteral("spaceMouseRotationSetting"));
+    spaceMouseRotation_->setRange(0, 200);
+    spaceMouseRotation_->setValue(speedPercent(QStringLiteral("spaceMouseRotationPercent"),
+        QStringLiteral("spaceMouseRotation"), spaceMouseRotationAt100Percent));
+    spaceMouseZoom_ = new QSlider(Qt::Horizontal);
+    spaceMouseZoom_->setObjectName(QStringLiteral("spaceMouseZoomSetting"));
+    spaceMouseZoom_->setRange(0, 200);
+    spaceMouseZoom_->setValue(speedPercent(QStringLiteral("spaceMouseZoomPercent"),
+        QStringLiteral("spaceMouseZoom"), spaceMouseZoomAt100Percent));
+    surfaceColorSetting_ = button(nullptr, "defaultSurfaceColorSetting");
+    surface(surfaceColorSetting_);
+    surfaceColorSetting_->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Fixed);
+    surfaceColorSetting_->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    surfaceColorSetting_->setIcon(colorSwatch(defaultSurfaceColor_));
+    surfaceColorSetting_->setText(defaultSurfaceColor_.name().toUpper());
+    connect(surfaceColorSetting_, &QToolButton::clicked, this, &ViewerWindow::chooseSurfaceColor);
+    const std::array<QWidget *, 11> settingControls{
+        locale_, theme_, defaultDisplayControl_, surfaceColorSetting_, assumedUnit_, resolutionControl_, decimals_, linked_,
+        spaceMouseRotation_, spaceMouseZoom_, legacySpaceMouse_};
+    constexpr std::array cardFor{0, 0, 0, 0, 2, 0, 2, 2, 1, 1, 1};
+    std::array<int, 2> nextRow{1, 1};
+    constexpr int settingRowHeight = 32;
     for (std::size_t i = 0; i < settingControls.size(); ++i) {
         auto *control = settingControls[i];
-        if (auto *combo = qobject_cast<QComboBox *>(control))
+        auto *combo = qobject_cast<QComboBox *>(control);
+        if (combo) {
             combo->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-        settingLabels_[i] = new QLabel;
-        settingLabels_[i]->setWordWrap(true);
-        settingLabels_[i]->setBuddy(control);
-        settingsForm->addWidget(settingLabels_[i], int(i), 0);
-        settingsForm->addWidget(control, int(i), 1, control == linked_ ? Qt::AlignRight : Qt::Alignment{});
+            combo->setMinimumHeight(settingRowHeight);
+        }
+        auto *label = settingLabels_[i] = new QLabel;
+        label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        label->setWordWrap(true);
+        label->setBuddy(control);
+        if (cardFor[i] == 2) {
+            auto *field = new QFrame;
+            field->setProperty("modelSetting", true);
+            auto *fieldLayout = new QGridLayout(field);
+            fieldLayout->setContentsMargins(10, 8, 10, 8);
+            fieldLayout->setVerticalSpacing(6);
+            fieldLayout->setRowStretch(0, 1);
+            fieldLayout->setRowMinimumHeight(1, settingRowHeight);
+            fieldLayout->addWidget(label, 0, 0, Qt::AlignTop);
+            fieldLayout->addWidget(control, 1, 0, combo ? Qt::Alignment{} : Qt::AlignLeading | Qt::AlignVCenter);
+            modelSettingsLayout_->addWidget(field, 1);
+            continue;
+        }
+        const int card = cardFor[i];
+        auto *form = forms[card];
+        const int row = nextRow[card]++;
+        form->setRowMinimumHeight(row, settingRowHeight);
+        form->addWidget(label, row, 0);
+        if (auto *slider = qobject_cast<QSlider *>(control)) {
+            auto *value = new QLabel;
+            value->setProperty("secondary", true);
+            value->setAlignment(Qt::AlignTrailing | Qt::AlignVCenter);
+            form->addWidget(value, row, 1);
+            const int sliderRow = nextRow[card]++;
+            form->setRowMinimumHeight(sliderRow, settingRowHeight);
+            form->addWidget(slider, sliderRow, 0, 1, 2, Qt::AlignTop);
+            slider->setSingleStep(5);
+            slider->setPageStep(25);
+            spaceMouseValues_[slider == spaceMouseRotation_ ? 0 : 1] = value;
+        } else {
+            form->addWidget(control, row, 1, card == 1 ? Qt::AlignTrailing : Qt::Alignment{});
+        }
     }
+    surfaceColorSetting_->setMinimumHeight(settingRowHeight);
     theme_->addItems({QString(), QString(), QString()});
     locale_->addItem(QStringLiteral("English"), QStringLiteral("en"));
     locale_->addItem(QStringLiteral("Deutsch"), QStringLiteral("de"));
@@ -486,22 +694,18 @@ void ViewerWindow::buildOverlays()
         decimals_->addItem(QString::number(places));
     for (const auto &unit : units)
         assumedUnit_->addItem(unit.isEmpty() ? QStringLiteral("—") : unit, unit);
-    settingsPage->addLayout(settingsForm);
-    slicerSettingsTitle_ = new QLabel;
-    slicerSettingsTitle_->setProperty("heading", true);
-    settingsPage->addWidget(slicerSettingsTitle_);
     auto *slicerList = new QFrame;
     slicerList->setObjectName(QStringLiteral("slicerSettingsList"));
-    auto *slicerRows = new QVBoxLayout(slicerList);
-    slicerRows->setContentsMargins(5, 5, 5, 5);
-    slicerRows->setSpacing(3);
-    settingsPage->addWidget(slicerList);
+    slicerSettingsLayout_ = new QGridLayout(slicerList);
+    slicerSettingsLayout_->setContentsMargins(0, 0, 0, 0);
+    slicerSettingsLayout_->setHorizontalSpacing(16);
+    slicerSettingsLayout_->setVerticalSpacing(4);
+    forms[3]->addWidget(slicerList, 1, 0, 1, 2);
     if (slicers_.empty()) {
         noInstalledSlicers_ = new QLabel;
         noInstalledSlicers_->setProperty("secondary", true);
-        noInstalledSlicers_->setMargin(6);
         noInstalledSlicers_->setWordWrap(true);
-        slicerRows->addWidget(noInstalledSlicers_);
+        slicerSettingsLayout_->addWidget(noInstalledSlicers_, 0, 0);
     }
     for (std::size_t i = 0; i < slicers_.size(); ++i) {
         const auto &app = slicers_[i];
@@ -509,13 +713,15 @@ void ViewerWindow::buildOverlays()
         row->setAttribute(Qt::WA_StyledBackground);
         row->setProperty("slicerRow", true);
         auto *rowLayout = new QHBoxLayout(row);
-        rowLayout->setContentsMargins(7, 4, 7, 4);
-        rowLayout->setSpacing(9);
+        rowLayout->setContentsMargins(8, 4, 8, 4);
+        rowLayout->setSpacing(10);
         auto *logo = new QLabel;
         logo->setProperty("slicerLogo", true);
         logo->setFixedSize(30, 30);
         logo->setAlignment(Qt::AlignCenter);
         auto *name = new QLabel(app.name);
+        name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        name->setWordWrap(true);
         auto *option = new SettingsSwitch;
         option->setObjectName(QStringLiteral("slicerSetting") + app.id);
         option->setAccessibleName(app.name);
@@ -524,7 +730,7 @@ void ViewerWindow::buildOverlays()
         rowLayout->addWidget(logo);
         rowLayout->addWidget(name, 1);
         rowLayout->addWidget(option);
-        slicerRows->addWidget(row);
+        slicerSettingsLayout_->addWidget(row, int(i), 0);
         slicerLogos_.push_back(logo);
         connect(option, &QCheckBox::toggled, this, [this, i](bool shown) {
             const auto &id = slicers_[i].id;
@@ -539,14 +745,7 @@ void ViewerWindow::buildOverlays()
             refreshUi();
         });
     }
-    settingsOk_ = button(nullptr, "settingsOk");
-    surface(settingsOk_);
-    settingsPage->addWidget(settingsOk_, 0, Qt::AlignRight);
     settingsPage->addStretch();
-    connect(settingsOk_, &QToolButton::clicked, this, [this] {
-        settings_.sync();
-        setSettingsOpen(false);
-    });
     connect(theme_, &QComboBox::currentIndexChanged, this, [this](int at) {
         if (!syncingUi_ && at >= 0)
             setTheme(Theme(at));
@@ -592,6 +791,18 @@ void ViewerWindow::buildOverlays()
             settings_.setValue(QStringLiteral("linkedCameras"), on);
             view_->setLinked(on);
         }
+    });
+    connect(spaceMouseRotation_, &QSlider::valueChanged, this, [this](int value) {
+        settings_.setValue(QStringLiteral("spaceMouseRotationPercent"), value);
+        applySpaceMouseSettings();
+    });
+    connect(spaceMouseZoom_, &QSlider::valueChanged, this, [this](int value) {
+        settings_.setValue(QStringLiteral("spaceMouseZoomPercent"), value);
+        applySpaceMouseSettings();
+    });
+    connect(legacySpaceMouse_, &QCheckBox::toggled, this, [this](bool on) {
+        settings_.setValue(QStringLiteral("spaceMouseLegacy"), on);
+        applySpaceMouseSettings();
     });
 
     auto *sectionPage = page(inspector_, "sectionPanel", panelTitles_[0]);
@@ -889,15 +1100,24 @@ void ViewerWindow::translateUi()
     }
     caption(slicerOverflow_, tr("More slicers"));
     settingsTitle_->setText(names[0]);
-    slicerSettingsTitle_->setText(tr("Slicers"));
+    caption(settingsClose_, tr("Close settings"));
+    const auto cards = std::array{tr("Appearance"), tr("SpaceMouse"), tr("Models"), tr("Slicers")};
+    for (std::size_t i = 0; i < cards.size(); ++i)
+        settingsCardTitles_[i]->setText(cards[i]);
     if (noInstalledSlicers_)
         noInstalledSlicers_->setText(tr("No installed slicers found."));
-    const auto settings = std::array{tr("Language"), tr("Theme"), tr("Default Display"), tr("Default unit"),
-                                     tr("Resolution"), tr("Decimal places"), tr("Link cameras")};
+    const auto settings = std::array{tr("Language"), tr("Theme"), tr("Default Display"), tr("Default surface color"), tr("Default unit"),
+                                     tr("Resolution"), tr("Decimal places"), tr("Link cameras"),
+                                     tr("Rotation speed"), tr("Zoom speed"), tr("Legacy mode")};
     for (std::size_t i = 0; i < settings.size(); ++i) {
         settingLabels_[i]->setText(settings[i]);
         settingLabels_[i]->buddy()->setAccessibleName(settings[i]);
     }
+    legacySpaceMouse_->setToolTip(tr("Reduces accidental zoom on older SpaceMouse devices."));
+    spaceMouseZoom_->setToolTip(tr("Set to 0% to disable SpaceMouse zoom."));
+    const auto locale = QLocale();
+    spaceMouseValues_[0]->setText(locale.toString(spaceMouseRotation_->value()) + locale.percent());
+    spaceMouseValues_[1]->setText(locale.toString(spaceMouseZoom_->value()) + locale.percent());
     theme_->setItemText(0, tr("Dark"));
     theme_->setItemText(1, tr("Light"));
     theme_->setItemText(2, tr("System"));
@@ -912,7 +1132,6 @@ void ViewerWindow::translateUi()
     resolutionControl_->setItemText(2, tr("High"));
     for (int places = 0; places <= maxDecimalPlaces; ++places)
         decimals_->setItemText(places, QLocale().toString(places));
-    caption(settingsOk_, tr("OK"));
     const std::array labels{tr("Bounding box"), tr("Box diagonal"), tr("Area"), tr("Volume"), tr("Visible parts"),
         tr("Solids"), tr("Faces"), tr("Mesh instances"), tr("Unique meshes"), tr("Vertices"), tr("Triangles"),
         tr("Open meshes"), tr("Open edges"), tr("Meshes with errors"),
@@ -971,12 +1190,23 @@ void ViewerWindow::styleUi()
         QWidget[surface="true"] { background: %1; border: 1px solid %2; border-radius: 9px; }
         QWidget#settingsBackdrop { background: rgba(9, 13, 19, 125); }
         QScrollArea#settingsOverlay { border: 1px solid %2; border-radius: 14px; }
-        QFrame#slicerSettingsList { background: %6; border: 1px solid %2; border-radius: 10px; }
+        QLabel#settingsTitle { font-size: 15pt; font-weight: 600; padding: 3px 0; }
+        QFrame[settingsCard="true"] { background: %6; border: 1px solid %2; border-radius: 11px; }
+        QFrame[settingsCard="true"] QComboBox, QToolButton#defaultSurfaceColorSetting { background: %1; }
+        QToolButton#defaultSurfaceColorSetting { border-radius: 7px; padding: 3px 8px; }
+        QToolButton#defaultSurfaceColorSetting:hover, QToolButton#defaultSurfaceColorSetting:focus { border-color: %4; }
+        QFrame[modelSetting="true"] { background: %1; border: 1px solid %2; border-radius: 8px; }
+        QFrame[modelSetting="true"] QComboBox { background: %6; }
+        QToolButton#settingsClose { padding: 4px; }
+        QToolButton#settingsClose:hover { border-color: %2; }
         QWidget[slicerRow="true"] { border-radius: 6px; }
         QWidget[slicerRow="true"]:hover { background: %1; }
         QWidget[dropdown="true"] { color: %3; background: %1; border: 1px solid %2; border-radius: 9px; padding: 4px; }
         QLabel { border: none; background: transparent; color: %3; }
         QLabel[heading="true"] { font-weight: 600; }
+        QFrame[settingsCard="true"] QLabel[heading="true"] {
+            font-size: 14px; padding-bottom: 6px; border-bottom: 1px solid %2;
+        }
         QLabel[secondary="true"] { color: %4; }
         QLabel[slicerLogo="true"] { background: %1; border: 1px solid %2; border-radius: 7px; }
         QLabel[statsHeading="true"] { color: %8; font-weight: 600; padding: 6px 0 4px;
@@ -1031,7 +1261,7 @@ void ViewerWindow::styleUi()
     clearSection_->setIcon(clear);
     clearMeasure_->setIcon(clear);
     finishMeasure_->setIcon(ui::icon(ui::Icon::Check, colors_));
-    settingsOk_->setIcon(ui::icon(ui::Icon::Check, colors_));
+    settingsClose_->setIcon(clear);
     const auto copy = ui::icon(ui::Icon::Copy, colors_);
     for (auto &stats : statsUi_)
         for (auto &row : stats.rows)
@@ -1241,21 +1471,39 @@ void ViewerWindow::layoutOverlays()
     if (settingsOpen_) {
         settingsBackdrop_->setGeometry(stage_->rect());
         auto *page = settingsOverlay_->widget();
-        page->layout()->activate();
         const int frame = 2 * settingsOverlay_->frameWidth();
-        const int maxWidth = size.width() - 2 * margin;
-        const int maxHeight = std::max(1, size.height() - 2 * panelTop);
-        const auto hint = page->sizeHint();
-        int width = std::min(std::max(360, hint.width() + frame + 80), maxWidth);
-        const int contentHeight = page->layout()->hasHeightForWidth()
-            ? page->layout()->totalHeightForWidth(width - frame) : hint.height();
-        const int preferredHeight = std::max(hint.height(), contentHeight) + frame;
-        const bool scroll = preferredHeight > maxHeight;
-        settingsOverlay_->setVerticalScrollBarPolicy(scroll ? Qt::ScrollBarAsNeeded : Qt::ScrollBarAlwaysOff);
-        if (scroll) {
-            const int extent = settingsOverlay_->style()->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, settingsOverlay_);
-            width = std::min(width + extent, maxWidth);
+        const int inset = std::clamp(size.height() / 15, 16, 40);
+        const int maxHeight = size.height() - 2 * inset;
+        const int width = std::min(std::clamp(size.width() * 4 / 5, 600, 1120), size.width() - 4 * margin);
+        const int columns = width >= 720 ? 2 : 1;
+        if (settingsColumns_ != columns) {
+            for (auto *card : settingsCards_)
+                settingsCardsLayout_->removeWidget(card);
+            for (int i = 0; i < int(settingsCards_.size()); ++i) {
+                if (columns == 2 && i >= 2)
+                    settingsCardsLayout_->addWidget(settingsCards_[i], i - 1, 0, 1, columns);
+                else
+                    settingsCardsLayout_->addWidget(settingsCards_[i], i / columns, i % columns);
+            }
+            settingsCardsLayout_->setColumnStretch(0, 1);
+            settingsCardsLayout_->setColumnStretch(1, columns == 2 ? 1 : 0);
+            modelSettingsLayout_->setDirection(columns == 2 ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
+            const int slicerColumns = slicers_.size() > 1 ? columns : 1;
+            for (int i = 0; i < int(slicers_.size()); ++i) {
+                auto *item = slicerSettingsLayout_->takeAt(0);
+                slicerSettingsLayout_->addItem(item, i / slicerColumns, i % slicerColumns);
+            }
+            slicerSettingsLayout_->setColumnStretch(0, 1);
+            slicerSettingsLayout_->setColumnStretch(1, slicerColumns == 2 ? 1 : 0);
+            settingsCards_[2]->updateGeometry();
+            settingsCards_[3]->updateGeometry();
+            settingsColumns_ = columns;
         }
+        page->layout()->activate();
+        const int contentHeight = page->layout()->hasHeightForWidth()
+            ? page->layout()->totalHeightForWidth(width - frame) : page->sizeHint().height();
+        const int preferredHeight = std::max(page->minimumSizeHint().height(), contentHeight) + frame;
+        settingsOverlay_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
         const int height = std::min(preferredHeight, maxHeight);
         settingsOverlay_->setGeometry((size.width() - width) / 2, (size.height() - height) / 2, width, height);
     }
@@ -1507,6 +1755,126 @@ void ViewerWindow::setPanel(Panel panel)
     }
     refreshUi();
     refreshDimensions();
+}
+
+void ViewerWindow::applySpaceMouseSettings()
+{
+    const auto locale = QLocale();
+    const int rotation = spaceMouseRotation_->value(), zoom = spaceMouseZoom_->value();
+    const bool legacy = legacySpaceMouse_->isChecked();
+    spaceMouseValues_[0]->setText(locale.toString(rotation) + locale.percent());
+    spaceMouseValues_[1]->setText(locale.toString(zoom) + locale.percent());
+    view_->setSpaceMouseOptions(rotation, zoom, legacy);
+    if (mouse_)
+        mouse_->setLegacyMode(legacy);
+}
+
+void ViewerWindow::chooseSurfaceColor()
+{
+    QDialog picker(this);
+    picker.setObjectName(QStringLiteral("surfaceColorPicker"));
+    picker.setWindowTitle(tr("Default surface color"));
+    picker.setLayoutDirection(Qt::LeftToRight);
+    picker.setStyleSheet(QStringLiteral(R"(
+        QDialog#surfaceColorPicker { background: %1; }
+        QDialog#surfaceColorPicker QLineEdit, QDialog#surfaceColorPicker QPushButton {
+            background: %2; color: %3; border: 1px solid %4; border-radius: 7px; padding: 5px 10px;
+        }
+        QDialog#surfaceColorPicker QLineEdit:focus, QDialog#surfaceColorPicker QPushButton:hover,
+        QDialog#surfaceColorPicker QPushButton:focus { border-color: %5; }
+        QDialog#surfaceColorPicker QPushButton:default { background: %6; }
+        QDialog#surfaceColorPicker QPushButton:disabled { color: %5; }
+    )").arg(colors_.panel.name(), colors_.scene.name(), colors_.text.name(), colors_.border.name(),
+           colors_.secondary.name(), colors_.selection.name()));
+    auto *layout = new QVBoxLayout(&picker);
+    layout->setContentsMargins(16, 14, 16, 14);
+    layout->setSpacing(10);
+    auto *field = new SaturationValueField;
+    field->setAccessibleName(tr("Saturation and brightness"));
+    layout->addWidget(field);
+    auto *hueLabel = new QLabel(tr("Hue"));
+    auto *hue = new QSlider(Qt::Horizontal);
+    hue->setRange(0, 359);
+    hue->setAccessibleName(hueLabel->text());
+    hueLabel->setBuddy(hue);
+    hue->setStyleSheet(QStringLiteral(R"(
+        QSlider::groove:horizontal { height: 10px; border-radius: 5px;
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:0,
+                stop:0 #f00, stop:0.167 #ff0, stop:0.333 #0f0, stop:0.5 #0ff,
+                stop:0.667 #00f, stop:0.833 #f0f, stop:1 #f00); }
+        QSlider::handle:horizontal { width: 14px; margin: -3px 0; border-radius: 7px;
+            background: #fff; border: 1px solid #555; }
+    )"));
+    auto *controls = new QGridLayout;
+    controls->setColumnStretch(1, 1);
+    controls->addWidget(hueLabel, 0, 0);
+    controls->addWidget(hue, 0, 1, 1, 2);
+    auto *hexLabel = new QLabel(tr("Hex"));
+    auto *hex = new QLineEdit;
+    hex->setObjectName(QStringLiteral("surfaceColorHex"));
+    hex->setMaxLength(7);
+    hex->setValidator(new QRegularExpressionValidator(QRegularExpression(QStringLiteral("#?[0-9A-Fa-f]{6}")), hex));
+    hex->setAccessibleName(hexLabel->text());
+    hexLabel->setBuddy(hex);
+    auto *preview = new QLabel;
+    controls->addWidget(hexLabel, 1, 0);
+    controls->addWidget(hex, 1, 1);
+    controls->addWidget(preview, 1, 2);
+    layout->addLayout(controls);
+    auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel | QDialogButtonBox::Reset);
+    layout->addWidget(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &picker, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &picker, &QDialog::reject);
+
+    QColor color = defaultSurfaceColor_;
+    const auto refresh = [&](bool writeHex) {
+        const QSignalBlocker block(hue);
+        if (color.hsvHue() >= 0)
+            hue->setValue(color.hsvHue());
+        field->setChannels(hue->value() / 360.0, color.hsvSaturationF(), color.valueF());
+        if (writeHex)
+            hex->setText(color.name().toUpper());
+        buttons->button(QDialogButtonBox::Ok)->setEnabled(true);
+        preview->setPixmap(colorSwatch(color).pixmap(QSize(26, 26), devicePixelRatioF()));
+        view_->setDefaultSurfaceColor(color);
+    };
+    field->changed = [&](qreal saturation, qreal value) {
+        color = QColor::fromHsvF(hue->value() / 360.0, saturation, value);
+        refresh(true);
+    };
+    connect(hue, &QSlider::valueChanged, &picker, [&](int value) {
+        color = QColor::fromHsvF(value / 360.0, color.hsvSaturationF(), color.valueF());
+        refresh(true);
+    });
+    connect(hex, &QLineEdit::textEdited, &picker, [&](const QString &text) {
+        if (!hex->hasAcceptableInput()) {
+            buttons->button(QDialogButtonBox::Ok)->setEnabled(false);
+            return;
+        }
+        color = QColor::fromString(text.startsWith(u'#') ? text : u'#' + text);
+        refresh(false);
+    });
+    connect(buttons->button(QDialogButtonBox::Reset), &QPushButton::clicked, &picker, [&] {
+        color = ui::accent;
+        refresh(true);
+    });
+    refresh(true);
+    picker.adjustSize();
+    const auto stageRect = QRect(stage_->mapToGlobal(QPoint()), stage_->size());
+    picker.move(stageRect.left() + 16, stageRect.center().y() - picker.height() / 2);
+    settingsBackdrop_->hide();
+    settingsOverlay_->hide();
+    if (picker.exec() == QDialog::Accepted) {
+        defaultSurfaceColor_ = color.toRgb();
+        settings_.setValue(QStringLiteral("defaultSurfaceColor"), defaultSurfaceColor_.name());
+        surfaceColorSetting_->setIcon(colorSwatch(defaultSurfaceColor_));
+        surfaceColorSetting_->setText(defaultSurfaceColor_.name().toUpper());
+    }
+    view_->setDefaultSurfaceColor(defaultSurfaceColor_);
+    refreshDimensions();
+    settingsBackdrop_->show();
+    settingsOverlay_->show();
+    surfaceColorSetting_->setFocus(Qt::OtherFocusReason);
 }
 
 void ViewerWindow::setSettingsOpen(bool open)

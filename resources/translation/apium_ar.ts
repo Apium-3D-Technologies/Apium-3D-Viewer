@@ -132,6 +132,54 @@
             <translation>اللغة</translation>
         </message>
         <message>
+        <source>Appearance</source>
+        <translation>المظهر</translation>
+    </message>
+    <message>
+        <source>SpaceMouse</source>
+        <translation>SpaceMouse</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>النماذج</translation>
+    </message>
+    <message>
+        <source>Rotation speed</source>
+        <translation>سرعة الدوران</translation>
+    </message>
+    <message>
+        <source>Zoom speed</source>
+        <translation>سرعة التكبير</translation>
+    </message>
+    <message>
+        <source>Legacy mode</source>
+        <translation>وضع التوافق</translation>
+    </message>
+    <message>
+        <source>Reduces accidental zoom on older SpaceMouse devices.</source>
+        <translation>يقلّل التكبير غير المقصود على أجهزة SpaceMouse الأقدم.</translation>
+    </message>
+    <message>
+        <source>Set to 0% to disable SpaceMouse zoom.</source>
+        <translation>اضبط القيمة على 0٪ لتعطيل التكبير باستخدام SpaceMouse.</translation>
+    </message>
+    <message>
+        <source>Default surface color</source>
+        <translation>لون السطح الافتراضي</translation>
+    </message>
+    <message>
+        <source>Hue</source>
+        <translation>تدرّج اللون</translation>
+    </message>
+    <message>
+        <source>Hex</source>
+        <translation>سداسي عشري</translation>
+    </message>
+    <message>
+        <source>Saturation and brightness</source>
+        <translation>التشبّع والسطوع</translation>
+    </message>
+    <message>
             <source>Default Display</source>
             <translation>وضع العرض الافتراضي</translation>
         </message>
@@ -188,8 +236,8 @@
             <translation>عالٍ</translation>
         </message>
         <message>
-            <source>OK</source>
-            <translation>موافق</translation>
+            <source>Close settings</source>
+            <translation>إغلاق الإعدادات</translation>
         </message>
         <message>
             <source>Bounding box</source>

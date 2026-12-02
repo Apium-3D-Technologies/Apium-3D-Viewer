@@ -12,9 +12,11 @@
 #include <QTranslator>
 #include <array>
 
+class QBoxLayout;
 class QCheckBox;
 class QComboBox;
 class QFrame;
+class QGridLayout;
 class QLabel;
 class QScrollArea;
 class QSlider;
@@ -112,6 +114,7 @@ private:
     std::optional<std::pair<int, std::uint64_t>> measureCommit_;
     std::optional<ModelAction> pendingModelAction_;
     ui::Colors colors_ = ui::dark;
+    QColor defaultSurfaceColor_ = ui::accent;
     QString language_ = QStringLiteral("en"), defaultUnit_;
 
     QWidget *stage_ = nullptr, *divider_ = nullptr;
@@ -134,12 +137,22 @@ private:
     std::vector<QLabel *> slicerLogos_;
     std::array<QLabel *, 2> panelTitles_{};
     QLabel *settingsTitle_ = nullptr;
-    QLabel *slicerSettingsTitle_ = nullptr, *noInstalledSlicers_ = nullptr;
-    std::array<QLabel *, 7> settingLabels_{};
+    QToolButton *settingsClose_ = nullptr;
+    QGridLayout *settingsCardsLayout_ = nullptr;
+    QBoxLayout *modelSettingsLayout_ = nullptr;
+    QGridLayout *slicerSettingsLayout_ = nullptr;
+    std::array<QFrame *, 4> settingsCards_{};
+    std::array<QLabel *, 4> settingsCardTitles_{};
+    int settingsColumns_ = 0;
+    QLabel *noInstalledSlicers_ = nullptr;
+    std::array<QLabel *, 11> settingLabels_{};
+    std::array<QLabel *, 2> spaceMouseValues_{};
     QComboBox *theme_ = nullptr, *locale_ = nullptr, *defaultDisplayControl_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;
     QComboBox *decimals_ = nullptr;
     QCheckBox *linked_ = nullptr;
-    QToolButton *settingsOk_ = nullptr;
+    QCheckBox *legacySpaceMouse_ = nullptr;
+    QSlider *spaceMouseRotation_ = nullptr, *spaceMouseZoom_ = nullptr;
+    QToolButton *surfaceColorSetting_ = nullptr;
     std::array<QToolButton *, 3> cutAxes_{};
     QLabel *offsetLabel_ = nullptr;
     QSlider *offset_ = nullptr;
@@ -202,6 +215,8 @@ private:
     void updateMeasureLines(int side);
 
     void buildUi();
+    void applySpaceMouseSettings();
+    void chooseSurfaceColor();
     QString matchingLanguage(const QStringList &preferences) const;
     void setLanguage(const QString &mode);
     void setTheme(Theme theme);

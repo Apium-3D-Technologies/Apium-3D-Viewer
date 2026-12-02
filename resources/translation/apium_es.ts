@@ -130,6 +130,54 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
         <translation>Ayuda</translation>
     </message>
     <message>
+        <source>Appearance</source>
+        <translation>Apariencia</translation>
+    </message>
+    <message>
+        <source>SpaceMouse</source>
+        <translation>SpaceMouse</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>Modelos</translation>
+    </message>
+    <message>
+        <source>Rotation speed</source>
+        <translation>Velocidad de rotación</translation>
+    </message>
+    <message>
+        <source>Zoom speed</source>
+        <translation>Velocidad de zoom</translation>
+    </message>
+    <message>
+        <source>Legacy mode</source>
+        <translation>Modo de compatibilidad</translation>
+    </message>
+    <message>
+        <source>Reduces accidental zoom on older SpaceMouse devices.</source>
+        <translation>Reduce el zoom involuntario en dispositivos SpaceMouse antiguos.</translation>
+    </message>
+    <message>
+        <source>Set to 0% to disable SpaceMouse zoom.</source>
+        <translation>Ajusta el valor al 0 % para desactivar el zoom de SpaceMouse.</translation>
+    </message>
+    <message>
+        <source>Default surface color</source>
+        <translation>Color de superficie predeterminado</translation>
+    </message>
+    <message>
+        <source>Hue</source>
+        <translation>Tono</translation>
+    </message>
+    <message>
+        <source>Hex</source>
+        <translation>Hex</translation>
+    </message>
+    <message>
+        <source>Saturation and brightness</source>
+        <translation>Saturación y brillo</translation>
+    </message>
+    <message>
         <source>Default Display</source>
         <translation>Visualización predeterminada</translation>
     </message>
@@ -490,8 +538,8 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
         <translation>Rayos X</translation>
     </message>
     <message>
-        <source>OK</source>
-        <translation>Aceptar</translation>
+        <source>Close settings</source>
+        <translation>Cerrar ajustes</translation>
     </message>
     <message>
         <source>Bounding box</source>

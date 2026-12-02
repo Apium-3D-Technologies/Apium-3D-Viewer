@@ -132,6 +132,54 @@
             <translation>भाषा</translation>
         </message>
         <message>
+        <source>Appearance</source>
+        <translation>दिखावट</translation>
+    </message>
+    <message>
+        <source>SpaceMouse</source>
+        <translation>SpaceMouse</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>मॉडल</translation>
+    </message>
+    <message>
+        <source>Rotation speed</source>
+        <translation>घुमाने की गति</translation>
+    </message>
+    <message>
+        <source>Zoom speed</source>
+        <translation>ज़ूम की गति</translation>
+    </message>
+    <message>
+        <source>Legacy mode</source>
+        <translation>संगतता मोड</translation>
+    </message>
+    <message>
+        <source>Reduces accidental zoom on older SpaceMouse devices.</source>
+        <translation>पुराने SpaceMouse उपकरणों पर अनचाहा ज़ूम कम करता है।</translation>
+    </message>
+    <message>
+        <source>Set to 0% to disable SpaceMouse zoom.</source>
+        <translation>SpaceMouse ज़ूम बंद करने के लिए 0% चुनें।</translation>
+    </message>
+    <message>
+        <source>Default surface color</source>
+        <translation>डिफ़ॉल्ट सतह का रंग</translation>
+    </message>
+    <message>
+        <source>Hue</source>
+        <translation>रंगत</translation>
+    </message>
+    <message>
+        <source>Hex</source>
+        <translation>हेक्स</translation>
+    </message>
+    <message>
+        <source>Saturation and brightness</source>
+        <translation>संतृप्ति और चमक</translation>
+    </message>
+    <message>
             <source>Default Display</source>
             <translation>डिफ़ॉल्ट दृश्य</translation>
         </message>
@@ -188,8 +236,8 @@
             <translation>उच्च</translation>
         </message>
         <message>
-            <source>OK</source>
-            <translation>ठीक है</translation>
+            <source>Close settings</source>
+            <translation>सेटिंग्स बंद करें</translation>
         </message>
         <message>
             <source>Bounding box</source>

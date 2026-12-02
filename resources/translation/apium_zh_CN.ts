@@ -130,6 +130,54 @@ Licensed under GNU GPL version 3.</source>
         <translation>帮助</translation>
     </message>
     <message>
+        <source>Appearance</source>
+        <translation>外观</translation>
+    </message>
+    <message>
+        <source>SpaceMouse</source>
+        <translation>SpaceMouse</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>模型</translation>
+    </message>
+    <message>
+        <source>Rotation speed</source>
+        <translation>旋转速度</translation>
+    </message>
+    <message>
+        <source>Zoom speed</source>
+        <translation>缩放速度</translation>
+    </message>
+    <message>
+        <source>Legacy mode</source>
+        <translation>兼容模式</translation>
+    </message>
+    <message>
+        <source>Reduces accidental zoom on older SpaceMouse devices.</source>
+        <translation>减少旧款 SpaceMouse 设备引起的意外缩放。</translation>
+    </message>
+    <message>
+        <source>Set to 0% to disable SpaceMouse zoom.</source>
+        <translation>设置为 0% 可关闭 SpaceMouse 缩放。</translation>
+    </message>
+    <message>
+        <source>Default surface color</source>
+        <translation>默认表面颜色</translation>
+    </message>
+    <message>
+        <source>Hue</source>
+        <translation>色相</translation>
+    </message>
+    <message>
+        <source>Hex</source>
+        <translation>十六进制</translation>
+    </message>
+    <message>
+        <source>Saturation and brightness</source>
+        <translation>饱和度和亮度</translation>
+    </message>
+    <message>
         <source>Default Display</source>
         <translation>默认显示模式</translation>
     </message>
@@ -490,8 +538,8 @@ Licensed under GNU GPL version 3.</source>
         <translation>透视</translation>
     </message>
     <message>
-        <source>OK</source>
-        <translation>确定</translation>
+        <source>Close settings</source>
+        <translation>关闭设置</translation>
     </message>
     <message>
         <source>Bounding box</source>

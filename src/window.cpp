@@ -103,6 +103,9 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
     resolution_ = Resolution(std::clamp(settings_.value(QStringLiteral("resolution"), 0).toInt(), 0, 2));
     decimalPlaces_ = std::clamp(settings_.value(QStringLiteral("decimalPlaces"), 3).toInt(), 0, maxDecimalPlaces);
     defaultDisplay_ = Display(std::clamp(settings_.value(QStringLiteral("displayMode"), 0).toInt(), 0, 2));
+    const auto surfaceColor = QColor::fromString(settings_.value(QStringLiteral("defaultSurfaceColor")).toString());
+    if (surfaceColor.isValid())
+        defaultSurfaceColor_ = QColor::fromRgb(surfaceColor.rgb());
     buildUi();
     setDisplay(defaultDisplay_);
     resolutionTimer_.setSingleShot(true);
@@ -129,6 +132,7 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
     mouse_->motion = [this](auto translation, auto rotation) { view_->queueSpaceMouseMotion(translation, rotation); };
     mouse_->button = [this](int button) { view_->queueSpaceMouseButton(button); };
     mouse_->motionCancelled = [this] { view_->clearSpaceMouseMotion(); };
+    applySpaceMouseSettings();
     reportTimer_.setSingleShot(true);
     connect(&reportTimer_, &QTimer::timeout, this, &ViewerWindow::writeReport);
     for (int side = 0; side < 2; ++side) {
@@ -156,6 +160,7 @@ void ViewerWindow::buildUi()
     stage_->setObjectName(QStringLiteral("stage"));
     setCentralWidget(stage_);
     view_ = new Viewport(!report_.isEmpty());
+    view_->setDefaultSurfaceColor(defaultSurfaceColor_);
     view_->setParent(stage_);
     view_->setObjectName(QStringLiteral("viewport"));
     view_->setFocusPolicy(Qt::StrongFocus);
@@ -767,7 +772,8 @@ void ViewerWindow::computePick(int side)
     doc.pickRunning = true;
     doc.pickCommitting = request.commit;
     const auto clip = currentPlane(side);
-    workers_.start([this, side, scene = doc.scene, mask = doc.visibility, request, clip] {
+    workers_.start([this, side, scene = doc.scene, mask = doc.visibility, request, clip,
+                    fallback = defaultSurfaceColor_] {
         std::optional<FaceSelection> face;
         std::optional<MeasureFeature> feature;
         std::vector<QVector3D> triangles;
@@ -783,8 +789,14 @@ void ViewerWindow::computePick(int side)
             const auto seed = std::size_t(face->triangles.front()) * 3;
             for (int k = 0; k < 3; ++k) {
                 const auto color = mesh.vertices[mesh.triangles[seed + k]].color;
-                for (int channel = 0; channel < 3; ++channel)
-                    rgb[channel] += (color >> (8 * channel)) & 255;
+                if (color >> 24) {
+                    for (int channel = 0; channel < 3; ++channel)
+                        rgb[channel] += (color >> (8 * channel)) & 255;
+                } else {
+                    rgb[0] += fallback.red();
+                    rgb[1] += fallback.green();
+                    rgb[2] += fallback.blue();
+                }
             }
             surfaceColor = QColor(rgb[0] / 3, rgb[1] / 3, rgb[2] / 3);
             triangles.reserve(face->triangles.size() * 3);
@@ -819,7 +831,7 @@ void ViewerWindow::computePick(int side)
                     doc.hoverFeature = std::move(feature);
                     updateMeasureLines(side);
                 } else {
-                    const auto color = face && doc.selected && visibleInstance(doc.selected.get(), face->instance)
+                    const auto color = !split_ && face && doc.selected && visibleInstance(doc.selected.get(), face->instance)
                         ? colors_.active : surfaceColor;
                     view_->setFaceHover(side, std::move(triangles),
                         color.isValid() ? ui::contrastingFaceHover(color) : ui::lightFaceHover);

@@ -130,6 +130,54 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <translation>Hilfe</translation>
     </message>
     <message>
+        <source>Appearance</source>
+        <translation>Darstellung</translation>
+    </message>
+    <message>
+        <source>SpaceMouse</source>
+        <translation>SpaceMouse</translation>
+    </message>
+    <message>
+        <source>Models</source>
+        <translation>Modelle</translation>
+    </message>
+    <message>
+        <source>Rotation speed</source>
+        <translation>Drehgeschwindigkeit</translation>
+    </message>
+    <message>
+        <source>Zoom speed</source>
+        <translation>Zoomgeschwindigkeit</translation>
+    </message>
+    <message>
+        <source>Legacy mode</source>
+        <translation>Legacy-Modus</translation>
+    </message>
+    <message>
+        <source>Reduces accidental zoom on older SpaceMouse devices.</source>
+        <translation>Reduziert unbeabsichtigtes Zoomen bei älteren SpaceMouse-Geräten.</translation>
+    </message>
+    <message>
+        <source>Set to 0% to disable SpaceMouse zoom.</source>
+        <translation>Bei 0 % ist der SpaceMouse-Zoom deaktiviert.</translation>
+    </message>
+    <message>
+        <source>Default surface color</source>
+        <translation>Standard-Oberflächenfarbe</translation>
+    </message>
+    <message>
+        <source>Hue</source>
+        <translation>Farbton</translation>
+    </message>
+    <message>
+        <source>Hex</source>
+        <translation>Hex</translation>
+    </message>
+    <message>
+        <source>Saturation and brightness</source>
+        <translation>Sättigung und Helligkeit</translation>
+    </message>
+    <message>
         <source>Default Display</source>
         <translation>Standardansicht</translation>
     </message>
@@ -490,8 +538,8 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <translation>Röntgen</translation>
     </message>
     <message>
-        <source>OK</source>
-        <translation>OK</translation>
+        <source>Close settings</source>
+        <translation>Einstellungen schließen</translation>
     </message>
     <message>
         <source>Bounding box</source>

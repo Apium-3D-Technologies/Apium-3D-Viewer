@@ -9,18 +9,23 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QClipboard>
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QFile>
+#include <QFrame>
 #include <QGraphicsEffect>
 #include <QHelpEvent>
 #include <QLabel>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QLocale>
 #include <QUrl>
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPushButton>
 #include <QSettings>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -205,7 +210,11 @@ QStringList fixtures(QTemporaryDir &dir)
     write(igs, igesBytes);
     const auto off = dir.filePath(QStringLiteral("Platte.OFF"));
     write(off, "OFF\n4 1 0\n0 0 0\n2 0 0\n2 3 0\n0 3 0\n4 0 1 2 3\n");
-    return {step, stl, obj, mf, gltf, iges, igs, off};
+    const auto groove = dir.filePath(QStringLiteral("groove.obj"));
+    write(groove, "v -2 -1 0\nv -2 1 0\nv -1 -1 0\nv -1 1 0\nv 0 -1 -0.05\nv 0 1 -0.05\n"
+                  "v 1 -1 0\nv 1 1 0\nv 2 -1 0\nv 2 1 0\n"
+                  "f 1 3 4 2\nf 3 5 6 4\nf 5 7 8 6\nf 7 9 10 8\n");
+    return {step, stl, obj, mf, gltf, iges, igs, off, groove};
 }
 
 void checkLayout(ViewerWindow &window)
@@ -358,12 +367,15 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         return options;
     };
     auto &settingsTool = control<QToolButton>(window, "settingsTool");
-    auto &settingsOk = control<QToolButton>(window, "settingsOk");
+    auto &settingsClose = control<QToolButton>(window, "settingsClose");
     auto &emptyCard = control<QWidget>(window, "placeholderA");
     const auto &openModel = control<QToolButton>(window, "openModelA");
     const auto &settingsOverlay = control<QScrollArea>(window, "settingsOverlay");
     const auto &settingsBackdrop = control<QWidget>(window, "settingsBackdrop");
     const auto &stage = control<QWidget>(window, "stage");
+    check(settingsClose.accessibleName() == QStringLiteral("Close settings") && !settingsClose.icon().isNull()
+              && !window.findChild<QToolButton *>(QStringLiteral("settingsOk")),
+          "settings has a named close icon and requires no confirmation");
     check(openModel.focusPolicy() == Qt::TabFocus, "open model uses keyboard focus");
     auto &tooltip = control<QLabel>(window, "overlayTooltip");
     const auto cursor = settingsTool.mapToGlobal(settingsTool.rect().center());
@@ -403,12 +415,19 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
                   && stage.children().indexOf(&settingsBackdrop) < stage.children().indexOf(&settingsOverlay)
                   && settingsOverlay.graphicsEffect(),
               "settings dims the scene and appears above it with a shadow");
-        check(settingsOverlay.width() > settingsOverlay.widget()->sizeHint().width(),
-              "settings has additional room beyond its content hint");
+        check(settingsOverlay.width() >= stage.width() * 3 / 4
+                  && settingsOverlay.viewport()->width() >= settingsOverlay.widget()->minimumSizeHint().width(),
+              "settings scales with the window and fits its controls horizontally");
         check(emptyCard.geometry().center() == center, "Settings leaves the empty card centered");
         checkLayout(window);
-        settingsOk.click();
-        check(!settingsTool.isChecked() && settingsBackdrop.isHidden(), "OK closes settings and clears the backdrop");
+        if (size.width() == 600) {
+            window.activateWindow();
+            QApplication::processEvents();
+            escape(settingsClose);
+        } else {
+            settingsClose.click();
+        }
+        check(!settingsTool.isChecked() && settingsBackdrop.isHidden(), "the close icon and Escape dismiss settings");
     }
     check(!window.findChild<QToolButton *>(QStringLiteral("paneA"))
           && !window.findChild<QToolButton *>(QStringLiteral("paneB")), "compare uses no pane badges");
@@ -453,7 +472,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     checkLayout(window);
     check(control<QWidget>(window, "placeholderB").geometry() == emptyB && emptyCard.geometry() == emptyA,
           "Settings leaves both stacked drop cards in place");
-    settingsOk.click();
+    settingsClose.click();
     drop(viewport, 1, {paths[0], paths[1]});
     waitFor([&] { return partsA.isVisible() && control<QWidget>(window, "placeholderB").isHidden(); }, "STEP + STL loaded");
     check(compare.isChecked() && !partsB.isVisible() && unit.text() == QStringLiteral("mm"),
@@ -587,17 +606,17 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     settingsTool.click();
     check(measureTool.isChecked() && measurePanel.isVisible(), "settings keeps the measurement tool open");
     decimalPlaces.setCurrentIndex(1);
-    settingsOk.click();
+    settingsClose.click();
     check(value.text() == QStringLiteral("Distance 3.0\nAngle 0.0°"), "measurements use the configured precision");
     settingsTool.click();
     decimalPlaces.setCurrentIndex(3);
-    settingsOk.click();
+    settingsClose.click();
 
     click(viewport, viewport.project(1, {1,0.005f,0}));
     waitFor([&] { return finish.isEnabled(); }, "one edge shows length and allows Finish");
     settingsTool.click();
     check(finish.isVisible() && finish.isEnabled(), "settings preserves a pending measurement");
-    settingsOk.click();
+    settingsClose.click();
     click(finish, finish.rect().center());
     check(!finish.isEnabled() && target.text() == QStringLiteral("Select a feature"), "Finish releases single-feature lock");
     click(viewport, viewport.project(1, {1,0.005f,0}));
@@ -862,8 +881,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
 
     control<QToolButton>(window, "settingsTool").click();
     auto &settings = control<QWidget>(window, "settingsPanel");
-    check(settings.findChildren<QCheckBox *>().size() == qsizetype(slicers.size()) + 1,
-          "settings offers only installed slicers alongside the camera switch");
+    check(settings.findChildren<QCheckBox *>().size() == qsizetype(slicers.size()) + 2,
+          "settings offers only installed slicers alongside the camera and legacy switches");
     const auto combos = settings.findChildren<QComboBox *>();
     check(combos.size() == 6, "settings controls");
     auto *language = &control<QComboBox>(window, "languageSetting");
@@ -880,9 +899,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         check(!language->itemIcon(i).isNull(), "language selector keeps its icon for every selected language");
     }
     auto &linked = control<QCheckBox>(window, "linkedCamerasSwitch");
-    check(linked.isChecked() && linked.accessibleName() == QStringLiteral("Link cameras")
-              && linked.geometry().right() == combos.front()->geometry().right(),
-          "camera switch uses the settings control column");
+    check(linked.isChecked() && linked.accessibleName() == QStringLiteral("Link cameras"),
+          "camera switch defaults to on and has a name");
     linked.click();
     check(!linked.isChecked() && !QSettings().value(QStringLiteral("linkedCameras")).toBool(),
           "camera switch saves the disabled state");
@@ -943,12 +961,59 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     resolution.setCurrentIndex(0);
     viewport.activate(0);
     check(unit.text() == QStringLiteral("—"), "OBJ starts unitless");
-    combos[3]->setCurrentIndex(combos[3]->findData(QStringLiteral("mm")));
+    const auto unitCombo = std::ranges::find_if(combos, [](const QComboBox *combo) {
+        return combo->findData(QStringLiteral("mm")) >= 0;
+    });
+    check(unitCombo != combos.end(), "settings offers the default model unit");
+    (*unitCombo)->setCurrentIndex((*unitCombo)->findData(QStringLiteral("mm")));
     check(unit.text() == QStringLiteral("mm*"), "assumed units are marked");
     viewport.activate(1);
     check(unit.text() == QStringLiteral("in"), "assumed unit leaves 3MF source unit intact");
     for (const auto extent : {QSize(600,390), QSize(959,450), QSize(960,450), QSize(1440,840)}) {
         window.resize(extent);
+        QApplication::processEvents();
+        const auto &appearanceCard = control<QFrame>(window, "settingsAppearance");
+        const auto &spaceMouseCard = control<QFrame>(window, "settingsSpaceMouse");
+        const auto &modelsCard = control<QFrame>(window, "settingsModels");
+        const auto &slicersCard = control<QFrame>(window, "settingsSlicers");
+        const bool stacked = extent.width() == 600;
+        check(stacked
+                ? appearanceCard.y() < spaceMouseCard.y() && appearanceCard.x() == spaceMouseCard.x()
+                : appearanceCard.y() == spaceMouseCard.y() && appearanceCard.x() != spaceMouseCard.x()
+                  && std::abs(appearanceCard.width() - spaceMouseCard.width()) <= 1
+                  && appearanceCard.height() == spaceMouseCard.height(),
+              "appearance and SpaceMouse stack or share a row with matching dimensions");
+        check(modelsCard.geometry().left() == appearanceCard.geometry().left()
+                  && modelsCard.geometry().right() == std::max(appearanceCard.geometry().right(), spaceMouseCard.geometry().right())
+                  && modelsCard.geometry().bottom() < slicersCard.geometry().top()
+                  && modelsCard.x() == slicersCard.x() && modelsCard.width() == slicersCard.width(),
+              "Models and Slicers span the settings grid");
+        const std::array<QWidget *, 3> modelControls{*unitCombo, &decimalPlaces, &linked};
+        QWidget *previousField = nullptr;
+        for (auto *modelControl : modelControls) {
+            auto *field = modelControl->parentWidget();
+            const auto *label = field->findChild<QLabel *>();
+            check(label && label->buddy() == modelControl && label->x() == modelControl->x()
+                      && label->geometry().bottom() < modelControl->y(),
+                  "each model control sits directly below its own label");
+            if (previousField)
+                check(stacked ? previousField->geometry().bottom() < field->y()
+                              : previousField->geometry().right() < field->x() && previousField->y() == field->y(),
+                      "model settings are separated in a row or stack");
+            previousField = field;
+        }
+        const auto &colorSetting = control<QToolButton>(window, "defaultSurfaceColorSetting");
+        check(colorSetting.x() == language->x() && colorSetting.size() == language->size(),
+              "the color control lines up with the appearance combo boxes");
+        if (slicerOptions.size() >= 2) {
+            const auto *first = slicerOptions[0]->parentWidget();
+            const auto *second = slicerOptions[1]->parentWidget();
+            check(stacked ? first->x() == second->x() && first->y() < second->y()
+                          : first->x() < second->x() && first->y() == second->y(),
+                  "slicer rows use two columns when the settings grid is wide");
+        }
+        check(control<QWidget>(window, "settingsOverlay").width() >= extent.width() * 3 / 4,
+              "settings width grows with the main window");
         for (int lang : {1, 2, 3, 4, 5, 6, 0}) {
             language->setCurrentIndex(lang);
             check(settingsTool.text() == settingsCaptions[lang], "language applies immediately");
@@ -965,7 +1030,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
             }
         }
     }
-    settingsOk.click();
+    settingsClose.click();
     compare.click();
     drop(viewport, 0, {paths[4], paths[1]});
     waitFor([&] { return compare.isChecked() && control<QWidget>(window, "placeholderA").isHidden()
@@ -1021,7 +1086,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         check(slicerButtons.front()->isVisible() && slicerButtons.front()->isEnabled(),
               "reselecting a slicer restores its toolbar action");
         slicerOptions.front()->click();
-        settingsOk.click();
+        settingsClose.click();
     }
     exportTool.click();
     checkModelSelection();
@@ -1068,6 +1133,127 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
                       && (viewport.project(0, {2,3,4}) - fitted).manhattanLength() < 0.1; },
             "0 animates to the default orientation, centered model and fitted zoom");
 }
+
+void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, const QStringList &paths, bool native)
+{
+    drop(viewport, 0, {paths[0], paths[2]});
+    auto &tree = control<QTreeWidget>(window, "partTreeA");
+    waitFor([&] { return tree.isVisible() && tree.topLevelItemCount() > 0
+                      && control<QWidget>(window, "placeholderB").isHidden(); }, "STEP and colored OBJ load");
+    const auto surfaces = [&] {
+        const auto frame = viewport.grabFramebuffer();
+        const auto pixel = [&](int side, QVector3D point) {
+            return frame.pixelColor((viewport.project(side, point) * viewport.devicePixelRatioF()).toPoint());
+        };
+        return std::pair{pixel(0, {1,1.5f,4}), pixel(1, {1,1.5f,0})};
+    };
+    std::pair<QColor, QColor> initial;
+    if (native) {
+        viewport.activate(0);
+        viewport.fit(0);
+        const auto beforeReports = viewport.orientation(0);
+        viewport.queueSpaceMouseMotion({}, {1,0,0});
+        viewport.queueSpaceMouseMotion({}, {1,0,0});
+        const auto expected = beforeReports * QQuaternion::fromAxisAndAngle(1,0,0,-5);
+        waitFor([&] { return std::abs(QQuaternion::dotProduct(viewport.orientation(0), expected)) > 0.999999f; },
+                "two identical SpaceMouse reports contribute two rotation steps");
+        settle();
+        check(std::abs(QQuaternion::dotProduct(viewport.orientation(0), expected)) > 0.999999f,
+              "SpaceMouse stops moving after the last report");
+        viewport.fit(0);
+        const auto center = QVector3D(1,1.5f,2);
+        const auto span = [&] {
+            return QVector2D(viewport.project(0, {2,3,4}) - viewport.project(0, center)).length();
+        };
+        const float initialSpan = span();
+        viewport.queueSpaceMouseMotion({0,0,1}, {});
+        waitFor([&] { return std::abs(span() / initialSpan - std::exp(0.04f)) < 0.0001f; },
+                "100% zoom uses the doubled zoom speed");
+        viewport.fit(0);
+        viewport.setSpaceMouseOptions(80, 25, true);
+        const auto beforeLegacy = viewport.orientation(0);
+        viewport.queueSpaceMouseMotion({0,0,0.12f}, {});
+        viewport.queueSpaceMouseMotion({}, {0,0,1});
+        waitFor([&] { return viewport.orientation(0) != beforeLegacy; }, "legacy split report rotates");
+        check(std::abs(span() - initialSpan) < 0.02f, "legacy mode rejects zoom from a separate report during rotation");
+        settle();
+        viewport.queueSpaceMouseMotion({0,0,1}, {});
+        waitFor([&] { return span() > initialSpan + 0.2f; }, "legacy mode still responds to deliberate zoom");
+        viewport.fit(0);
+        viewport.orient(0, {0,0,1});
+        viewport.orient(1, {0,0,1});
+        waitFor([&] { return viewport.renderScale() == 1; }, "Compare reaches native resolution");
+        initial = surfaces();
+        check(initial.first != ui::dark.scene && initial.second.red() > initial.second.blue(), "both surfaces are rendered");
+        tree.setCurrentItem(tree.topLevelItem(0));
+        check(surfaces() == initial, "selecting a part in Compare preserves surface colors");
+    }
+
+    control<QToolButton>(window, "settingsTool").click();
+    auto &settings = control<QWidget>(window, "settingsPanel");
+    auto &surfaceColor = control<QToolButton>(window, "defaultSurfaceColorSetting");
+    auto &rotationSpeed = control<QSlider>(window, "spaceMouseRotationSetting");
+    auto &zoomSpeed = control<QSlider>(window, "spaceMouseZoomSetting");
+    auto &legacyMode = control<QCheckBox>(window, "legacySpaceMouseSetting");
+    check(rotationSpeed.value() == 100 && zoomSpeed.value() == 100 && !legacyMode.isChecked(),
+          "the new SpaceMouse baselines are displayed as 100%");
+    check(rotationSpeed.minimum() == 0 && zoomSpeed.minimum() == 0
+              && rotationSpeed.maximum() == 200 && zoomSpeed.maximum() == 200
+              && rotationSpeed.x() == zoomSpeed.x() && rotationSpeed.width() == zoomSpeed.width(),
+          "both SpaceMouse sliders use the same scale and horizontal track");
+    rotationSpeed.setValue(125);
+    zoomSpeed.setValue(65);
+    legacyMode.setChecked(true);
+    check(surfaceColor.text() == ui::accent.name().toUpper(), "the default surface color matches the Apium accent");
+    const auto editSurfaceColor = [&](QString value, QDialogButtonBox::StandardButton action) {
+        bool edited = false;
+        QTimer::singleShot(0, &window, [&] {
+            auto *dialog = window.findChild<QDialog *>(QStringLiteral("surfaceColorPicker"));
+            if (!dialog)
+                return;
+            auto *hex = dialog->findChild<QLineEdit *>(QStringLiteral("surfaceColorHex"));
+            auto *buttons = dialog->findChild<QDialogButtonBox *>();
+            if (!hex || !buttons) {
+                dialog->reject();
+                return;
+            }
+            hex->selectAll();
+            QKeyEvent edit(QEvent::KeyPress, Qt::Key_unknown, Qt::NoModifier, value);
+            QApplication::sendEvent(hex, &edit);
+            edited = hex->text() == value && hex->hasAcceptableInput();
+            if (edited)
+                buttons->button(action)->click();
+            else
+                dialog->reject();
+        });
+        surfaceColor.click();
+        check(edited && settings.isVisible(), "color picker accepts a hex value and returns to Settings");
+    };
+    editSurfaceColor(QStringLiteral("#4586BD"), QDialogButtonBox::Ok);
+    editSurfaceColor(QStringLiteral("#E95B42"), QDialogButtonBox::Cancel);
+    check(surfaceColor.text() == QStringLiteral("#4586BD")
+            && QSettings().value(QStringLiteral("defaultSurfaceColor")).toString() == QStringLiteral("#4586bd"),
+          "the selected surface color saves immediately and cancel discards the preview");
+    control<QToolButton>(window, "settingsClose").click();
+    if (native) {
+        const auto [uncolored, imported] = surfaces();
+        check(uncolored.blue() > uncolored.red() && uncolored != initial.first
+                  && imported == initial.second, "default surface color applies only where no color was imported");
+
+        bool groovePresented = false;
+        const auto connection = QObject::connect(&window, &ViewerWindow::modelFramePresented, &window,
+            [&](int side, const QString &path) { groovePresented |= side == 1 && path == paths[8]; });
+        drop(viewport, 1, {paths[8]});
+        waitFor([&] { return groovePresented && viewport.renderScale() == 1; }, "shallow groove reaches native resolution");
+        QObject::disconnect(connection);
+        viewport.orient(1, {0,0,1});
+        const auto frame = viewport.grabFramebuffer();
+        const auto slope = [&](float x) {
+            return frame.pixelColor((viewport.project(1, {x,0,-0.025f}) * viewport.devicePixelRatioF()).toPoint());
+        };
+        check(slope(0.5f).blue() - slope(-0.5f).blue() >= 4, "raking light separates the two shallow slopes");
+    }
+}
 }
 
 int main(int argc, char **argv)
@@ -1084,6 +1270,7 @@ int main(int argc, char **argv)
         QElapsedTimer timer;
         timer.start();
         exerciseLanguageSelection(timer);
+        const bool surfaceTest = app.arguments().contains(QStringLiteral("--surface"));
         {
             ViewerWindow window(timer, {});
             auto *viewport = dynamic_cast<Viewport *>(window.findChild<QWidget *>(QStringLiteral("viewport")));
@@ -1093,9 +1280,30 @@ int main(int argc, char **argv)
                 viewport->setApi(QRhiWidget::Api::Null);
             window.show();
             settle();
-            exercise(window, *viewport, paths, native);
+            if (surfaceTest)
+                exerciseSurfaceAndSpaceMouse(window, *viewport, paths, native);
+            else
+                exercise(window, *viewport, paths, native);
         }
         ViewerWindow restarted(timer, {});
+        if (surfaceTest) {
+            check(control<QToolButton>(restarted, "defaultSurfaceColorSetting").text() == QStringLiteral("#4586BD"),
+                  "a new viewer restores the saved surface color");
+            check(control<QSlider>(restarted, "spaceMouseRotationSetting").value() == 125
+                    && control<QSlider>(restarted, "spaceMouseZoomSetting").value() == 65
+                    && control<QCheckBox>(restarted, "legacySpaceMouseSetting").isChecked(),
+                  "a new viewer restores the SpaceMouse settings");
+            QSettings oldSettings;
+            oldSettings.remove(QStringLiteral("spaceMouseRotationPercent"));
+            oldSettings.remove(QStringLiteral("spaceMouseZoomPercent"));
+            oldSettings.setValue(QStringLiteral("spaceMouseRotation"), 375);
+            oldSettings.setValue(QStringLiteral("spaceMouseZoom"), 160);
+            ViewerWindow migrated(timer, {});
+            check(control<QSlider>(migrated, "spaceMouseRotationSetting").value() == 150
+                    && control<QSlider>(migrated, "spaceMouseZoomSetting").value() == 40,
+                  "values from the previous scale keep their effective speed");
+            return 0;
+        }
         check(control<QToolButton>(restarted, "xrayDisplay").isChecked()
                   && control<QComboBox>(restarted, "defaultDisplaySetting").currentIndex() == int(Display::Xray),
               "a new viewer opens in the saved startup display mode");
