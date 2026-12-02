@@ -1,14 +1,18 @@
-![ApiumLogo](/doc/resource/apium_logo.png?raw=true)
+![ApiumLogo](doc/resource/apium_logo.png?raw=true)
 
 # Apium 3D Viewer
-Open OBJ, STL, 3MF, STEP, FBX, GLB, and glTF models. Inspect meshes, sections, and two models side by side.
+Open and inspect 3D models, create sections, and compare two models side by side.
+
+![preview_gif](docs/preview.gif)
+
+## Features
 
 
 ## Build
 To build from source follow the guide for your operating system:
-- [Windows](doc/How%20to%20Build%20-%20Windows.md)
-- [macOS](doc/How%20to%20Build%20-%20macOS.md)
-- [Linux](doc/How%20to%20Build%20-%20Linux.md)
+- [How to build Windows](doc/How%20to%20Build%20-%20Windows.md)
+- [How to build macOS](doc/How%20to%20Build%20-%20macOS.md)
+- [How to build Linux](doc/How%20to%20Build%20-%20Linux.md)
 
 
 ---
@@ -24,4 +28,4 @@ To build from source follow the guide for your operating system:
 
 
 ## License
-`ApiumSlicer-3D-Viewer` is licensed under the [GNU General Public License, version 3 (GPL-3.0-only)](LICENSE). For  third-party notices and dependencies refer to the [NOTICE.md](doc/NOTICE.md).
+`Apium-3D-Viewer` is licensed under the [GNU General Public License, version 3 (GPL-3.0-only)](LICENSE). For  third-party notices and dependencies refer to the [NOTICE.md](doc/NOTICE.md).

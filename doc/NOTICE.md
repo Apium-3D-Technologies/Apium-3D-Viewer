@@ -17,6 +17,3 @@ The vcpkg manifest baseline identifies upstream sources and versions. Packages
 include copyright notices and SPDX metadata for dependencies, including libzip,
 zlib, bzip2, libpng, PCRE2, md4c, double-conversion, fast_float, cpp-base64,
 fmt, and platform-specific components.
-
-Apium provided the logo and the Explorer Preview visual reference. The viewer
-shaders, placeholder icons, and test geometry are authored for this project.
