@@ -1,10 +1,13 @@
 #pragma once
 
 #include "ui_colors.hpp"
+#include <QCheckBox>
+#include <QComboBox>
 #include <QIcon>
 #include <QPolygonF>
 #include <QQuaternion>
 #include <QWidget>
+#include <QVariantAnimation>
 #include <functional>
 #include <optional>
 #include <vector>
@@ -16,6 +19,28 @@ enum class Icon { Settings, Globe, Section, Compare, Stats, Measure, Align, Sele
 
 QIcon icon(Icon shape, const Colors &colors, int size = 24, bool accentWhenChecked = false);
 void prepareDropdown(QWidget &popup);
+
+class OverlayComboBox final : public QComboBox {
+public:
+    using QComboBox::QComboBox;
+    void showPopup() override;
+
+protected:
+    void paintEvent(QPaintEvent *event) override;
+};
+
+class SettingsSwitch final : public QCheckBox {
+public:
+    explicit SettingsSwitch(QWidget *parent = nullptr);
+
+protected:
+    bool hitButton(const QPoint &position) const override;
+    void paintEvent(QPaintEvent *event) override;
+
+private:
+    QVariantAnimation slide_;
+    qreal position_ = 0;
+};
 
 class OrientationCube final : public QWidget {
     Q_OBJECT

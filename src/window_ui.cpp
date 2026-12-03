@@ -42,7 +42,6 @@
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStyle>
-#include <QStyleOptionComboBox>
 #include <QToolButton>
 #include <QUrl>
 #include <QTreeWidget>
@@ -118,100 +117,8 @@ protected:
     }
 };
 
-class OverlayComboBox final : public QComboBox {
-public:
-    void showPopup() override
-    {
-        if (!count())
-            return;
-        QMenu options(this);
-        ui::prepareDropdown(options);
-        options.setMinimumWidth(width());
-        QActionGroup group(&options);
-        group.setExclusive(true);
-        for (int i = 0; i < count(); ++i) {
-            auto *action = options.addAction(itemText(i));
-            group.addAction(action);
-            action->setData(i);
-            action->setCheckable(true);
-            if (i == currentIndex()) {
-                action->setChecked(true);
-                options.setActiveAction(action);
-            }
-        }
-        const auto *selected = options.exec(mapToGlobal(QPoint(0, height() + 4)));
-        hidePopup();
-        if (selected) {
-            const int index = selected->data().toInt();
-            setCurrentIndex(index);
-            emit activated(index);
-            emit textActivated(itemText(index));
-        }
-    }
-
-protected:
-    void paintEvent(QPaintEvent *event) override
-    {
-        QComboBox::paintEvent(event);
-        QStyleOptionComboBox option;
-        initStyleOption(&option);
-        const auto button = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxArrow, this);
-        const QPointF center = button.center();
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        painter.setPen(QPen(option.palette.color(QPalette::ButtonText), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-        painter.drawPolyline(QPolygonF{center + QPointF(-3.5, -1.5), center + QPointF(0, 2),
-                                       center + QPointF(3.5, -1.5)});
-    }
-};
-
-class SettingsSwitch final : public QCheckBox {
-public:
-    SettingsSwitch()
-    {
-        setFixedSize(46, 28);
-        slide_.setDuration(140);
-        slide_.setEasingCurve(QEasingCurve::OutCubic);
-        connect(&slide_, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
-            position_ = value.toReal();
-            update();
-        });
-        connect(this, &QCheckBox::toggled, this, [this](bool on) {
-            slide_.stop();
-            const qreal target = on ? 1 : 0;
-            if (isVisible()) {
-                slide_.setStartValue(position_);
-                slide_.setEndValue(target);
-                slide_.start();
-            } else {
-                position_ = target;
-            }
-        });
-    }
-
-protected:
-    bool hitButton(const QPoint &position) const override { return rect().contains(position); }
-
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        const auto border = palette().color(QPalette::Mid);
-        const QRectF track = QRectF(rect()).adjusted(2, 2, -2, -2);
-        painter.setPen(isChecked() ? ui::accent : border);
-        painter.setBrush(isChecked() ? ui::accent : border);
-        painter.drawRoundedRect(track, track.height() / 2, track.height() / 2);
-        const qreal diameter = track.height() - 6;
-        const qreal offset = 3 + position_ * (track.width() - diameter - 6);
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(ui::switchThumb);
-        painter.drawEllipse(QRectF(track.x() + offset, track.y() + 3, diameter, diameter));
-    }
-
-private:
-    QVariantAnimation slide_;
-    qreal position_ = 0;
-};
+using ui::OverlayComboBox;
+using ui::SettingsSwitch;
 
 QIcon colorSwatch(QColor color)
 {

@@ -1,17 +1,104 @@
 #include "overlays.hpp"
 
 #include <QApplication>
+#include <QActionGroup>
 #include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QStyleOptionComboBox>
 #include <algorithm>
 #include <array>
 #include <cmath>
 
 namespace apium::ui {
+
+void OverlayComboBox::showPopup()
+{
+    if (!count())
+        return;
+    QMenu options(this);
+    ui::prepareDropdown(options);
+    options.setMinimumWidth(width());
+    QActionGroup group(&options);
+    group.setExclusive(true);
+    for (int i = 0; i < count(); ++i) {
+        auto *action = options.addAction(itemText(i));
+        group.addAction(action);
+        action->setData(i);
+        action->setCheckable(true);
+        if (i == currentIndex()) {
+            action->setChecked(true);
+            options.setActiveAction(action);
+        }
+    }
+    const auto *selected = options.exec(mapToGlobal(QPoint(0, height() + 4)));
+    hidePopup();
+    if (selected) {
+        const int index = selected->data().toInt();
+        setCurrentIndex(index);
+        emit activated(index);
+        emit textActivated(itemText(index));
+    }
+}
+
+void OverlayComboBox::paintEvent(QPaintEvent *event)
+{
+    QComboBox::paintEvent(event);
+    QStyleOptionComboBox option;
+    initStyleOption(&option);
+    const auto button = style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxArrow, this);
+    const QPointF center = button.center();
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(option.palette.color(QPalette::ButtonText), 1.4, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawPolyline(QPolygonF{center + QPointF(-3.5, -1.5), center + QPointF(0, 2),
+                                   center + QPointF(3.5, -1.5)});
+}
+
+SettingsSwitch::SettingsSwitch(QWidget *parent) : QCheckBox(parent)
+{
+    setFixedSize(46, 28);
+    slide_.setDuration(140);
+    slide_.setEasingCurve(QEasingCurve::OutCubic);
+    connect(&slide_, &QVariantAnimation::valueChanged, this, [this](const QVariant &value) {
+        position_ = value.toReal();
+        update();
+    });
+    connect(this, &QCheckBox::toggled, this, [this](bool on) {
+        slide_.stop();
+        const qreal target = on ? 1 : 0;
+        if (isVisible()) {
+            slide_.setStartValue(position_);
+            slide_.setEndValue(target);
+            slide_.start();
+        } else {
+            position_ = target;
+        }
+    });
+}
+
+bool SettingsSwitch::hitButton(const QPoint &position) const { return rect().contains(position); }
+
+void SettingsSwitch::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const auto border = palette().color(QPalette::Mid);
+    const QRectF track = QRectF(rect()).adjusted(2, 2, -2, -2);
+    painter.setPen(isChecked() ? ui::accent : border);
+    painter.setBrush(isChecked() ? ui::accent : border);
+    painter.drawRoundedRect(track, track.height() / 2, track.height() / 2);
+    const qreal diameter = track.height() - 6;
+    const qreal position = slide_.state() == QAbstractAnimation::Running ? position_ : isChecked();
+    const qreal offset = 3 + position * (track.width() - diameter - 6);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(ui::switchThumb);
+    painter.drawEllipse(QRectF(track.x() + offset, track.y() + 3, diameter, diameter));
+}
+
 namespace {
 void drawIcon(QPainter &p, Icon shape)
 {
