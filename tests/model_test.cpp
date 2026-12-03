@@ -354,12 +354,24 @@ LoadResult read(const QString &path, const QByteArray &contents, LoadResult *pre
     file.close();
     LoadResult result;
     auto cancel = std::make_shared<std::atomic_bool>(false);
+    double previousProgress = -1;
+    bool validProgress = true;
+    int progressUpdates = 0;
     loadModel(path, cancel, [&](LoadResult loaded) {
         if (loaded.preview && preview)
             *preview = std::move(loaded);
         else
             result = std::move(loaded);
+    }, true, [&](double progress) {
+        validProgress &= std::isfinite(progress) && progress >= previousProgress && progress >= 0 && progress <= 1;
+        previousProgress = progress;
+        ++progressUpdates;
     });
+    check(validProgress && progressUpdates > 0, "import progress is monotonic and normalized");
+    if (result.scene)
+        check(previousProgress == 1 && progressUpdates >= 3, "successful import reports intermediate progress and completion");
+    else
+        check(previousProgress < 1, "failed import never reports completion");
     return result;
 }
 

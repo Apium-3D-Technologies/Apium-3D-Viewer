@@ -93,9 +93,12 @@ struct LoadResult {
 
 using Cancel = std::shared_ptr<std::atomic_bool>;
 using LoadCallback = std::function<void(LoadResult)>;
+// Normalized progress to the first displayable scene. May run on importer threads.
+using LoadProgress = std::function<void(double)>;
 bool supportsModel(const QString &path);
 QString modelFilePatterns();
-void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewCad = true);
+void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewCad = true,
+               const LoadProgress &progress = {});
 void finalize(Scene &scene);
 QString inferUnit(const Scene &scene);
 bool validPoint(QVector3D point);

@@ -134,16 +134,87 @@ ModelFormat formatOf(const QString &path)
     return entry == formats.end() ? ModelFormat::Unsupported : entry->second;
 }
 
+void reportProgress(const LoadProgress &progress, double value)
+{
+    if (progress && std::isfinite(value))
+        progress(std::clamp(value, 0.0, 1.0));
+}
+
+LoadProgress progressRange(const LoadProgress &progress, double first, double last)
+{
+    if (!progress)
+        return {};
+    return [progress, first, last](double value) {
+        if (std::isfinite(value) && value >= 0)
+            progress(first + (last - first) * std::clamp(value, 0.0, 1.0));
+    };
+}
+
+// Keep byte progress independent of parser lookahead and seeks.
+class ProgressFile final : public std::streambuf {
+public:
+    ProgressFile(const QString &path, LoadProgress progress)
+        : progress_(std::move(progress)), size_(QFileInfo(path).size())
+    {
+        file_.open(std::filesystem::path(path.toStdU16String()), std::ios::in | std::ios::binary);
+    }
+
+    bool is_open() const { return file_.is_open(); }
+
+protected:
+    int_type underflow() override
+    {
+        if (gptr() && gptr() < egptr())
+            return traits_type::to_int_type(*gptr());
+        const auto count = file_.sgetn(buffer_.data(), buffer_.size());
+        if (count <= 0)
+            return traits_type::eof();
+        setg(buffer_.data(), buffer_.data(), buffer_.data() + count);
+        if (progress_ && size_ > 0) {
+            const auto position = file_.pubseekoff(0, std::ios::cur, std::ios::in);
+            if (position != pos_type(off_type(-1)))
+                reportProgress(progress_, double(off_type(position)) / size_);
+        }
+        return traits_type::to_int_type(*gptr());
+    }
+
+    pos_type seekoff(off_type offset, std::ios::seekdir direction, std::ios::openmode mode) override
+    {
+        if (direction == std::ios::cur && gptr())
+            offset -= egptr() - gptr();
+        const auto position = file_.pubseekoff(offset, direction, mode);
+        if (position != pos_type(off_type(-1)))
+            setg(nullptr, nullptr, nullptr);
+        return position;
+    }
+
+    pos_type seekpos(pos_type position, std::ios::openmode mode) override
+    {
+        const auto result = file_.pubseekpos(position, mode);
+        if (result != pos_type(off_type(-1)))
+            setg(nullptr, nullptr, nullptr);
+        return result;
+    }
+
+private:
+    std::filebuf file_;
+    std::array<char, 64 * 1024> buffer_;
+    LoadProgress progress_;
+    qint64 size_;
+};
+
 class ImportProgress final : public Message_ProgressIndicator {
 public:
-    explicit ImportProgress(Cancel cancel) : cancel_(std::move(cancel)) {}
+    explicit ImportProgress(Cancel cancel, LoadProgress progress = {})
+        : cancel_(std::move(cancel)), progress_(std::move(progress)) {}
 
 protected:
     bool UserBreak() override { return *cancel_; }
-    void Show(const Message_ProgressScope &, const bool) override {}
+    void Show(const Message_ProgressScope &, const bool) override { reportProgress(progress_, GetPosition()); }
 
 private:
     Cancel cancel_;
+    LoadProgress progress_;
 };
 
 double milliseconds(const Clock &timer) { return timer.nsecsElapsed() / 1e6; }
@@ -258,8 +329,13 @@ void polygon(Mesh &mesh, std::vector<Index> &indices)
     triangle(mesh, indices[0], indices[1], indices[2]);
 }
 
-void readObj(const QString &path, Scene &scene, const Cancel &cancel)
+void readObj(const QString &path, Scene &scene, const Cancel &cancel, const LoadProgress &progress)
 {
+    struct Context {
+        const Cancel &cancel;
+        const LoadProgress &progress;
+        QString path;
+    } context{cancel, progress, QFileInfo(path).absoluteFilePath()};
     const fastObjCallbacks callbacks{
         [](const char *name, void *) -> void * {
             auto file = std::make_unique<QFile>(QString::fromUtf8(name));
@@ -267,18 +343,22 @@ void readObj(const QString &path, Scene &scene, const Cancel &cancel)
         },
         [](void *file, void *) { delete static_cast<QFile *>(file); },
         [](void *file, void *data, size_t size, void *user) -> size_t {
-            if (**static_cast<Cancel *>(user))
+            const auto &context = *static_cast<Context *>(user);
+            if (*context.cancel)
                 return 0;
-            return size_t(std::max<qint64>(0, static_cast<QFile *>(file)->read(static_cast<char *>(data), qint64(size))));
+            auto &input = *static_cast<QFile *>(file);
+            const auto read = input.read(static_cast<char *>(data), qint64(size));
+            if (input.fileName() == context.path && input.size() > 0)
+                reportProgress(context.progress, 0.45 * double(input.pos()) / input.size());
+            return size_t(std::max<qint64>(0, read));
         },
         [](void *file, void *) -> unsigned long {
             return static_cast<unsigned long>(std::min<quint64>(static_cast<QFile *>(file)->size(), ULONG_MAX));
         }
     };
     const auto absolute = QFileInfo(path).absoluteFilePath().toUtf8();
-    auto token = cancel;
     const std::unique_ptr<fastObjMesh, decltype(&fast_obj_destroy)> obj(
-        fast_obj_read_with_callbacks(absolute.constData(), &callbacks, &token), fast_obj_destroy);
+        fast_obj_read_with_callbacks(absolute.constData(), &callbacks, &context), fast_obj_destroy);
     if (!obj)
         throw std::runtime_error("OBJ reader failed");
     scene.meshes.emplace_back();
@@ -287,6 +367,8 @@ void readObj(const QString &path, Scene &scene, const Cancel &cancel)
     unsigned offset = 0;
     unsigned object = 0;
     for (unsigned i = 0; i < obj->face_count && !*cancel; ++i) {
+        if (i % 1024 == 0)
+            reportProgress(progress, 0.45 + 0.55 * double(i) / obj->face_count);
         if (object < obj->object_count && obj->objects[object].face_offset == i) {
             if (!scene.meshes.back().triangles.empty()) {
                 scene.instances.push_back({scene.meshes.size() - 1, {}});
@@ -331,7 +413,7 @@ QMatrix4x4 matrix(const Lib3MF::sTransform &transform)
     return result;
 }
 
-void read3mf(const QString &path, Scene &scene, const Cancel &cancel)
+void read3mf(const QString &path, Scene &scene, const Cancel &cancel, const LoadProgress &progress)
 {
     QFile file(path);
     if (!file.open(QIODevice::ReadOnly))
@@ -341,7 +423,19 @@ void read3mf(const QString &path, Scene &scene, const Cancel &cancel)
         throw std::runtime_error("3MF file could not be mapped");
     const auto wrapper = Lib3MF::CWrapper::loadLibrary();
     const auto model = wrapper->CreateModel();
-    model->QueryReader("3mf")->ReadFromBuffer({bytes, size_t(file.size())});
+    const auto reader = model->QueryReader("3mf");
+    struct Context {
+        const Cancel &cancel;
+        LoadProgress progress;
+    } context{cancel, progressRange(progress, 0, 0.55)};
+    reader->SetProgressCallback([](bool *aborted, double value, Lib3MF::eProgressIdentifier, void *user) {
+        const auto &context = *static_cast<Context *>(user);
+        *aborted = *context.cancel;
+        if (value >= 0)
+            reportProgress(context.progress, value);
+    }, &context);
+    reader->ReadFromBuffer({bytes, size_t(file.size())});
+    reportProgress(progress, 0.55);
     file.unmap(bytes);
     constexpr std::array scales{0.001, 1.0, 10.0, 25.4, 304.8, 1000.0};
     const std::array names{QStringLiteral("µm"), QStringLiteral("mm"), QStringLiteral("cm"),
@@ -374,6 +468,7 @@ void read3mf(const QString &path, Scene &scene, const Cancel &cancel)
         return at->second;
     };
     std::unordered_map<Lib3MF_uint32, std::size_t> meshIds;
+    const auto meshCount = std::max<Lib3MF_uint64>(1, model->GetMeshObjects()->Count());
     std::unordered_set<Lib3MF_uint32> stack;
     const auto visit = [&](auto &&self, const Lib3MF::PObject &obj, const QMatrix4x4 &transform) -> void {
         if (*cancel)
@@ -406,6 +501,9 @@ void read3mf(const QString &path, Scene &scene, const Cancel &cancel)
             const auto base = source->GetObjectLevelProperty(resource, property) ? rgb(resource, property) : fallbackColor;
             Cache cache;
             for (std::size_t i = 0; i < triangles.size() && !*cancel; ++i) {
+                if (i % 1024 == 0)
+                    reportProgress(progress, 0.55 + 0.4 * (meshIds.size() - 1 + double(i) / triangles.size())
+                        / meshCount);
                 std::array<Index, 3> ids;
                 for (int j = 0; j < 3; ++j) {
                     const auto idx = triangles[i].m_Indices[j];
@@ -429,11 +527,18 @@ void read3mf(const QString &path, Scene &scene, const Cancel &cancel)
 
 class AssetProgress final : public Assimp::ProgressHandler {
 public:
-    explicit AssetProgress(Cancel cancel) : cancel_(std::move(cancel)) {}
-    bool Update(float) override { return !*cancel_; }
+    explicit AssetProgress(Cancel cancel, LoadProgress progress)
+        : cancel_(std::move(cancel)), progress_(std::move(progress)) {}
+    bool Update(float value) override
+    {
+        if (value >= 0)
+            reportProgress(progress_, value);
+        return !*cancel_;
+    }
 
 private:
     Cancel cancel_;
+    LoadProgress progress_;
 };
 
 class GltfIO final : public Assimp::IOSystem {
@@ -523,11 +628,11 @@ QMatrix4x4 assetTransform(const aiScene &asset, Scene &scene, ModelFormat format
     return result;
 }
 
-void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFormat format)
+void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFormat format, const LoadProgress &progress)
 {
     const auto fullPath = QFileInfo(path).absoluteFilePath();
     Assimp::Importer importer;
-    importer.SetProgressHandler(new AssetProgress(cancel));
+    importer.SetProgressHandler(new AssetProgress(cancel, progressRange(progress, 0, 0.6)));
     if (format == ModelFormat::Fbx) {
         importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_IGNORE_UP_DIRECTION, true);
         importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_ANIMATIONS, false);
@@ -553,6 +658,7 @@ void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFor
         return;
     if (!asset || !asset->mRootNode)
         throw std::runtime_error("Asset import failed");
+    reportProgress(progress, 0.6);
 
     const bool linearColor = format == ModelFormat::Gltf;
     const auto assetVersion = metadata(*asset, AI_METADATA_SOURCE_FORMAT_VERSION, aiString{});
@@ -608,6 +714,7 @@ void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFor
             if (face.mNumIndices == 3)
                 triangle(mesh, face.mIndices[0], face.mIndices[1], face.mIndices[2]);
         }
+        reportProgress(progress, 0.6 + 0.4 * scene.meshes.size() / std::max(1u, asset->mNumMeshes));
         return index;
     };
 
@@ -819,9 +926,9 @@ CadUnits stepUnits(STEPCAFControl_Reader &reader)
 }
 
 CadUnits readCad(ModelFormat format, const QString &path, const Cancel &cancel,
-                 const occ::handle<TDocStd_Document> &document, double scale = 1)
+                 const occ::handle<TDocStd_Document> &document, double scale, const LoadProgress &callback)
 {
-    occ::handle<ImportProgress> progress = new ImportProgress(cancel);
+    occ::handle<ImportProgress> progress = new ImportProgress(cancel, progressRange(callback, 0.35, 1));
     XCAFDoc_DocumentTool::SetLengthUnit(document, 1 / scale, UnitsMethods_LengthUnit_Millimeter);
     if (format == ModelFormat::Iges) {
         // The IGES translator uses shared state, including during transfer.
@@ -843,8 +950,9 @@ CadUnits readCad(ModelFormat format, const QString &path, const Cancel &cancel,
         return {};
     }
 
-    std::ifstream stream(std::filesystem::path(path.toStdU16String()), std::ios::binary);
-    if (!stream)
+    ProgressFile buffer(path, progressRange(callback, 0, 0.35));
+    std::istream stream(&buffer);
+    if (!buffer.is_open())
         throw std::runtime_error("Cannot open CAD stream");
     if (format == ModelFormat::Step) {
         STEPCAFControl_Reader reader;
@@ -1058,7 +1166,7 @@ Bnd_Box exactBounds(const TopoDS_Shape &shape, const Cancel &cancel)
 std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
                                  const occ::handle<XCAFDoc_ShapeTool> &shapes,
                                  const occ::handle<XCAFDoc_ColorTool> &colors,
-                                 double importMs, bool preview, const Cancel &cancel)
+                                 double importMs, bool preview, const Cancel &cancel, const LoadProgress &callback = {})
 {
     Clock timer;
     timer.start();
@@ -1086,10 +1194,15 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
             parameters.Deflection = std::max(size * (preview ? 0.006 : 0.0002), 1e-6);
             parameters.Angle = preview ? 0.5 : 0.10;
             parameters.InParallel = true;
-            occ::handle<ImportProgress> progress = new ImportProgress(cancel);
+            const double first = double(i) / assembly.parts.size();
+            const double last = double(i + 1) / assembly.parts.size();
+            occ::handle<ImportProgress> progress = new ImportProgress(cancel,
+                progressRange(callback, first, first + (last - first) * 0.8));
             BRepMesh_IncrementalMesh mesher(part.shape, parameters, progress->Start());
             mesh.planes.resize(faces.size());
             for (std::size_t id = 0; id < faces.size() && !*cancel; ++id) {
+                if (id % 64 == 0)
+                    reportProgress(callback, first + (last - first) * (0.8 + 0.2 * double(id) / faces.size()));
                 const auto &face = faces[id];
                 TopLoc_Location location;
                 const auto poly = BRep_Tool::Triangulation(face, location);
@@ -1106,6 +1219,7 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
                 }
                 appendPoly(mesh, *poly, location.Transformation(), face.Orientation() == TopAbs_REVERSED, color, Index(id));
             }
+            reportProgress(callback, last);
         }
     }
     finalize(*scene);
@@ -1130,10 +1244,24 @@ QString modelFilePatterns()
     return patterns;
 }
 
-void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewCad)
+void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &publish, bool previewCad,
+               const LoadProgress &progress)
 {
     if (*cancel)
         return;
+    std::mutex progressMutex;
+    double previousProgress = -1;
+    const LoadProgress report = progress ? LoadProgress{[&](double value) {
+        if (*cancel || !std::isfinite(value))
+            return;
+        const std::lock_guard guard(progressMutex);
+        value = std::clamp(value, 0.0, 1.0);
+        if (value > previousProgress) {
+            previousProgress = value;
+            progress(value);
+        }
+    }} : LoadProgress{};
+    reportProgress(report, 0);
     Clock timer;
     timer.start();
     const auto format = formatOf(path);
@@ -1143,6 +1271,7 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
         return;
     }
     probe.close();
+    reportProgress(report, 0.02);
     try {
         if (format == ModelFormat::Step || format == ModelFormat::Iges || format == ModelFormat::Brep
             || format == ModelFormat::Cadmpeg) {
@@ -1163,20 +1292,25 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
                     publish({{}, error});
                     return;
                 }
-                units = readCad(ModelFormat::Step, output, cancel, doc, scale);
+                reportProgress(report, 0.2);
+                units = readCad(ModelFormat::Step, output, cancel, doc, scale, progressRange(report, 0.2, 0.55));
             } else {
-                units = readCad(format, path, cancel, doc);
+                units = readCad(format, path, cancel, doc, 1, progressRange(report, 0.02, 0.55));
             }
             if (*cancel)
                 return;
             const auto shapes = XCAFDoc_DocumentTool::ShapeTool(doc->Main());
             const auto colors = XCAFDoc_DocumentTool::ColorTool(doc->Main());
+            reportProgress(report, 0.55);
             auto assembly = cadAssembly(shapes, colors, cancel);
+            reportProgress(report, 0.65);
             assembly.geometry->document = doc;
             assembly.units = std::move(units);
             const double importMs = milliseconds(timer);
-            const auto initial = tessellate(assembly, shapes, colors, importMs, previewCad, cancel);
+            const auto initial = tessellate(assembly, shapes, colors, importMs, previewCad, cancel,
+                progressRange(report, 0.65, 0.97));
             if (!*cancel && initial && initial->triangles) {
+                reportProgress(report, 1);
                 publish({initial, Error::None, previewCad});
                 if (previewCad) {
                     try {
@@ -1200,29 +1334,35 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
         const bool isAsset = format == ModelFormat::Fbx || format == ModelFormat::Gltf
             || format == ModelFormat::Ply || format == ModelFormat::Off || format == ModelFormat::Collada;
         if (format == ModelFormat::Obj)
-            readObj(path, *scene, cancel);
+            readObj(path, *scene, cancel, progressRange(report, 0.02, 0.92));
         else if (format == ModelFormat::Stl) {
-            std::ifstream stream(std::filesystem::path(path.toStdU16String()), std::ios::binary);
-            occ::handle<ImportProgress> progress = new ImportProgress(cancel);
-            const auto poly = RWStl::ReadStream(stream, std::numbers::pi / 2, progress->Start());
+            ProgressFile buffer(path, progressRange(report, 0.02, 0.65));
+            std::istream stream(&buffer);
+            occ::handle<ImportProgress> indicator = new ImportProgress(cancel, progressRange(report, 0.02, 0.65));
+            const auto poly = RWStl::ReadStream(stream, std::numbers::pi / 2, indicator->Start());
             if (poly.IsNull())
                 throw std::runtime_error("STL reader failed");
+            reportProgress(report, 0.65);
             appendPoly(scene->meshes.emplace_back(), *poly, {}, false, fallbackColor);
+            reportProgress(report, 0.92);
             scene->instances.push_back({0, {}});
         } else if (format == ModelFormat::ThreeMf)
-            read3mf(path, *scene, cancel);
+            read3mf(path, *scene, cancel, progressRange(report, 0.02, 0.92));
         else if (isAsset)
-            readAsset(path, *scene, cancel, format);
+            readAsset(path, *scene, cancel, format, progressRange(report, 0.02, 0.92));
         else {
             publish({{}, Error::Unsupported});
             return;
         }
         if (*cancel)
             return;
+        reportProgress(report, 0.94);
         finalize(*scene);
         if (isAsset && scene->bounds.valid && !std::isfinite(scene->bounds.radius()))
             throw std::runtime_error("Invalid asset bounds");
         scene->importMs = milliseconds(timer);
+        if (scene->triangles)
+            reportProgress(report, 1);
         publish(scene->triangles ? LoadResult{scene} : LoadResult{{}, Error::Empty});
     } catch (...) {
         if (!*cancel)
