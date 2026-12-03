@@ -15,6 +15,7 @@
 #include <QDir>
 #include <QEvent>
 #include <QFont>
+#include <QFileInfo>
 #include <QFrame>
 #include <QGraphicsDropShadowEffect>
 #include <QGridLayout>
@@ -30,9 +31,11 @@
 #include <QMessageBox>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPixmap>
 #include <QPointer>
 #include <QPushButton>
+#include <QProgressBar>
 #include <QRegularExpressionValidator>
 #include <QScrollArea>
 #include <QScrollBar>
@@ -60,6 +63,43 @@ constexpr int endRole = Qt::UserRole + 1;
 constexpr int unnamedRole = Qt::UserRole + 2;
 const std::array units{QString{}, QStringLiteral("µm"), QStringLiteral("mm"), QStringLiteral("cm"),
                        QStringLiteral("m"), QStringLiteral("in"), QStringLiteral("ft")};
+
+class LoadingBar final : public QProgressBar {
+public:
+    explicit LoadingBar(QWidget *parent) : QProgressBar(parent)
+    {
+        setRange(0, 100);
+        setValue(0);
+        setTextVisible(false);
+        setFixedHeight(14);
+        setAttribute(Qt::WA_TransparentForMouseEvents);
+        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+        connect(this, &QProgressBar::valueChanged, this, [this] { update(); });
+    }
+
+    QSize sizeHint() const override { return {420, 14}; }
+    QSize minimumSizeHint() const override { return {0, 14}; }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        const QRectF track = rect();
+        QPainterPath clip;
+        clip.addRoundedRect(track, 7, 7);
+        painter.fillPath(clip, palette().color(QPalette::Mid));
+        painter.setClipPath(clip);
+        const qreal fraction = qreal(value() - minimum()) / (maximum() - minimum());
+        const QRectF fill(track.left(), track.top(), track.width() * fraction, track.height());
+        QLinearGradient gradient(track.topLeft(), track.topRight());
+        gradient.setColorAt(0, ui::accent.darker(110));
+        gradient.setColorAt(1, ui::accent.lighter(145));
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(gradient);
+        painter.drawRoundedRect(fill, 7, 7);
+    }
+};
 
 class EditableSlicerName final : public QLabel {
 public:
@@ -1186,6 +1226,9 @@ void ViewerWindow::buildOverlays()
         pane.status->setWordWrap(true);
         pane.status->setAlignment(Qt::AlignCenter);
         pane.status->setTextFormat(Qt::PlainText);
+        pane.progress = new LoadingBar(view_);
+        pane.progress->setObjectName(QStringLiteral("loadProgress") + id);
+        pane.progress->hide();
         placeholderLayout->addWidget(pane.open, 0, Qt::AlignHCenter);
         placeholderLayout->addWidget(pane.status);
         connect(pane.open, &QToolButton::clicked, this, [this, side] { chooseFile(side); });
@@ -1955,6 +1998,12 @@ void ViewerWindow::layoutOverlays()
         pane.parts->setGeometry(left, top, explorerWidth, partsHeight);
         pane.parts->raise();
         pane.selectModel->raise();
+        if (!pane.progress->isHidden()) {
+            const int width = std::min(420, std::max(1, rect.width() - 2 * margin));
+            pane.progress->setGeometry(rect.x() + (rect.width() - width) / 2,
+                rect.y() + (rect.height() - pane.progress->height()) / 2, width, pane.progress->height());
+            pane.progress->raise();
+        }
     }
     notice_->raise();
     for (auto &section : sectionUi_)
@@ -2065,9 +2114,13 @@ void ViewerWindow::refreshUi()
         statsUi_[i].inspector->setVisible(show && panel_ == Panel::Stats);
         pane.parts->setVisible(show && model.scene && model.scene->parts);
         pane.parts->setEnabled(!model.loading);
-        pane.placeholder->setVisible(show && (!model.scene || model.loading || !model.error.isEmpty()));
+        const bool loadingVisible = model.loading && model.pendingLoadClock.elapsed() >= 250;
+        pane.progress->setValue(model.loadProgress ? model.loadProgress->load(std::memory_order_relaxed) : 0);
+        pane.progress->setVisible(show && loadingVisible);
+        pane.progress->setAccessibleName(tr("Opening…"));
+        pane.placeholder->setVisible(show && !model.loading && (!model.scene || !model.error.isEmpty()));
         pane.open->setVisible(!model.scene && !model.loading);
-        const auto status = model.loading ? tr("Opening…") : !model.error.isEmpty() ? model.error
+        const auto status = model.loading ? QString{} : !model.error.isEmpty() ? model.error
                                            : !model.scene ? tr("Drop a model here") : QString{};
         pane.status->setText(pane.status->fontMetrics().elidedText(status.simplified(), Qt::ElideMiddle, 453));
         pane.status->setToolTip(status);

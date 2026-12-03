@@ -18,6 +18,7 @@ class QComboBox;
 class QFrame;
 class QGridLayout;
 class QLabel;
+class QProgressBar;
 class QScrollArea;
 class QSlider;
 class QToolButton;
@@ -96,6 +97,7 @@ private:
         std::shared_ptr<const Scene> scene;
         std::shared_ptr<const Scene> refinement;
         Cancel modelLoad, pendingLoad;
+        std::shared_ptr<std::atomic_int> loadProgress;
         Cancel faceTargetCancel;
         std::shared_ptr<const std::vector<FaceTarget>> faceTargets;
         std::optional<Plane> basePlane;
@@ -104,7 +106,7 @@ private:
         std::optional<PickRequest> pendingPick;
         std::vector<double> frameTimes, gpuTimes;
         QElapsedTimer loadClock, pendingLoadClock;
-        QTimer contourTimer, pickTimer, refinementTimer;
+        QTimer contourTimer, pickTimer, refinementTimer, loadingTimer;
         std::uint64_t cutVersion = 0, pickVersion = 0, hoverVersion = 0, statsVersion = 0;
         bool cutPositiveSide = false, flipped = false, sectionPicking = false, firstFrame = false;
         bool pickRunning = false, pickCommitting = false;
@@ -221,6 +223,7 @@ private:
         QTreeWidget *tree = nullptr;
         QToolButton *collapse = nullptr, *open = nullptr, *selectModel = nullptr;
         QLabel *partsTitle = nullptr, *status = nullptr;
+        QProgressBar *progress = nullptr;
         ui::Dimension *dimension = nullptr;
         bool collapsed = false;
     };

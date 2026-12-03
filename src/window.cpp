@@ -144,6 +144,10 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
     reportTimer_.setSingleShot(true);
     connect(&reportTimer_, &QTimer::timeout, this, &ViewerWindow::writeReport);
     for (int side = 0; side < 2; ++side) {
+        auto &loadingTimer = documents_[side].loadingTimer;
+        loadingTimer.setInterval(50);
+        loadingTimer.setTimerType(Qt::PreciseTimer);
+        connect(&loadingTimer, &QTimer::timeout, this, [this] { refreshUi(); });
         auto &timer = documents_[side].refinementTimer;
         timer.setSingleShot(true);
         connect(&timer, &QTimer::timeout, this, [this, side] { applyRefinement(side); });
@@ -562,10 +566,18 @@ void ViewerWindow::open(int side, const QString &path)
     if (doc.pendingLoad)
         *doc.pendingLoad = true;
     const auto token = doc.pendingLoad = std::make_shared<std::atomic_bool>(false);
+    const auto progress = doc.loadProgress = std::make_shared<std::atomic_int>(0);
     doc.pendingPath = QFileInfo(path).absoluteFilePath();
     doc.pendingLoadClock.start();
     doc.loading = true;
     doc.error.clear();
+    doc.loadingTimer.stop();
+    QTimer::singleShot(250, Qt::PreciseTimer, this, [this, side, token] {
+        if (documents_[side].loading && documents_[side].pendingLoad == token) {
+            documents_[side].loadingTimer.start();
+            refreshUi();
+        }
+    });
     // Keep the displayed model and its refinement until the replacement succeeds.
     doc.refinementTimer.stop();
     invalidatePick(side);
@@ -573,12 +585,18 @@ void ViewerWindow::open(int side, const QString &path)
     refreshUi();
     refreshDimensions();
     // Display resolution controls the render buffer, not the availability of a CAD preview.
-    workers_.start([this, side, token, path = doc.pendingPath] {
+    workers_.start([this, side, token, progress, path = doc.pendingPath] {
         loadModel(path, token, [this, side, token](LoadResult result) {
             if (!*token)
                 QMetaObject::invokeMethod(this, [this, side, token, result = std::move(result)]() mutable {
                     applyLoad(side, token, std::move(result));
                 }, Qt::QueuedConnection);
+        }, true, [progress, token](double value) {
+            if (*token || !std::isfinite(value))
+                return;
+            const int next = std::clamp(int(value * 100), 0, 100);
+            int previous = progress->load(std::memory_order_relaxed);
+            while (next > previous && !progress->compare_exchange_weak(previous, next, std::memory_order_relaxed)) {}
         });
     }, 1);
 }
@@ -605,6 +623,7 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
         }
         doc.pendingLoad.reset();
         doc.loading = false;
+        doc.loadingTimer.stop();
         doc.error = error;
         qWarning().noquote() << error;
         applyRefinement(side);
@@ -632,6 +651,7 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
         doc.modelLoad = std::exchange(doc.pendingLoad, {});
         doc.path = std::exchange(doc.pendingPath, {});
         doc.loading = false;
+        doc.loadingTimer.stop();
         doc.firstFrame = false;
         doc.frameTimes.clear();
         doc.gpuTimes.clear();

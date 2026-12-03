@@ -87,6 +87,15 @@ T &control(QWidget &window, const char *name)
     return *widget;
 }
 
+bool modelReady(QWidget &window, const char *side)
+{
+    // The placeholder also stays hidden during the first 250 ms of an import.
+    const auto suffix = QString::fromLatin1(side);
+    const auto *placeholder = window.findChild<QWidget *>(QStringLiteral("placeholder") + suffix);
+    const auto *parts = window.findChild<QWidget *>(QStringLiteral("parts") + suffix);
+    return placeholder && parts && placeholder->isHidden() && parts->isEnabled();
+}
+
 void exerciseLanguageSelection(const QElapsedTimer &timer)
 {
     QSettings settings;
@@ -421,7 +430,7 @@ void exerciseResolution(QElapsedTimer timer, bool native)
         const auto bufferChanged = QObject::connect(viewport, &QRhiWidget::fixedColorBufferSizeChanged, &window,
             [&](QSize) { sawInitialReduction |= viewport->renderScale() == 0.5f; });
         window.openFiles({modelPath});
-        waitFor([&] { return control<QWidget>(window, "placeholderA").isHidden(); }, "load the adaptive resolution fixture");
+        waitFor([&] { return modelReady(window, "A"); }, "load the adaptive resolution fixture");
         if (!native)
             viewport->presented(0, 0, 0, 0, 0); // The minimal platform has no rendered frames.
         waitFor([&] {
@@ -922,10 +931,10 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     viewport.fit(0);
     drop(viewport, 0, {missingCad});
     drop(viewport, 0, {paths[0]});
-    waitFor([&] { return control<QWidget>(window, "placeholderA").isHidden(); },
+    waitFor([&] { return modelReady(window, "A"); },
             "a newer load supersedes the pending replacement and clears its error");
     drop(viewport, 1, {paths[1]});
-    waitFor([&] { return partsA.isVisible() && control<QWidget>(window, "placeholderB").isHidden(); }, "STEP + STL loaded");
+    waitFor([&] { return partsA.isVisible() && modelReady(window, "B"); }, "STEP + STL loaded");
     check(compare.isChecked() && !partsB.isVisible() && unit.text() == QStringLiteral("mm"),
           "drop order and format-specific explorer");
     waitFor([&] { return exportTool.isEnabled(); }, "loaded CAD enables export after tessellation");
@@ -1154,7 +1163,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(!compare.isChecked() && measureInspectorB.isHidden() && !dimensionB.isVisible() && value.isVisible(),
           "closing B cancels its pending selection and preserves A");
     compare.click();
-    check(control<QWidget>(window, "placeholderB").isHidden() && inspectorsFit()
+    check(modelReady(window, "B") && inspectorsFit()
           && targetB.text() == QStringLiteral("Select circle point 1 of 3") && valueB.text().contains(QStringLiteral("2.121"))
           && filterB.currentData() == int(MeasureFilter::ThreePointCircle) && unitB.currentData() == QStringLiteral("in"),
           "reopening Compare restores B result and settings");
@@ -1170,12 +1179,12 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     click(viewport, viewport.project(0, {1,1.5f,4}));
     waitFor([&] { return target.text() == QStringLiteral("Select second feature"); }, "A starts measuring again");
     drop(viewport, 0, {paths[2]});
-    waitFor([&] { return partsA.isHidden() && control<QWidget>(window, "placeholderA").isHidden(); },
+    waitFor([&] { return partsA.isHidden() && modelReady(window, "A"); },
             "single drop replaces hovered pane and hides STEP explorer");
     check(target.text() == QStringLiteral("Select a feature") && value.isHidden() && valueB.isVisible(),
           "replacement clears geometry on A and preserves B");
     drop(viewport, 1, {paths[9]});
-    waitFor([&] { return control<QWidget>(window, "placeholderB").isHidden() && valueB.isHidden(); },
+    waitFor([&] { return modelReady(window, "B") && valueB.isHidden(); },
             "load mesh disk for automatic circle hover");
     selectFilter(filterB, MeasureFilter::Auto);
     viewport.orient(1, {0,0,1});
@@ -1196,8 +1205,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     const auto scaleChanged = QObject::connect(&viewport, &QRhiWidget::fixedColorBufferSizeChanged, &window,
         [&](QSize pixels) { sawReducedResolution |= !pixels.isEmpty(); });
     drop(viewport, 1, {paths[2], paths[3]});
-    waitFor([&] { return control<QWidget>(window, "placeholderA").isHidden()
-                      && control<QWidget>(window, "placeholderB").isHidden(); }, "OBJ + 3MF loaded");
+    waitFor([&] { return modelReady(window, "A")
+                      && modelReady(window, "B"); }, "OBJ + 3MF loaded");
     QObject::disconnect(scaleChanged);
     check(sawReducedResolution || viewport.renderScale() <= 0.75f, "adaptive starts with a reduced buffer");
     viewport.activate(1);
@@ -1261,11 +1270,11 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     auto &errorB = control<QLabel>(window, "loadStatusB");
     waitFor([&] { return errorB.isVisible() && errorB.toolTip().startsWith(QStringLiteral("Could not open")); },
             "file error appears in the target pane");
-    check(unit.text() == QStringLiteral("in") && control<QWidget>(window, "placeholderA").isHidden(),
+    check(unit.text() == QStringLiteral("in") && modelReady(window, "A"),
           "a failed replacement keeps both loaded models");
     checkLayout(window);
     drop(viewport, 1, {paths[3]});
-    waitFor([&] { return control<QWidget>(window, "placeholderB").isHidden(); }, "replacement clears pane error");
+    waitFor([&] { return modelReady(window, "B"); }, "replacement clears pane error");
     const auto origin = viewport.paneRect(1).center();
     const auto pan = QPointF(20000, 20000);
     viewport.fit(1);
@@ -1618,8 +1627,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     settingsClose.click();
     compare.click();
     drop(viewport, 0, {paths[4], paths[1]});
-    waitFor([&] { return compare.isChecked() && control<QWidget>(window, "placeholderA").isHidden()
-                      && control<QWidget>(window, "placeholderB").isHidden() && unit.text() == QStringLiteral("m"); },
+    waitFor([&] { return compare.isChecked() && modelReady(window, "A")
+                      && modelReady(window, "B") && unit.text() == QStringLiteral("m"); },
             "dropping glTF and STL reopens Compare with the glTF in A");
     check(partsA.isHidden() && partsB.isHidden(), "imported assets use mesh overlays");
     if (native) {
@@ -1630,16 +1639,16 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
 
     drop(viewport, 0, {paths[5], paths[6]});
     waitFor([&] { return partsA.isVisible() && partsB.isVisible()
-                      && control<QWidget>(window, "placeholderA").isHidden()
-                      && control<QWidget>(window, "placeholderB").isHidden(); },
+                      && modelReady(window, "A")
+                      && modelReady(window, "B"); },
             "two IGES files load concurrently in Compare");
     drop(viewport, 1, {paths[7]});
     waitFor([&] { return partsA.isVisible() && partsB.isHidden()
-                      && control<QWidget>(window, "placeholderB").isHidden(); },
+                      && modelReady(window, "B"); },
             "OFF drops into a pane and loads as a mesh");
 
     drop(viewport, 0, {paths[0], paths[1]});
-    waitFor([&] { return partsA.isVisible() && control<QWidget>(window, "placeholderB").isHidden()
+    waitFor([&] { return partsA.isVisible() && modelReady(window, "B")
                       && exportTool.isEnabled(); }, "STEP and STL ready in compare");
     viewport.activate(1);
     const auto cadTargets = exportMenu(0);
@@ -1767,7 +1776,7 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
     drop(viewport, 0, {paths[0], paths[2]});
     auto &tree = control<QTreeWidget>(window, "partTreeA");
     waitFor([&] { return tree.isVisible() && tree.topLevelItemCount() > 0
-                      && control<QWidget>(window, "placeholderB").isHidden(); }, "STEP and colored OBJ load");
+                      && modelReady(window, "B"); }, "STEP and colored OBJ load");
     const auto surfaces = [&] {
         const auto frame = viewport.grabFramebuffer();
         const auto pixel = [&](int side, QVector3D point) {
@@ -2080,7 +2089,7 @@ int main(int argc, char **argv)
             settle();
             if (args.contains(QStringLiteral("--measurement-angle"))) {
                 window.openFiles({paths[1]});
-                waitFor([&] { return control<QWidget>(window, "placeholderA").isHidden(); }, "load the angle test plate");
+                waitFor([&] { return modelReady(window, "A"); }, "load the angle test plate");
                 viewport->orient(0, {0,0,1});
                 control<QToolButton>(window, "measureTool").click();
                 checkAngleCorner(window, *viewport, 0, native);
