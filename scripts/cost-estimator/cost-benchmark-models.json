@@ -1,0 +1,57 @@
+[
+  {
+    "id": "x-end-idler",
+    "split": "calibration",
+    "author": "Prusa Research",
+    "source": "https://github.com/prusa3d/Original-Prusa-i3/blob/529e5ad6892ce3b25015b7cca7f0481b8335a76c/Printed-Parts/STL/x-end-idler.stl",
+    "license": "GPL-2.0",
+    "license_url": "https://github.com/prusa3d/Original-Prusa-i3/blob/529e5ad6892ce3b25015b7cca7f0481b8335a76c/LICENSE",
+    "revision": "529e5ad6892ce3b25015b7cca7f0481b8335a76c",
+    "download": "https://raw.githubusercontent.com/prusa3d/Original-Prusa-i3/529e5ad6892ce3b25015b7cca7f0481b8335a76c/Printed-Parts/STL/x-end-idler.stl",
+    "sha256": "d2332d70ce8280abb6c41ed860d9bea2ee1bbe327fa1a0794ef328e088865ba1"
+  },
+  {
+    "id": "exhaust-filter-grill",
+    "split": "calibration",
+    "author": "Voron Design",
+    "source": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Exhaust_Filter/exhaust_filter_grill.stl",
+    "license": "GPL-3.0",
+    "license_url": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/LICENSE",
+    "revision": "7b32e405f0719881cca782500c822e01e3b16bf2",
+    "download": "https://raw.githubusercontent.com/VoronDesign/Voron-2/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Exhaust_Filter/exhaust_filter_grill.stl",
+    "sha256": "e1c6bad6c5159cc4d643c07486b2f7ee88dceb2b691a4a0dbb44ca5651d78591"
+  },
+  {
+    "id": "microscope-stand",
+    "split": "calibration",
+    "author": "Richard Bowman and the OpenFlexure Community",
+    "source": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/microscope_stand.html",
+    "license": "CERN-OHL-1.2",
+    "license_url": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/microscope_stand.html",
+    "revision": "v7.0.0-alpha2",
+    "download": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/microscope_stand.stl",
+    "sha256": "9f35123c1bf064a92f8f4f870a4613fecf75ee6d8aa3fd65d2c9b184d4fd03b3"
+  },
+  {
+    "id": "exhaust-filter-housing",
+    "split": "holdout",
+    "author": "Voron Design",
+    "source": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Exhaust_Filter/exhaust_filter_housing.stl",
+    "license": "GPL-3.0",
+    "license_url": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/LICENSE",
+    "revision": "7b32e405f0719881cca782500c822e01e3b16bf2",
+    "download": "https://raw.githubusercontent.com/VoronDesign/Voron-2/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Exhaust_Filter/exhaust_filter_housing.stl",
+    "sha256": "19b382751089cee6e57b497339036d079d33e03cf82a1f82ae5b3d513b69f46e"
+  },
+  {
+    "id": "threaded-foot-stud",
+    "split": "holdout",
+    "author": "Joshua Vasquez and Machine Agency",
+    "source": "https://github.com/machineagency/jubilee/blob/c877bd2e889560c83da2a68479641a4f7f0d9b83/frame/upgrades/threaded_feet_printed/fabrication_exports/threaded_foot_stud.STL",
+    "license": "CC-BY-4.0",
+    "license_url": "https://github.com/machineagency/jubilee/blob/c877bd2e889560c83da2a68479641a4f7f0d9b83/license.txt",
+    "revision": "c877bd2e889560c83da2a68479641a4f7f0d9b83",
+    "download": "https://raw.githubusercontent.com/machineagency/jubilee/c877bd2e889560c83da2a68479641a4f7f0d9b83/frame/upgrades/threaded_feet_printed/fabrication_exports/threaded_foot_stud.STL",
+    "sha256": "0a456e40fb048347c125a3c6bc00b7f69acb2c8e3521d5ca33ba682684ee36a8"
+  }
+]

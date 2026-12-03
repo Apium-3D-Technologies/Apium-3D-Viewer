@@ -1,0 +1,306 @@
+[
+  {
+    "id": "printed-pulley-spacer",
+    "split": "calibration",
+    "size_class": "S",
+    "size_band_mm": [
+      0,
+      25
+    ],
+    "matrix_offset": 0,
+    "shell_infill_diagnostic": true,
+    "author": "Joshua Vasquez and Machine Agency",
+    "license": "CC-BY-4.0",
+    "license_url": "https://github.com/machineagency/jubilee/blob/c877bd2e889560c83da2a68479641a4f7f0d9b83/license.txt",
+    "revision": "c877bd2e889560c83da2a68479641a4f7f0d9b83",
+    "source": "https://github.com/machineagency/jubilee/blob/c877bd2e889560c83da2a68479641a4f7f0d9b83/frame/fabrication_exports/3d_printed_parts/frame/printed_pulley_spacer.STL",
+    "download": "https://raw.githubusercontent.com/machineagency/jubilee/c877bd2e889560c83da2a68479641a4f7f0d9b83/frame/fabrication_exports/3d_printed_parts/frame/printed_pulley_spacer.STL",
+    "family": "machineagency/jubilee",
+    "sha256": "11876b1e707b0160d8285c0dc8a3825c6c4b1a23fdb3ed39fbab9fbba0e82372"
+  },
+  {
+    "id": "illumination-thumbscrew",
+    "split": "calibration",
+    "size_class": "S",
+    "size_band_mm": [
+      0,
+      25
+    ],
+    "matrix_offset": 1,
+    "shell_infill_diagnostic": false,
+    "author": "Richard Bowman and the OpenFlexure Community",
+    "license": "CERN-OHL-1.2",
+    "revision": "v7.0.0-alpha2",
+    "source": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/illumination_thumbscrew.html",
+    "license_url": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/illumination_thumbscrew.html",
+    "download": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/illumination_thumbscrew.stl",
+    "family": "OpenFlexure",
+    "sha256": "8ef67e6a9019b3ae8033b2ef42df7dfec58aa4a0190b30495a8d521a2e85f6e5"
+  },
+  {
+    "id": "deck-support-4mm-x8",
+    "split": "calibration",
+    "size_class": "S",
+    "size_band_mm": [
+      0,
+      25
+    ],
+    "matrix_offset": 2,
+    "shell_infill_diagnostic": false,
+    "author": "Voron Design",
+    "license": "GPL-3.0",
+    "license_url": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/LICENSE",
+    "revision": "7b32e405f0719881cca782500c822e01e3b16bf2",
+    "source": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Panel_Mounting/deck_support_4mm_x8.stl",
+    "download": "https://raw.githubusercontent.com/VoronDesign/Voron-2/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Panel_Mounting/deck_support_4mm_x8.stl",
+    "family": "VoronDesign/Voron-2",
+    "sha256": "f1c1bb755ebc365d0626d3bc067c255cf72c8ef6537e17a0bf8f7ba24bfd8f34"
+  },
+  {
+    "id": "a-z-chain-retainer-bracket-x2",
+    "split": "holdout",
+    "size_class": "S",
+    "size_band_mm": [
+      0,
+      25
+    ],
+    "matrix_offset": 0,
+    "shell_infill_diagnostic": false,
+    "author": "Voron Design",
+    "license": "GPL-3.0",
+    "license_url": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/LICENSE",
+    "revision": "7b32e405f0719881cca782500c822e01e3b16bf2",
+    "source": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Gantry/AB_Drive_Units/%5Ba%5D_z_chain_retainer_bracket_x2.stl",
+    "download": "https://raw.githubusercontent.com/VoronDesign/Voron-2/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Gantry/AB_Drive_Units/%5Ba%5D_z_chain_retainer_bracket_x2.stl",
+    "family": "VoronDesign/Voron-2",
+    "sha256": "e3854af3258b3b387a6aceb6a65f0dec19715e896a4c750c46244d0f861488fa"
+  },
+  {
+    "id": "heatbed-cable-cover-clip",
+    "split": "calibration",
+    "size_class": "M",
+    "size_band_mm": [
+      25,
+      80
+    ],
+    "matrix_offset": 1,
+    "shell_infill_diagnostic": true,
+    "author": "Prusa Research",
+    "license": "GPL-2.0",
+    "license_url": "https://github.com/prusa3d/Original-Prusa-i3/blob/529e5ad6892ce3b25015b7cca7f0481b8335a76c/LICENSE",
+    "revision": "529e5ad6892ce3b25015b7cca7f0481b8335a76c",
+    "source": "https://github.com/prusa3d/Original-Prusa-i3/blob/529e5ad6892ce3b25015b7cca7f0481b8335a76c/Printed-Parts/STL/heatbed-cable-cover-clip.stl",
+    "download": "https://raw.githubusercontent.com/prusa3d/Original-Prusa-i3/529e5ad6892ce3b25015b7cca7f0481b8335a76c/Printed-Parts/STL/heatbed-cable-cover-clip.stl",
+    "family": "prusa3d/Original-Prusa-i3",
+    "sha256": "39670150a4e30e83e0e6352d26e7b4e03734b55c7c70218deabe916f107be27a"
+  },
+  {
+    "id": "z-motor-mount-a-x2",
+    "split": "calibration",
+    "size_class": "M",
+    "size_band_mm": [
+      25,
+      80
+    ],
+    "matrix_offset": 2,
+    "shell_infill_diagnostic": false,
+    "author": "Voron Design",
+    "license": "GPL-3.0",
+    "license_url": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/LICENSE",
+    "revision": "7b32e405f0719881cca782500c822e01e3b16bf2",
+    "source": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Z_Drive/z_motor_mount_a_x2.stl",
+    "download": "https://raw.githubusercontent.com/VoronDesign/Voron-2/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Z_Drive/z_motor_mount_a_x2.stl",
+    "family": "VoronDesign/Voron-2",
+    "sha256": "38fc1e79a40250d57fc45802515b26e8f75fb9a9407d22ba018e4dc26892c9fc"
+  },
+  {
+    "id": "illumination-dovetail",
+    "split": "calibration",
+    "size_class": "M",
+    "size_band_mm": [
+      25,
+      80
+    ],
+    "matrix_offset": 0,
+    "shell_infill_diagnostic": false,
+    "author": "Richard Bowman and the OpenFlexure Community",
+    "license": "CERN-OHL-1.2",
+    "revision": "v7.0.0-alpha2",
+    "source": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/illumination_dovetail.html",
+    "license_url": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/illumination_dovetail.html",
+    "download": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/illumination_dovetail.stl",
+    "family": "OpenFlexure",
+    "sha256": "8e1c389c9de0bbbd8f55ee0ad1d54091a8c1f30587a39ae2950372971b8c919a"
+  },
+  {
+    "id": "back-left-foot",
+    "split": "holdout",
+    "size_class": "M",
+    "size_band_mm": [
+      25,
+      80
+    ],
+    "matrix_offset": 1,
+    "shell_infill_diagnostic": false,
+    "author": "Joshua Vasquez and Machine Agency",
+    "license": "CC-BY-4.0",
+    "license_url": "https://github.com/machineagency/jubilee/blob/c877bd2e889560c83da2a68479641a4f7f0d9b83/license.txt",
+    "revision": "c877bd2e889560c83da2a68479641a4f7f0d9b83",
+    "source": "https://github.com/machineagency/jubilee/blob/c877bd2e889560c83da2a68479641a4f7f0d9b83/frame/fabrication_exports/3d_printed_parts/frame/back_left_foot.STL",
+    "download": "https://raw.githubusercontent.com/machineagency/jubilee/c877bd2e889560c83da2a68479641a4f7f0d9b83/frame/fabrication_exports/3d_printed_parts/frame/back_left_foot.STL",
+    "family": "machineagency/jubilee",
+    "sha256": "ddfe91c332f43ed3715318a6420f9d43e47d81e872901ea5d1acdd5964d55165"
+  },
+  {
+    "id": "x-carriage",
+    "split": "calibration",
+    "size_class": "L",
+    "size_band_mm": [
+      80,
+      160
+    ],
+    "matrix_offset": 2,
+    "shell_infill_diagnostic": false,
+    "author": "Prusa Research",
+    "license": "GPL-2.0",
+    "license_url": "https://github.com/prusa3d/Original-Prusa-i3/blob/529e5ad6892ce3b25015b7cca7f0481b8335a76c/LICENSE",
+    "revision": "529e5ad6892ce3b25015b7cca7f0481b8335a76c",
+    "source": "https://github.com/prusa3d/Original-Prusa-i3/blob/529e5ad6892ce3b25015b7cca7f0481b8335a76c/Printed-Parts/STL/x-carriage.stl",
+    "download": "https://raw.githubusercontent.com/prusa3d/Original-Prusa-i3/529e5ad6892ce3b25015b7cca7f0481b8335a76c/Printed-Parts/STL/x-carriage.stl",
+    "family": "prusa3d/Original-Prusa-i3",
+    "sha256": "16bec6a9de226661600f871a5f61087baf18fc92a58b3dfddda5b90b6336a1af"
+  },
+  {
+    "id": "blower-fan-shroud-mechatronics",
+    "split": "calibration",
+    "size_class": "L",
+    "size_band_mm": [
+      80,
+      160
+    ],
+    "matrix_offset": 0,
+    "shell_infill_diagnostic": true,
+    "author": "Joshua Vasquez and Machine Agency",
+    "license": "CC-BY-4.0",
+    "license_url": "https://github.com/machineagency/jubilee/blob/c877bd2e889560c83da2a68479641a4f7f0d9b83/license.txt",
+    "revision": "c877bd2e889560c83da2a68479641a4f7f0d9b83",
+    "source": "https://github.com/machineagency/jubilee/blob/c877bd2e889560c83da2a68479641a4f7f0d9b83/tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/fabrication_exports/blower_fan_shroud_mechatronics.STL",
+    "download": "https://raw.githubusercontent.com/machineagency/jubilee/c877bd2e889560c83da2a68479641a4f7f0d9b83/tools/jubilee_tools/tools/extruders/direct_drive_bondtech_groovemount_extruder/fabrication_exports/blower_fan_shroud_mechatronics.STL",
+    "family": "machineagency/jubilee",
+    "sha256": "fc399fc8637ffb44a540af21a97842809c9c31bbdecbee858ba5b83fd395c894"
+  },
+  {
+    "id": "mini12864-case-rear",
+    "split": "calibration",
+    "size_class": "L",
+    "size_band_mm": [
+      80,
+      160
+    ],
+    "matrix_offset": 1,
+    "shell_infill_diagnostic": false,
+    "author": "Voron Design",
+    "license": "GPL-3.0",
+    "license_url": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/LICENSE",
+    "revision": "7b32e405f0719881cca782500c822e01e3b16bf2",
+    "source": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Skirts/mini12864_case_rear.stl",
+    "download": "https://raw.githubusercontent.com/VoronDesign/Voron-2/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Skirts/mini12864_case_rear.stl",
+    "family": "VoronDesign/Voron-2",
+    "sha256": "edbd5c36b38033d364c892e31bda013e2967840c250420fe586b004c64825e4e"
+  },
+  {
+    "id": "pi-stand",
+    "split": "holdout",
+    "size_class": "L",
+    "size_band_mm": [
+      80,
+      160
+    ],
+    "matrix_offset": 2,
+    "shell_infill_diagnostic": false,
+    "author": "Richard Bowman and the OpenFlexure Community",
+    "license": "CERN-OHL-1.2",
+    "revision": "v7.0.0-alpha2",
+    "source": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/pi_stand.html",
+    "license_url": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/pi_stand.html",
+    "download": "https://build.openflexure.org/openflexure-microscope/v7.0.0-alpha2/models/pi_stand.stl",
+    "family": "OpenFlexure",
+    "sha256": "d03eeee2c2adf51d4ab4118ce948d319e26ba072ea0f79bd762776e505655293"
+  },
+  {
+    "id": "side-fan-support-x2",
+    "split": "calibration",
+    "size_class": "XL",
+    "size_band_mm": [
+      160,
+      300
+    ],
+    "matrix_offset": 0,
+    "shell_infill_diagnostic": true,
+    "author": "Voron Design",
+    "license": "GPL-3.0",
+    "license_url": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/LICENSE",
+    "revision": "7b32e405f0719881cca782500c822e01e3b16bf2",
+    "source": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Skirts/side_fan_support_x2.STL",
+    "download": "https://raw.githubusercontent.com/VoronDesign/Voron-2/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Skirts/side_fan_support_x2.STL",
+    "family": "VoronDesign/Voron-2",
+    "sha256": "b33f5ed2e7129f7761fa3a6379945f33b3a5a1d9ce6158dc929561bb7d4cb0bb"
+  },
+  {
+    "id": "rear-center-skirt-350",
+    "split": "calibration",
+    "size_class": "XL",
+    "size_band_mm": [
+      160,
+      300
+    ],
+    "matrix_offset": 1,
+    "shell_infill_diagnostic": false,
+    "author": "Voron Design",
+    "license": "GPL-3.0",
+    "license_url": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/LICENSE",
+    "revision": "7b32e405f0719881cca782500c822e01e3b16bf2",
+    "source": "https://github.com/VoronDesign/Voron-2/blob/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Skirts/350/rear_center_skirt_350.stl",
+    "download": "https://raw.githubusercontent.com/VoronDesign/Voron-2/7b32e405f0719881cca782500c822e01e3b16bf2/STLs/Skirts/350/rear_center_skirt_350.stl",
+    "family": "VoronDesign/Voron-2",
+    "sha256": "0841682694a66703d7dd69dfb8825a92ce60b81baa35bdce91f5d571ba9a94e6"
+  },
+  {
+    "id": "prusa-spool-holder",
+    "split": "calibration",
+    "size_class": "XL",
+    "size_band_mm": [
+      160,
+      300
+    ],
+    "matrix_offset": 2,
+    "shell_infill_diagnostic": false,
+    "author": "Prusa Research",
+    "license": "GPL-2.0",
+    "license_url": "https://github.com/prusa3d/Original-Prusa-i3/blob/529e5ad6892ce3b25015b7cca7f0481b8335a76c/LICENSE",
+    "revision": "529e5ad6892ce3b25015b7cca7f0481b8335a76c",
+    "source": "https://github.com/prusa3d/Original-Prusa-i3/blob/529e5ad6892ce3b25015b7cca7f0481b8335a76c/Printed-Parts/STL/Spool-holder.stl",
+    "download": "https://raw.githubusercontent.com/prusa3d/Original-Prusa-i3/529e5ad6892ce3b25015b7cca7f0481b8335a76c/Printed-Parts/STL/Spool-holder.stl",
+    "family": "prusa3d/Original-Prusa-i3",
+    "sha256": "6d0fb062a79dc3a86cf601ee7fc8f2f6d0b32ca860f0ddf93e684408ddbabdf3"
+  },
+  {
+    "id": "gridfinity-baseplate-6x6",
+    "split": "holdout",
+    "size_class": "XL",
+    "size_band_mm": [
+      160,
+      300
+    ],
+    "matrix_offset": 0,
+    "shell_infill_diagnostic": false,
+    "family": "Gridfinity/Gen",
+    "author": "Gridfinity/Gen (geometry based on Zack Freedman and kennetek)",
+    "source": "https://gridfinity-gen.vercel.app/baseplates/6x6/",
+    "license": "Generated STL may be printed, shared and sold; Gridfinity design is MIT",
+    "license_url": "https://gridfinity-gen.vercel.app/baseplates/6x6/",
+    "revision": "SHA-256-pinned published STL",
+    "download": "https://gridfinity-gen.vercel.app/stl/gridfinity-baseplate-6x6.stl",
+    "sha256": "c2e984a764052714788189fafeb8035330797253db83c955a3fdcd7d5e2777fa"
+  }
+]

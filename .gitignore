@@ -97,6 +97,9 @@
 !/scripts/
 !/scripts/*.cmake
 !/scripts/build-deps.py
+!/scripts/cost-estimator/
+!/scripts/cost-estimator/*.py
+!/scripts/cost-estimator/*.json
 !/scripts/cmake-tool.py
 !/scripts/package-viewer.py
 !/scripts/run-model-smoke.py
