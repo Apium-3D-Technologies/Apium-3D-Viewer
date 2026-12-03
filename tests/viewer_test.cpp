@@ -414,6 +414,26 @@ void exerciseResolution(QElapsedTimer timer, bool native)
         window.show();
         settle();
         checkResolutionSettings(window, *viewport);
+        QTemporaryDir models;
+        const auto modelPath = models.filePath(QStringLiteral("adaptive.obj"));
+        write(modelPath, "v 0 0 0\nv 2 0 0\nv 0 3 0\nf 1 2 3\n");
+        bool sawInitialReduction = false;
+        const auto bufferChanged = QObject::connect(viewport, &QRhiWidget::fixedColorBufferSizeChanged, &window,
+            [&](QSize) { sawInitialReduction |= viewport->renderScale() == 0.5f; });
+        window.openFiles({modelPath});
+        waitFor([&] { return control<QWidget>(window, "placeholderA").isHidden(); }, "load the adaptive resolution fixture");
+        if (!native)
+            viewport->presented(0, 0, 0, 0, 0); // The minimal platform has no rendered frames.
+        waitFor([&] {
+            viewport->orbitFromCube({1, 0});
+            return viewport->renderScale() == 1.0f;
+        }, "adaptive reaches High while the model is continuously rotating");
+        check(sawInitialReduction, "adaptive reduces resolution for the first model frame");
+        for (int i = 0; i < 10; ++i)
+            viewport->orbitFromCube({2, 1});
+        check(viewport->renderScale() == 1.0f && viewport->fixedColorBufferSize().isEmpty(),
+              "navigation keeps High after the initial model frame");
+        QObject::disconnect(bufferChanged);
         auto &resolution = control<QComboBox>(window, "resolutionSetting");
         resolution.setCurrentIndex(resolution.findText(QStringLiteral("Extra High")));
         if (native)
@@ -1172,14 +1192,14 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
 
     window.resize(1080, 730);
     settle();
-    bool sawMediumResolution = false;
+    bool sawReducedResolution = false;
     const auto scaleChanged = QObject::connect(&viewport, &QRhiWidget::fixedColorBufferSizeChanged, &window,
-        [&](QSize pixels) { sawMediumResolution |= !pixels.isEmpty(); });
+        [&](QSize pixels) { sawReducedResolution |= !pixels.isEmpty(); });
     drop(viewport, 1, {paths[2], paths[3]});
     waitFor([&] { return control<QWidget>(window, "placeholderA").isHidden()
                       && control<QWidget>(window, "placeholderB").isHidden(); }, "OBJ + 3MF loaded");
     QObject::disconnect(scaleChanged);
-    check(sawMediumResolution || viewport.renderScale() == 0.75f, "adaptive starts with a reduced buffer");
+    check(sawReducedResolution || viewport.renderScale() <= 0.75f, "adaptive starts with a reduced buffer");
     viewport.activate(1);
     check(unit.text() == QStringLiteral("in"), "3MF unit follows the active pane");
     viewport.activate(0);

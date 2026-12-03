@@ -116,10 +116,7 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
     resolutionTimer_.setSingleShot(true);
     resolutionTimer_.setInterval(150);
     connect(&resolutionTimer_, &QTimer::timeout, this, [this] {
-        if (view_->isNavigating())
-            resolutionTimer_.start();
-        else
-            view_->setRenderScale(1.0f);
+        view_->setRenderScale(1.0f);
     });
     updateRenderResolution();
     const auto theme = std::ranges::find(themeKeys, settings_.value(QStringLiteral("theme")).toString());
@@ -683,16 +680,19 @@ void ViewerWindow::updateRenderResolution()
         return;
     }
 
-    bool showingPreview = false;
+    bool awaitingFirstFrame = false;
     for (int side = 0; side < (split_ ? 2 : 1); ++side) {
         const auto &doc = documents_[side];
         const bool visible = !doc.visibility || std::ranges::any_of(*doc.visibility, [](auto entry) { return entry != 0; });
-        showingPreview |= doc.scene && visible && (!doc.firstFrame || doc.preview);
+        awaitingFirstFrame |= doc.scene && visible && !doc.firstFrame;
     }
-    if (showingPreview) {
+    // Reduce the buffer only for the initial frame, then converge to High even
+    // while navigating or waiting for the finer CAD mesh.
+    if (awaitingFirstFrame) {
         resolutionTimer_.stop();
-        view_->setRenderScale(mediumScale);
+        view_->setRenderScale(0.5f);
     } else if (view_->renderScale() != 1.0f && !resolutionTimer_.isActive()) {
+        view_->setRenderScale(mediumScale);
         resolutionTimer_.start();
     }
 }
