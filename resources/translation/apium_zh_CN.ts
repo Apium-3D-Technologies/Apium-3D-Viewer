@@ -737,6 +737,201 @@ Licensed under GNU GPL version 3.</source>
         <source>Loading…</source>
         <translation>正在加载…</translation>
     </message>
+    <message>
+        <source>Print cost</source>
+        <translation>打印成本</translation>
+    </message>
+    <message>
+        <source>Currency</source>
+        <translation>货币</translation>
+    </message>
+    <message>
+        <source>Automatic (%1)</source>
+        <translation>自动（%1）</translation>
+    </message>
+</context>
+<context>
+    <name>apium::CostEstimatorPanel</name>
+    <message>
+        <source>Decrease shells</source>
+        <translation>减少壳层数</translation>
+    </message>
+    <message>
+        <source>Increase shells</source>
+        <translation>增加壳层数</translation>
+    </message>
+    <message>
+        <source>%1/kg</source>
+        <translation>%1/千克</translation>
+    </message>
+    <message>
+        <source>%1/h</source>
+        <translation>%1/小时</translation>
+    </message>
+    <message>
+        <source>Calculate</source>
+        <translation>计算</translation>
+    </message>
+    <message>
+        <source>The displayed range is limited. Actual print times can fall outside it.</source>
+        <translation>显示的区间有上限，实际打印时间可能超出此区间。</translation>
+    </message>
+    <message>
+        <source>Print settings</source>
+        <translation>打印设置</translation>
+    </message>
+    <message>
+        <source>Rates</source>
+        <translation>费率</translation>
+    </message>
+    <message>
+        <source>Print Cost Estimator</source>
+        <translation>打印成本估算</translation>
+    </message>
+    <message>
+        <source>Nozzle diameter</source>
+        <translation>喷嘴直径</translation>
+    </message>
+    <message>
+        <source>Layer height</source>
+        <translation>层高</translation>
+    </message>
+    <message>
+        <source>Shells</source>
+        <translation>壳层数</translation>
+    </message>
+    <message>
+        <source>Infill density</source>
+        <translation>填充密度</translation>
+    </message>
+    <message>
+        <source>Support</source>
+        <translation>支撑</translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation>速度</translation>
+    </message>
+    <message>
+        <source>Material</source>
+        <translation>材料</translation>
+    </message>
+    <message>
+        <source>Material price</source>
+        <translation>材料价格</translation>
+    </message>
+    <message>
+        <source>Estimated cost</source>
+        <translation>估算成本</translation>
+    </message>
+    <message>
+        <source>Filament</source>
+        <translation>耗材用量</translation>
+    </message>
+    <message>
+        <source>Print time</source>
+        <translation>打印时间</translation>
+    </message>
+    <message>
+        <source>Machine cost</source>
+        <translation>设备成本</translation>
+    </message>
+    <message>
+        <source> mm</source>
+        <translation> 毫米</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation>%</translation>
+    </message>
+    <message>
+        <source>The same count applies to perimeters, top layers and bottom layers.</source>
+        <translation>轮廓、顶层和底层分别使用相同的层数。</translation>
+    </message>
+    <message>
+        <source>Grid infill is assumed.</source>
+        <translation>按网格填充估算。</translation>
+    </message>
+    <message>
+        <source>The model is estimated with its Z axis pointing up and 112% nozzle extrusion width.</source>
+        <translation>估算时模型的 Z 轴朝上，挤出宽度为喷嘴直径的 112%。</translation>
+    </message>
+    <message>
+        <source>Slow</source>
+        <translation>慢速</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>中速</translation>
+    </message>
+    <message>
+        <source>Fast</source>
+        <translation>快速</translation>
+    </message>
+    <message>
+        <source>%1 (%2 mm/s)</source>
+        <translation>%1（%2 毫米/秒）</translation>
+    </message>
+    <message>
+        <source>Open a model to estimate its print cost.</source>
+        <translation>打开一个模型以估算其打印成本。</translation>
+    </message>
+    <message>
+        <source>Analyzing visible parts…</source>
+        <translation>正在分析可见零件…</translation>
+    </message>
+    <message>
+        <source>Show a part to estimate its print cost.</source>
+        <translation>显示一个零件以估算其打印成本。</translation>
+    </message>
+    <message>
+        <source>A closed solid with usable volume is required.</source>
+        <translation>需要一个体积可计算的封闭实体。</translation>
+    </message>
+    <message>
+        <source>Set at least one shell or a positive infill density.</source>
+        <translation>至少设置一层壳层，或将填充密度设为大于零。</translation>
+    </message>
+    <message>
+        <source>Layer height must be at most %1 mm for this nozzle.</source>
+        <translation>此喷嘴的层高不得超过 %1 毫米。</translation>
+    </message>
+    <message>
+        <source>A print estimate is unavailable for this model.</source>
+        <translation>无法估算此模型的打印成本。</translation>
+    </message>
+    <message>
+        <source>%1 – %2</source>
+        <translation>%1 – %2</translation>
+    </message>
+    <message>
+        <source>%1 g</source>
+        <translation>%1 克</translation>
+    </message>
+    <message>
+        <source>%1 min</source>
+        <translation>%1 分钟</translation>
+    </message>
+    <message>
+        <source>%1 h</source>
+        <translation>%1 小时</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <source>Parts overlap. The estimate may count some material twice.</source>
+        <translation>零件互相重叠。部分材料可能被重复计入。</translation>
+    </message>
+    <message>
+        <source>Fine or complex geometry increases the uncertainty of this estimate.</source>
+        <translation>细小或复杂的几何结构会增加估算的不确定性。</translation>
+    </message>
+    <message>
+        <source>Enter both rates to see the cost estimate.</source>
+        <translation>输入两项费率即可查看估算成本。</translation>
+    </message>
 </context>
 <context>
     <name>apium::ui::OrientationCube</name>

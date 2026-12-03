@@ -587,6 +587,201 @@
         <source>Loading…</source>
         <translation>جارٍ التحميل…</translation>
     </message>
+    <message>
+        <source>Print cost</source>
+        <translation>تكلفة الطباعة</translation>
+    </message>
+    <message>
+        <source>Currency</source>
+        <translation>العملة</translation>
+    </message>
+    <message>
+        <source>Automatic (%1)</source>
+        <translation>تلقائي (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>apium::CostEstimatorPanel</name>
+    <message>
+        <source>Decrease shells</source>
+        <translation>تقليل عدد الجدران</translation>
+    </message>
+    <message>
+        <source>Increase shells</source>
+        <translation>زيادة عدد الجدران</translation>
+    </message>
+    <message>
+        <source>%1/kg</source>
+        <translation>%1/كغ</translation>
+    </message>
+    <message>
+        <source>%1/h</source>
+        <translation>%1/ساعة</translation>
+    </message>
+    <message>
+        <source>Calculate</source>
+        <translation>حساب</translation>
+    </message>
+    <message>
+        <source>The displayed range is limited. Actual print times can fall outside it.</source>
+        <translation>النطاق المعروض محدود. قد تقع أوقات الطباعة الفعلية خارجه.</translation>
+    </message>
+    <message>
+        <source>Print settings</source>
+        <translation>إعدادات الطباعة</translation>
+    </message>
+    <message>
+        <source>Rates</source>
+        <translation>التعرفة</translation>
+    </message>
+    <message>
+        <source>Print Cost Estimator</source>
+        <translation>تقدير تكلفة الطباعة</translation>
+    </message>
+    <message>
+        <source>Nozzle diameter</source>
+        <translation>قطر الفوهة</translation>
+    </message>
+    <message>
+        <source>Layer height</source>
+        <translation>ارتفاع الطبقة</translation>
+    </message>
+    <message>
+        <source>Shells</source>
+        <translation>عدد طبقات الغلاف</translation>
+    </message>
+    <message>
+        <source>Infill density</source>
+        <translation>كثافة الحشو</translation>
+    </message>
+    <message>
+        <source>Support</source>
+        <translation>الدعامات</translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation>السرعة</translation>
+    </message>
+    <message>
+        <source>Material</source>
+        <translation>الخامة</translation>
+    </message>
+    <message>
+        <source>Material price</source>
+        <translation>سعر الخامة</translation>
+    </message>
+    <message>
+        <source>Estimated cost</source>
+        <translation>التكلفة التقديرية</translation>
+    </message>
+    <message>
+        <source>Filament</source>
+        <translation>خيط الطباعة</translation>
+    </message>
+    <message>
+        <source>Print time</source>
+        <translation>مدة الطباعة</translation>
+    </message>
+    <message>
+        <source>Machine cost</source>
+        <translation>تكلفة الآلة</translation>
+    </message>
+    <message>
+        <source> mm</source>
+        <translation> مم</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation> %</translation>
+    </message>
+    <message>
+        <source>The same count applies to perimeters, top layers and bottom layers.</source>
+        <translation>يُطبق العدد نفسه على المحيطات والطبقات العلوية والسفلية.</translation>
+    </message>
+    <message>
+        <source>Grid infill is assumed.</source>
+        <translation>يفترض التقدير استخدام حشو شبكي.</translation>
+    </message>
+    <message>
+        <source>The model is estimated with its Z axis pointing up and 112% nozzle extrusion width.</source>
+        <translation>يفترض التقدير أن محور Z للنموذج يتجه إلى الأعلى وأن عرض البثق يساوي 112% من قطر الفوهة.</translation>
+    </message>
+    <message>
+        <source>Slow</source>
+        <translation>بطيئة</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>متوسطة</translation>
+    </message>
+    <message>
+        <source>Fast</source>
+        <translation>سريعة</translation>
+    </message>
+    <message>
+        <source>%1 (%2 mm/s)</source>
+        <translation>%1 (%2 مم/ث)</translation>
+    </message>
+    <message>
+        <source>Open a model to estimate its print cost.</source>
+        <translation>افتح نموذجًا لتقدير تكلفة طباعته.</translation>
+    </message>
+    <message>
+        <source>Analyzing visible parts…</source>
+        <translation>جارٍ تحليل الأجزاء الظاهرة…</translation>
+    </message>
+    <message>
+        <source>Show a part to estimate its print cost.</source>
+        <translation>أظهر جزءًا لتقدير تكلفة طباعته.</translation>
+    </message>
+    <message>
+        <source>A closed solid with usable volume is required.</source>
+        <translation>يلزم مجسم مغلق يمكن حساب حجمه.</translation>
+    </message>
+    <message>
+        <source>Set at least one shell or a positive infill density.</source>
+        <translation>عيّن طبقة غلاف واحدة على الأقل أو كثافة حشو أكبر من الصفر.</translation>
+    </message>
+    <message>
+        <source>Layer height must be at most %1 mm for this nozzle.</source>
+        <translation>يجب ألا يتجاوز ارتفاع الطبقة %1 مم لهذه الفوهة.</translation>
+    </message>
+    <message>
+        <source>A print estimate is unavailable for this model.</source>
+        <translation>يتعذر تقدير تكلفة طباعة هذا النموذج.</translation>
+    </message>
+    <message>
+        <source>%1 – %2</source>
+        <translation>%1 – %2</translation>
+    </message>
+    <message>
+        <source>%1 g</source>
+        <translation>%1 غ</translation>
+    </message>
+    <message>
+        <source>%1 min</source>
+        <translation>%1 دقيقة</translation>
+    </message>
+    <message>
+        <source>%1 h</source>
+        <translation>%1 ساعة</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <source>Parts overlap. The estimate may count some material twice.</source>
+        <translation>تتداخل بعض الأجزاء. قد تُحسب بعض الخامة مرتين.</translation>
+    </message>
+    <message>
+        <source>Fine or complex geometry increases the uncertainty of this estimate.</source>
+        <translation>تزيد التفاصيل الدقيقة أو المعقدة من عدم اليقين في التقدير.</translation>
+    </message>
+    <message>
+        <source>Enter both rates to see the cost estimate.</source>
+        <translation>أدخل السعرين لعرض التكلفة التقديرية.</translation>
+    </message>
 </context>
     <context>
         <name>apium::ui::OrientationCube</name>

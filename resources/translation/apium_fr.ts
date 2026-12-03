@@ -737,6 +737,201 @@ Distribué sous licence GNU GPL version 3.</translation>
         <source>Loading…</source>
         <translation>Chargement…</translation>
     </message>
+    <message>
+        <source>Print cost</source>
+        <translation>Coût d’impression</translation>
+    </message>
+    <message>
+        <source>Currency</source>
+        <translation>Devise</translation>
+    </message>
+    <message>
+        <source>Automatic (%1)</source>
+        <translation>Automatique (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>apium::CostEstimatorPanel</name>
+    <message>
+        <source>Decrease shells</source>
+        <translation>Réduire le nombre de parois</translation>
+    </message>
+    <message>
+        <source>Increase shells</source>
+        <translation>Augmenter le nombre de parois</translation>
+    </message>
+    <message>
+        <source>%1/kg</source>
+        <translation>%1/kg</translation>
+    </message>
+    <message>
+        <source>%1/h</source>
+        <translation>%1/h</translation>
+    </message>
+    <message>
+        <source>Calculate</source>
+        <translation>Calculer</translation>
+    </message>
+    <message>
+        <source>The displayed range is limited. Actual print times can fall outside it.</source>
+        <translation>La plage affichée est limitée. Le temps d’impression réel peut se situer en dehors de cette plage.</translation>
+    </message>
+    <message>
+        <source>Print settings</source>
+        <translation>Paramètres d’impression</translation>
+    </message>
+    <message>
+        <source>Rates</source>
+        <translation>Tarifs</translation>
+    </message>
+    <message>
+        <source>Print Cost Estimator</source>
+        <translation>Estimation du coût d’impression</translation>
+    </message>
+    <message>
+        <source>Nozzle diameter</source>
+        <translation>Diamètre de buse</translation>
+    </message>
+    <message>
+        <source>Layer height</source>
+        <translation>Hauteur de couche</translation>
+    </message>
+    <message>
+        <source>Shells</source>
+        <translation>Coques</translation>
+    </message>
+    <message>
+        <source>Infill density</source>
+        <translation>Densité du remplissage</translation>
+    </message>
+    <message>
+        <source>Support</source>
+        <translation>Supports</translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation>Vitesse</translation>
+    </message>
+    <message>
+        <source>Material</source>
+        <translation>Matériau</translation>
+    </message>
+    <message>
+        <source>Material price</source>
+        <translation>Prix du matériau</translation>
+    </message>
+    <message>
+        <source>Estimated cost</source>
+        <translation>Coût estimé</translation>
+    </message>
+    <message>
+        <source>Filament</source>
+        <translation>Filament</translation>
+    </message>
+    <message>
+        <source>Print time</source>
+        <translation>Temps d’impression</translation>
+    </message>
+    <message>
+        <source>Machine cost</source>
+        <translation>Coût machine</translation>
+    </message>
+    <message>
+        <source> mm</source>
+        <translation> mm</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation> %</translation>
+    </message>
+    <message>
+        <source>The same count applies to perimeters, top layers and bottom layers.</source>
+        <translation>Le même nombre s’applique aux périmètres et aux couches supérieures et inférieures.</translation>
+    </message>
+    <message>
+        <source>Grid infill is assumed.</source>
+        <translation>Le remplissage est estimé avec une grille.</translation>
+    </message>
+    <message>
+        <source>The model is estimated with its Z axis pointing up and 112% nozzle extrusion width.</source>
+        <translation>L’axe Z du modèle est orienté vers le haut et la largeur d’extrusion vaut 112 % du diamètre de la buse.</translation>
+    </message>
+    <message>
+        <source>Slow</source>
+        <translation>Lente</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Moyenne</translation>
+    </message>
+    <message>
+        <source>Fast</source>
+        <translation>Rapide</translation>
+    </message>
+    <message>
+        <source>%1 (%2 mm/s)</source>
+        <translation>%1 (%2 mm/s)</translation>
+    </message>
+    <message>
+        <source>Open a model to estimate its print cost.</source>
+        <translation>Ouvrez un modèle pour estimer son coût d’impression.</translation>
+    </message>
+    <message>
+        <source>Analyzing visible parts…</source>
+        <translation>Analyse des pièces visibles…</translation>
+    </message>
+    <message>
+        <source>Show a part to estimate its print cost.</source>
+        <translation>Affichez une pièce pour estimer son coût d’impression.</translation>
+    </message>
+    <message>
+        <source>A closed solid with usable volume is required.</source>
+        <translation>Un solide fermé dont le volume peut être calculé est nécessaire.</translation>
+    </message>
+    <message>
+        <source>Set at least one shell or a positive infill density.</source>
+        <translation>Indiquez au moins une coque ou une densité de remplissage positive.</translation>
+    </message>
+    <message>
+        <source>Layer height must be at most %1 mm for this nozzle.</source>
+        <translation>La hauteur de couche doit être inférieure ou égale à %1 mm pour cette buse.</translation>
+    </message>
+    <message>
+        <source>A print estimate is unavailable for this model.</source>
+        <translation>L’estimation est indisponible pour ce modèle.</translation>
+    </message>
+    <message>
+        <source>%1 – %2</source>
+        <translation>%1 – %2</translation>
+    </message>
+    <message>
+        <source>%1 g</source>
+        <translation>%1 g</translation>
+    </message>
+    <message>
+        <source>%1 min</source>
+        <translation>%1 min</translation>
+    </message>
+    <message>
+        <source>%1 h</source>
+        <translation>%1 h</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <source>Parts overlap. The estimate may count some material twice.</source>
+        <translation>Des pièces se chevauchent. L’estimation peut compter deux fois une partie du matériau.</translation>
+    </message>
+    <message>
+        <source>Fine or complex geometry increases the uncertainty of this estimate.</source>
+        <translation>Une géométrie fine ou complexe augmente l’incertitude de l’estimation.</translation>
+    </message>
+    <message>
+        <source>Enter both rates to see the cost estimate.</source>
+        <translation>Saisissez les deux tarifs pour afficher le coût estimé.</translation>
+    </message>
 </context>
 <context>
     <name>apium::ui::OrientationCube</name>

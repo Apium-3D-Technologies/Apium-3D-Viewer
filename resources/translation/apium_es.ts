@@ -737,6 +737,201 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
         <source>Loading…</source>
         <translation>Cargando…</translation>
     </message>
+    <message>
+        <source>Print cost</source>
+        <translation>Coste de impresión</translation>
+    </message>
+    <message>
+        <source>Currency</source>
+        <translation>Moneda</translation>
+    </message>
+    <message>
+        <source>Automatic (%1)</source>
+        <translation>Automática (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>apium::CostEstimatorPanel</name>
+    <message>
+        <source>Decrease shells</source>
+        <translation>Reducir el número de paredes</translation>
+    </message>
+    <message>
+        <source>Increase shells</source>
+        <translation>Aumentar el número de paredes</translation>
+    </message>
+    <message>
+        <source>%1/kg</source>
+        <translation>%1/kg</translation>
+    </message>
+    <message>
+        <source>%1/h</source>
+        <translation>%1/h</translation>
+    </message>
+    <message>
+        <source>Calculate</source>
+        <translation>Calcular</translation>
+    </message>
+    <message>
+        <source>The displayed range is limited. Actual print times can fall outside it.</source>
+        <translation>El intervalo mostrado es limitado. El tiempo real de impresión puede quedar fuera de él.</translation>
+    </message>
+    <message>
+        <source>Print settings</source>
+        <translation>Parámetros de impresión</translation>
+    </message>
+    <message>
+        <source>Rates</source>
+        <translation>Tarifas</translation>
+    </message>
+    <message>
+        <source>Print Cost Estimator</source>
+        <translation>Estimador de costes de impresión</translation>
+    </message>
+    <message>
+        <source>Nozzle diameter</source>
+        <translation>Diámetro de la boquilla</translation>
+    </message>
+    <message>
+        <source>Layer height</source>
+        <translation>Altura de capa</translation>
+    </message>
+    <message>
+        <source>Shells</source>
+        <translation>Capas de pared</translation>
+    </message>
+    <message>
+        <source>Infill density</source>
+        <translation>Densidad de relleno</translation>
+    </message>
+    <message>
+        <source>Support</source>
+        <translation>Soportes</translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation>Velocidad</translation>
+    </message>
+    <message>
+        <source>Material</source>
+        <translation>Material</translation>
+    </message>
+    <message>
+        <source>Material price</source>
+        <translation>Precio del material</translation>
+    </message>
+    <message>
+        <source>Estimated cost</source>
+        <translation>Coste estimado</translation>
+    </message>
+    <message>
+        <source>Filament</source>
+        <translation>Filamento</translation>
+    </message>
+    <message>
+        <source>Print time</source>
+        <translation>Tiempo de impresión</translation>
+    </message>
+    <message>
+        <source>Machine cost</source>
+        <translation>Coste de la máquina</translation>
+    </message>
+    <message>
+        <source> mm</source>
+        <translation> mm</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation> %</translation>
+    </message>
+    <message>
+        <source>The same count applies to perimeters, top layers and bottom layers.</source>
+        <translation>La misma cantidad se aplica a los perímetros y a las capas superiores e inferiores.</translation>
+    </message>
+    <message>
+        <source>Grid infill is assumed.</source>
+        <translation>Se usa relleno en rejilla.</translation>
+    </message>
+    <message>
+        <source>The model is estimated with its Z axis pointing up and 112% nozzle extrusion width.</source>
+        <translation>La estimación usa el eje Z del modelo hacia arriba y un ancho de extrusión del 112 % del diámetro de la boquilla.</translation>
+    </message>
+    <message>
+        <source>Slow</source>
+        <translation>Lenta</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>Media</translation>
+    </message>
+    <message>
+        <source>Fast</source>
+        <translation>Rápida</translation>
+    </message>
+    <message>
+        <source>%1 (%2 mm/s)</source>
+        <translation>%1 (%2 mm/s)</translation>
+    </message>
+    <message>
+        <source>Open a model to estimate its print cost.</source>
+        <translation>Abre un modelo para estimar su coste de impresión.</translation>
+    </message>
+    <message>
+        <source>Analyzing visible parts…</source>
+        <translation>Analizando piezas visibles…</translation>
+    </message>
+    <message>
+        <source>Show a part to estimate its print cost.</source>
+        <translation>Muestra una pieza para estimar su coste de impresión.</translation>
+    </message>
+    <message>
+        <source>A closed solid with usable volume is required.</source>
+        <translation>Se necesita un sólido cerrado con un volumen calculable.</translation>
+    </message>
+    <message>
+        <source>Set at least one shell or a positive infill density.</source>
+        <translation>Indica al menos una capa de pared o una densidad de relleno mayor que cero.</translation>
+    </message>
+    <message>
+        <source>Layer height must be at most %1 mm for this nozzle.</source>
+        <translation>La altura de capa no puede superar %1 mm para esta boquilla.</translation>
+    </message>
+    <message>
+        <source>A print estimate is unavailable for this model.</source>
+        <translation>No se puede estimar la impresión de este modelo.</translation>
+    </message>
+    <message>
+        <source>%1 – %2</source>
+        <translation>%1 – %2</translation>
+    </message>
+    <message>
+        <source>%1 g</source>
+        <translation>%1 g</translation>
+    </message>
+    <message>
+        <source>%1 min</source>
+        <translation>%1 min</translation>
+    </message>
+    <message>
+        <source>%1 h</source>
+        <translation>%1 h</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <source>Parts overlap. The estimate may count some material twice.</source>
+        <translation>Hay piezas superpuestas. La estimación puede contar parte del material dos veces.</translation>
+    </message>
+    <message>
+        <source>Fine or complex geometry increases the uncertainty of this estimate.</source>
+        <translation>La geometría fina o compleja aumenta la incertidumbre de la estimación.</translation>
+    </message>
+    <message>
+        <source>Enter both rates to see the cost estimate.</source>
+        <translation>Introduce ambas tarifas para ver el coste estimado.</translation>
+    </message>
 </context>
 <context>
     <name>apium::ui::OrientationCube</name>

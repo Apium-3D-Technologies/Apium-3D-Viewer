@@ -587,6 +587,201 @@
         <source>Loading…</source>
         <translation>लोड हो रहा है…</translation>
     </message>
+    <message>
+        <source>Print cost</source>
+        <translation>प्रिंट लागत</translation>
+    </message>
+    <message>
+        <source>Currency</source>
+        <translation>मुद्रा</translation>
+    </message>
+    <message>
+        <source>Automatic (%1)</source>
+        <translation>स्वचालित (%1)</translation>
+    </message>
+</context>
+<context>
+    <name>apium::CostEstimatorPanel</name>
+    <message>
+        <source>Decrease shells</source>
+        <translation>शेल की संख्या घटाएँ</translation>
+    </message>
+    <message>
+        <source>Increase shells</source>
+        <translation>शेल की संख्या बढ़ाएँ</translation>
+    </message>
+    <message>
+        <source>%1/kg</source>
+        <translation>%1/किग्रा</translation>
+    </message>
+    <message>
+        <source>%1/h</source>
+        <translation>%1/घंटा</translation>
+    </message>
+    <message>
+        <source>Calculate</source>
+        <translation>गणना करें</translation>
+    </message>
+    <message>
+        <source>The displayed range is limited. Actual print times can fall outside it.</source>
+        <translation>दिखाई गई सीमा सीमित है। वास्तविक प्रिंट समय इसके बाहर हो सकता है।</translation>
+    </message>
+    <message>
+        <source>Print settings</source>
+        <translation>प्रिंट सेटिंग्स</translation>
+    </message>
+    <message>
+        <source>Rates</source>
+        <translation>दरें</translation>
+    </message>
+    <message>
+        <source>Print Cost Estimator</source>
+        <translation>प्रिंट लागत का अनुमान</translation>
+    </message>
+    <message>
+        <source>Nozzle diameter</source>
+        <translation>नोज़ल का व्यास</translation>
+    </message>
+    <message>
+        <source>Layer height</source>
+        <translation>परत की ऊँचाई</translation>
+    </message>
+    <message>
+        <source>Shells</source>
+        <translation>शेल</translation>
+    </message>
+    <message>
+        <source>Infill density</source>
+        <translation>भराव का घनत्व</translation>
+    </message>
+    <message>
+        <source>Support</source>
+        <translation>सपोर्ट</translation>
+    </message>
+    <message>
+        <source>Speed</source>
+        <translation>गति</translation>
+    </message>
+    <message>
+        <source>Material</source>
+        <translation>सामग्री</translation>
+    </message>
+    <message>
+        <source>Material price</source>
+        <translation>सामग्री मूल्य</translation>
+    </message>
+    <message>
+        <source>Estimated cost</source>
+        <translation>अनुमानित लागत</translation>
+    </message>
+    <message>
+        <source>Filament</source>
+        <translation>फ़िलामेंट</translation>
+    </message>
+    <message>
+        <source>Print time</source>
+        <translation>प्रिंट का समय</translation>
+    </message>
+    <message>
+        <source>Machine cost</source>
+        <translation>मशीन की लागत</translation>
+    </message>
+    <message>
+        <source> mm</source>
+        <translation> मिमी</translation>
+    </message>
+    <message>
+        <source> %</source>
+        <translation> %</translation>
+    </message>
+    <message>
+        <source>The same count applies to perimeters, top layers and bottom layers.</source>
+        <translation>यही संख्या परिधियों और ऊपर तथा नीचे की परतों पर लागू होती है।</translation>
+    </message>
+    <message>
+        <source>Grid infill is assumed.</source>
+        <translation>भराव के लिए ग्रिड पैटर्न माना जाता है।</translation>
+    </message>
+    <message>
+        <source>The model is estimated with its Z axis pointing up and 112% nozzle extrusion width.</source>
+        <translation>अनुमान में मॉडल का Z अक्ष ऊपर की ओर और एक्सट्रूज़न की चौड़ाई नोज़ल व्यास की 112% मानी जाती है।</translation>
+    </message>
+    <message>
+        <source>Slow</source>
+        <translation>धीमी</translation>
+    </message>
+    <message>
+        <source>Medium</source>
+        <translation>मध्यम</translation>
+    </message>
+    <message>
+        <source>Fast</source>
+        <translation>तेज़</translation>
+    </message>
+    <message>
+        <source>%1 (%2 mm/s)</source>
+        <translation>%1 (%2 मिमी/सेकंड)</translation>
+    </message>
+    <message>
+        <source>Open a model to estimate its print cost.</source>
+        <translation>प्रिंट की लागत का अनुमान लगाने के लिए मॉडल खोलें।</translation>
+    </message>
+    <message>
+        <source>Analyzing visible parts…</source>
+        <translation>दिख रहे भागों का विश्लेषण किया जा रहा है…</translation>
+    </message>
+    <message>
+        <source>Show a part to estimate its print cost.</source>
+        <translation>प्रिंट की लागत का अनुमान लगाने के लिए कोई भाग दिखाएँ।</translation>
+    </message>
+    <message>
+        <source>A closed solid with usable volume is required.</source>
+        <translation>गणना योग्य आयतन वाली बंद ठोस आकृति चाहिए।</translation>
+    </message>
+    <message>
+        <source>Set at least one shell or a positive infill density.</source>
+        <translation>कम से कम एक शेल या शून्य से अधिक भराव घनत्व सेट करें।</translation>
+    </message>
+    <message>
+        <source>Layer height must be at most %1 mm for this nozzle.</source>
+        <translation>इस नोज़ल के लिए परत की ऊँचाई अधिकतम %1 मिमी हो सकती है।</translation>
+    </message>
+    <message>
+        <source>A print estimate is unavailable for this model.</source>
+        <translation>इस मॉडल के लिए प्रिंट का अनुमान उपलब्ध नहीं है।</translation>
+    </message>
+    <message>
+        <source>%1 – %2</source>
+        <translation>%1 – %2</translation>
+    </message>
+    <message>
+        <source>%1 g</source>
+        <translation>%1 ग्राम</translation>
+    </message>
+    <message>
+        <source>%1 min</source>
+        <translation>%1 मिनट</translation>
+    </message>
+    <message>
+        <source>%1 h</source>
+        <translation>%1 घंटे</translation>
+    </message>
+    <message>
+        <source>%1 %2</source>
+        <translation>%1 %2</translation>
+    </message>
+    <message>
+        <source>Parts overlap. The estimate may count some material twice.</source>
+        <translation>कुछ भाग एक-दूसरे पर चढ़े हैं। कुछ सामग्री दो बार गिनी जा सकती है।</translation>
+    </message>
+    <message>
+        <source>Fine or complex geometry increases the uncertainty of this estimate.</source>
+        <translation>बारीक या जटिल ज्यामिति अनुमान की अनिश्चितता बढ़ाती है।</translation>
+    </message>
+    <message>
+        <source>Enter both rates to see the cost estimate.</source>
+        <translation>अनुमानित लागत देखने के लिए दोनों दरें दर्ज करें।</translation>
+    </message>
 </context>
     <context>
         <name>apium::ui::OrientationCube</name>
