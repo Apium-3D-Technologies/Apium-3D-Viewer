@@ -12,6 +12,7 @@
 #include <QClipboard>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
@@ -37,6 +38,7 @@
 #include <QScrollBar>
 #include <QScreen>
 #include <QSlider>
+#include <QSpinBox>
 #include <QStyleFactory>
 #include <QStyleHints>
 #include <QTemporaryDir>
@@ -567,7 +569,8 @@ void exerciseCustomSlicers(QElapsedTimer timer, const QTemporaryDir &directory)
         check(fullscreen && escape, "fullscreen and Escape shortcuts exist");
         QMetaObject::invokeMethod(fullscreen, "activated", Qt::DirectConnection);
         check(window.isFullScreen() && control<QWidget>(window, "viewport").isVisible()
-                  && control<QToolButton>(window, "settingsTool").isHidden()
+                  && !control<QToolButton>(window, "settingsTool").isVisible()
+                  && !control<QToolButton>(window, "costEstimatorTool").isVisible()
                   && control<QWidget>(window, "displayTools").isHidden(),
               "F12 shows only the scene in fullscreen");
         QMetaObject::invokeMethod(escape, "activated", Qt::DirectConnection);
@@ -1481,11 +1484,12 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(settings.findChildren<QCheckBox *>().size() == qsizetype(slicers.size()) + 2,
           "settings offers only installed slicers alongside the camera and legacy switches");
     const auto combos = settings.findChildren<QComboBox *>();
-    check(combos.size() == 6, "settings controls");
+    check(combos.size() == 7, "settings controls include currency");
     auto *language = &control<QComboBox>(window, "languageSetting");
-    auto *theme = combos[1];
-    check(language == combos.front() && language->geometry().top() < theme->geometry().top(),
-          "language is the first setting");
+    auto *currency = &control<QComboBox>(window, "currencySetting");
+    auto *theme = &control<QComboBox>(window, "themeSetting");
+    check(language == combos.front() && language->y() < currency->y() && currency->y() < theme->y(),
+          "language and currency are the first settings");
     const QStringList languageCodes{QStringLiteral("en"), QStringLiteral("de"), QStringLiteral("zh_CN"),
         QStringLiteral("hi"), QStringLiteral("es"), QStringLiteral("fr"), QStringLiteral("ar"), QStringLiteral("system")};
     const QStringList settingsCaptions{QStringLiteral("Settings"), QStringLiteral("Einstellungen"), QStringLiteral("设置"),
@@ -1595,6 +1599,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
             previousField = field;
         }
         const auto &colorSetting = control<QToolButton>(window, "defaultSurfaceColorSetting");
+        check(currency->x() == language->x() && currency->size() == language->size(),
+              "currency aligns with the other appearance controls");
         if (colorSetting.x() != language->x() || colorSetting.size() != language->size())
             throw std::runtime_error(QStringLiteral("appearance controls differ: color x=%1, %2×%3; language x=%4, %5×%6")
                 .arg(colorSetting.x()).arg(colorSetting.width()).arg(colorSetting.height())
@@ -2053,6 +2059,207 @@ int main(int argc, char **argv)
             return 0;
         }
         const auto paths = fixtures(directory);
+        if (args.contains(QStringLiteral("--cost-estimator"))) {
+            QSettings().setValue(QStringLiteral("languageMode"), QStringLiteral("en"));
+            const auto calculate = [](QWidget &panel, const char *result, const QString &suffix) {
+                auto &button = control<QPushButton>(panel, "costCalculate");
+                waitFor([&] { return button.isEnabled(); }, "cost tool is ready to calculate");
+                button.click();
+                waitFor([&] { return control<QLabel>(panel, result).text().endsWith(suffix); },
+                    "calculate updates the requested cost result");
+            };
+            const auto open = [&](ViewerWindow &window) {
+                if (!native)
+                    dynamic_cast<Viewport &>(control<QWidget>(window, "viewport")).setApi(QRhiWidget::Api::Null);
+                window.show();
+                auto &tool = control<QToolButton>(window, "costEstimatorTool");
+                check(!tool.isEnabled(), "cost tool needs a model");
+                window.openFiles({paths[0], paths[1]});
+                waitFor([&] { return tool.isEnabled(); }, "cost tool available");
+                tool.click();
+                auto &panel = control<QWidget>(window, "costEstimator");
+                auto &left = control<QScrollArea>(window, "costInspector");
+                auto &right = control<QScrollArea>(window, "costInspectorB");
+                check(tool.isChecked() && left.isVisible() && right.isVisible() && left.widget() == &panel
+                    && panel.window() == &window, "cost tools use the two viewer inspectors");
+                check(control<QLabel>(panel, "costEstimateMass").text() == QStringLiteral("—"),
+                    "opening the inspector waits for Calculate");
+                calculate(panel, "costEstimateMass", QStringLiteral(" g"));
+            };
+            {
+                ViewerWindow window(timer, {});
+                open(window);
+                auto &panel = control<QWidget>(window, "costEstimator");
+                auto &right = control<QWidget>(window, "costEstimatorB");
+                auto &cost = control<QLabel>(panel, "costEstimatePrice");
+                auto &time = control<QLabel>(panel, "costEstimateTime");
+                check(cost.text() == QStringLiteral("—"), "rates are initially empty");
+                check(!panel.findChild<QLabel *>(QStringLiteral("costEstimatorModel")), "the panel omits the model name");
+                auto &nozzle = control<QComboBox>(panel, "costNozzle");
+                auto &otherNozzle = control<QComboBox>(right, "costNozzleB");
+                check(nozzle.count() == 6 && nozzle.currentData().toDouble() == 0.4,
+                    "the nozzle dropdown has six sizes and defaults to 0.4 mm");
+                nozzle.setCurrentIndex(nozzle.findData(0.6));
+                check(nozzle.currentData().toDouble() == 0.6 && otherNozzle.currentData() == nozzle.currentData(),
+                    "choosing a nozzle updates both panels");
+                nozzle.setCurrentIndex(nozzle.findData(0.4));
+                auto &shells = control<QSpinBox>(panel, "costShells");
+                auto &moreShells = control<QToolButton>(panel, "costShellIncrease");
+                auto &fewerShells = control<QToolButton>(panel, "costShellDecrease");
+                for (auto *step : {&moreShells, &fewerShells}) {
+                    const auto icon = step->icon().pixmap(step->iconSize()).toImage();
+                    QRect ink;
+                    for (int y = 0; y < icon.height(); ++y)
+                        for (int x = 0; x < icon.width(); ++x)
+                            if (qAlpha(icon.pixel(x, y)) > 0)
+                                ink |= QRect(x, y, 1, 1);
+                    check(step->text().isEmpty() && !ink.isEmpty()
+                        && std::abs(ink.left() + ink.right() + 1 - icon.width()) <= 1
+                        && std::abs(ink.top() + ink.bottom() + 1 - icon.height()) <= 1,
+                        "each shell step uses a centered icon without text");
+                }
+                moreShells.click();
+                check(shells.value() == 3, "plus increases the shell count");
+                fewerShells.click();
+                check(shells.value() == 2, "minus decreases the shell count");
+
+                auto &rate = control<QLineEdit>(panel, "costMachineRate");
+                auto &materialPrice = control<QLineEdit>(panel, "costMaterialPrice");
+                for (const auto &[name, text] : {std::pair{"costLayerHeight", "mm"}, std::pair{"costInfill", "%"}}) {
+                    auto &field = control<QDoubleSpinBox>(panel, name);
+                    const auto *unit = field.findChild<QLabel *>(Qt::FindDirectChildrenOnly);
+                    check(unit && field.suffix().isEmpty() && unit->text() == QString::fromLatin1(text)
+                        && unit->property("secondary").toBool(), "print settings use the same muted inline units as rates");
+                }
+                materialPrice.setText(QStringLiteral("38.5"));
+                rate.setText(QStringLiteral("15"));
+                check(cost.text() == QStringLiteral("—"), "rate edits wait for Calculate");
+                calculate(panel, "costEstimatePrice", QStringLiteral(" USD"));
+                for (auto *value : {&cost, &time, &control<QLabel>(panel, "costEstimateMass")})
+                    check(value->text().contains(QStringLiteral(" – ")), "each numeric range has spaces around its dash");
+                settle();
+                const auto edge = [&](QWidget &field) { return field.mapTo(&panel, QPoint(field.width(), 0)).x(); };
+                const auto left = [&](QWidget &field) { return field.mapTo(&panel, QPoint()).x(); };
+                auto &support = control<QCheckBox>(panel, "costSupport");
+                check(materialPrice.width() == rate.width() && shells.width() < rate.width()
+                    && edge(materialPrice) == edge(rate) && edge(moreShells) == edge(rate)
+                    && edge(support) == edge(rate) && edge(nozzle) == edge(rate)
+                    && left(shells) == left(rate) && left(nozzle) == left(rate)
+                    && edge(control<QComboBox>(panel, "costMaterial")) == edge(rate),
+                    "the shell field and nozzle dropdown align with the other inputs");
+                auto &material = control<QComboBox>(panel, "costMaterial");
+                check(support.mapTo(&panel, QPoint()).y() >= material.mapTo(&panel, QPoint(0, material.height())).y()
+                    && support.mapTo(&panel, QPoint(0, support.height())).y() <= materialPrice.mapTo(&panel, QPoint()).y(),
+                    "Support follows the material setting and precedes the rate inputs");
+                const auto previousCost = cost.text();
+                const auto previousTime = time.text();
+                auto &otherInfill = control<QDoubleSpinBox>(right, "costInfillB");
+                const double previousInfill = otherInfill.value();
+                otherInfill.setValue(100);
+                check(cost.text() == QStringLiteral("—") && time.text() == QStringLiteral("—")
+                    && control<QLabel>(panel, "costEstimateMass").text() == QStringLiteral("—"),
+                    "changing inputs clears all results immediately");
+                otherInfill.setValue(previousInfill);
+                check(cost.text() == QStringLiteral("—"), "reverting an input does not restore a cleared result");
+                otherInfill.setValue(100);
+                control<QDoubleSpinBox>(right, "costLayerHeightB").setValue(0.10);
+                check(control<QDoubleSpinBox>(panel, "costInfill").value() == 100
+                    && control<QLineEdit>(right, "costMachineRateB").text() == QStringLiteral("15"),
+                    "both inspectors share rates and printing settings");
+                auto &calculateButton = control<QPushButton>(panel, "costCalculate");
+                check(calculateButton.isEnabled() && calculateButton.toolTip().isEmpty()
+                    && !panel.findChild<QLabel *>(QStringLiteral("costEstimatorStatus")),
+                    "the Calculate button has no visible status label or ready prompt");
+                settle();
+                auto &inspector = control<QScrollArea>(window, "costInspector");
+                const auto before = inspector.geometry();
+                struct PanelLayoutEvents : QObject {
+                    bool changed = false;
+                    bool eventFilter(QObject *, QEvent *event) override
+                    {
+                        changed |= event->type() == QEvent::Resize || event->type() == QEvent::Move
+                            || event->type() == QEvent::Hide;
+                        return false;
+                    }
+                } layoutEvents;
+                inspector.installEventFilter(&layoutEvents);
+                panel.installEventFilter(&layoutEvents);
+                calculateButton.click();
+                check(calculateButton.isEnabled() && cost.text() == QStringLiteral("—"),
+                    "a calculation leaves the displayed panel intact until new values are ready");
+                waitFor([&] { return cost.text().endsWith(QStringLiteral(" USD"))
+                    && cost.text() != previousCost && time.text() != previousTime; },
+                    "the recalculation publishes new values");
+                settle();
+                check(!layoutEvents.changed && inspector.geometry() == before,
+                    "calculating and publishing the result leaves the panel geometry unchanged");
+                check(cost.text() != previousCost && time.text() != previousTime, "Calculate uses the new print settings");
+                if (const auto capture = qEnvironmentVariable("APIUM_TEST_COST_CAPTURE"); !capture.isEmpty()) {
+                    window.resize(1240, 900);
+                    QApplication::processEvents();
+                    check(window.grab().save(capture), "capture the print cost inspectors");
+                }
+                auto &tree = control<QTreeWidget>(window, "partTreeA");
+                tree.setCurrentItem(tree.topLevelItem(0));
+                const auto toggle = [&] {
+                    QKeyEvent key(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier);
+                    QApplication::sendEvent(&tree, &key);
+                };
+                toggle();
+                waitFor([&] {
+                    return !calculateButton.isEnabled() && calculateButton.toolTip().startsWith(QStringLiteral("Show a part"));
+                }, "hidden part clears the estimate");
+                toggle();
+                calculate(panel, "costEstimatePrice", QStringLiteral(" USD"));
+                waitFor([&] {
+                    return control<QPushButton>(right, "costCalculateB").toolTip().startsWith(QStringLiteral("A closed solid"));
+                }, "the right inspector independently handles the open mesh");
+                check(control<QLabel>(right, "costEstimatePriceB").text() == QStringLiteral("—"),
+                    "no stale price for an open mesh");
+
+                auto &tool = control<QToolButton>(window, "costEstimatorTool");
+                auto &settings = control<QToolButton>(window, "settingsTool");
+                auto &language = control<QComboBox>(window, "languageSetting");
+                auto &currency = control<QComboBox>(window, "currencySetting");
+                settings.click();
+                check(!tool.isChecked() && !panel.isVisible() && currency.isVisible(), "Settings replaces the tool inspectors");
+                language.setCurrentIndex(language.findData(QStringLiteral("de")));
+                check(currency.currentIndex() == 0 && currency.currentText().contains(QStringLiteral("EUR")),
+                    "German changes automatic currency to EUR");
+                control<QToolButton>(window, "settingsClose").click();
+                tool.click();
+                check(control<QLineEdit>(panel, "costMaterialPrice").text() == QStringLiteral("38,50"),
+                    "locale changes preserve and reformat the numeric rate");
+                calculate(panel, "costEstimatePrice", QStringLiteral(" EUR"));
+                settings.click();
+                currency.setCurrentIndex(currency.findData(QStringLiteral("CHF")));
+                language.setCurrentIndex(language.findData(QStringLiteral("en")));
+                check(currency.currentData().toString() == QStringLiteral("CHF"), "manual currency survives language changes");
+                control<QToolButton>(window, "settingsClose").click();
+                tool.click();
+                calculate(panel, "costEstimatePrice", QStringLiteral(" CHF"));
+                control<QToolButton>(window, "statsTool").click();
+                check(!tool.isChecked() && !panel.isVisible(), "opening another tool closes the cost inspectors");
+            }
+            ViewerWindow restarted(timer, {});
+            open(restarted);
+            auto &panel = control<QWidget>(restarted, "costEstimator");
+            check(control<QLineEdit>(panel, "costMachineRate").text() == QStringLiteral("15.00")
+                && control<QDoubleSpinBox>(panel, "costInfill").value() == 100
+                && control<QLabel>(panel, "costEstimatePrice").text().endsWith(QStringLiteral(" CHF")),
+                "saved inputs and manual currency are restored");
+            control<QToolButton>(restarted, "settingsTool").click();
+            auto &currency = control<QComboBox>(restarted, "currencySetting");
+            currency.setCurrentIndex(0);
+            check(currency.currentText().contains(QStringLiteral("USD")), "manual currency can be reset to automatic");
+            control<QToolButton>(restarted, "settingsClose").click();
+            control<QToolButton>(restarted, "costEstimatorTool").click();
+            calculate(panel, "costEstimatePrice", QStringLiteral(" USD"));
+            control<QToolButton>(restarted, "compareTool").click();
+            check(panel.isVisible() && !control<QScrollArea>(restarted, "costInspectorB").isVisible(),
+                "single-pane view keeps only its own cost inspector");
+            return 0;
+        }
         if (args.contains(QStringLiteral("--background-stats"))) {
             QSettings().setValue(QStringLiteral("languageMode"), QStringLiteral("en"));
             QSettings().setValue(QStringLiteral("resolution"), 4);

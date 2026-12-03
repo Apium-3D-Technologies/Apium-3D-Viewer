@@ -28,6 +28,7 @@ class QTreeWidgetItem;
 namespace apium {
 
 namespace ui { class OrientationCube; class Dimension; }
+class CostEstimatorPanel;
 
 class ViewerWindow final : public QMainWindow {
     Q_OBJECT
@@ -51,7 +52,7 @@ protected:
     bool eventFilter(QObject *, QEvent *) override;
 
 private:
-    enum class Panel { None, Section, Measure, Stats };
+    enum class Panel { None, Section, Measure, Stats, CostEstimator };
     enum class Pick { None, Section, Align, Measure, Model };
     // The values are stored in settings independently of the dropdown order.
     enum class Resolution { Adaptive = 0, Medium = 1, High = 2, Low = 3, ExtraHigh = 4 };
@@ -142,6 +143,7 @@ private:
     ui::Colors colors_ = ui::dark;
     QColor defaultSurfaceColor_ = ui::accent;
     QString language_ = QStringLiteral("en"), defaultUnit_;
+    QString currencyMode_, languageCurrency_ = QStringLiteral("USD");
 
     QWidget *stage_ = nullptr, *divider_ = nullptr;
     QFrame *toolbar_ = nullptr;
@@ -152,7 +154,9 @@ private:
     QToolButton *unit_ = nullptr;
     QLabel *notice_ = nullptr;
     QTimer noticeTimer_, overlayLayoutTimer_;
-    std::array<QToolButton *, 7> tools_{};
+    std::array<QToolButton *, 8> tools_{};
+    std::array<QScrollArea *, 2> costInspectors_{};
+    std::array<CostEstimatorPanel *, 2> costPanels_{};
     std::array<QToolButton *, 3> displayModes_{};
     QToolButton *slicerOverflow_ = nullptr;
     std::vector<SlicerApplication> slicers_;
@@ -176,10 +180,10 @@ private:
     std::array<QLabel *, 4> settingsCardTitles_{};
     int settingsColumns_ = 0;
     QLabel *noInstalledSlicers_ = nullptr;
-    std::array<QLabel *, 11> settingLabels_{};
+    std::array<QLabel *, 12> settingLabels_{};
     std::array<QLabel *, 2> spaceMouseValues_{};
     QComboBox *theme_ = nullptr, *locale_ = nullptr, *defaultDisplayControl_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;
-    QComboBox *decimals_ = nullptr;
+    QComboBox *decimals_ = nullptr, *currency_ = nullptr;
     QCheckBox *linked_ = nullptr;
     QCheckBox *legacySpaceMouse_ = nullptr;
     QSlider *spaceMouseRotation_ = nullptr, *spaceMouseZoom_ = nullptr;
@@ -246,6 +250,7 @@ private:
     void styleUi();
     void layoutOverlays();
     void refreshUi();
+    void refreshCurrency();
     void refreshDimensions();
     void refreshStats(int side);
     void setPanel(Panel panel);

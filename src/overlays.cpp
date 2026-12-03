@@ -235,6 +235,14 @@ void drawIcon(QPainter &p, Icon shape)
         line(12,15,12,3);
         poly({{7,8},{12,3},{17,8}});
         break;
+    case Icon::Calculator:
+        rect(5,2,14,20);
+        rect(8,5,8,4);
+        for (const int y : {13, 17}) {
+            line(8,y,10,y);
+            line(14,y,16,y);
+        }
+        break;
     case Icon::Copy:
         rect(8,7,12,14);
         poly({{5,17},{4,17},{4,3},{16,3},{16,4}});

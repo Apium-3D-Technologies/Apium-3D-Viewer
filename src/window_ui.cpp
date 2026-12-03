@@ -1,4 +1,5 @@
 #include "window.hpp"
+#include "cost_estimator_panel.hpp"
 #include "overlays.hpp"
 #include "file_associations.hpp"
 
@@ -401,7 +402,8 @@ void ViewerWindow::buildOverlays()
     auto *toolsLayout = new QHBoxLayout(toolbar_);
     toolsLayout->setContentsMargins(5, 5, 5, 5);
     toolsLayout->setSpacing(4);
-    constexpr std::array names{"settingsTool", "sectionTool", "compareTool", "statsTool", "measureTool", "alignTool", "exportTool"};
+    constexpr std::array names{"settingsTool", "sectionTool", "compareTool", "statsTool", "measureTool",
+                               "alignTool", "exportTool", "costEstimatorTool"};
     for (std::size_t i = 0; i < tools_.size(); ++i) {
         tools_[i] = button(toolbar_, names[i], true);
         tools_[i]->setIconSize(toolbarIconSize);
@@ -420,6 +422,7 @@ void ViewerWindow::buildOverlays()
     });
 
     connect(tools_[6], &QToolButton::clicked, this, [this] { requestModelAction({}); });
+    connect(tools_[7], &QToolButton::clicked, this, [this](bool on) { setPanel(on ? Panel::CostEstimator : Panel::None); });
     slicers_ = installedSlicers();
     for (const auto &path : settings_.value(QStringLiteral("customSlicers")).toStringList()) {
         if (!QDir::isAbsolutePath(path))
@@ -594,9 +597,13 @@ void ViewerWindow::buildOverlays()
     modelSettingsLayout_->addWidget(associationsField, 1);
     connect(fileAssociationsButton_, &QToolButton::clicked, this, &ViewerWindow::showFileAssociations);
     theme_ = new OverlayComboBox;
+    theme_->setObjectName(QStringLiteral("themeSetting"));
     locale_ = new OverlayComboBox;
     locale_->setObjectName(QStringLiteral("languageSetting"));
     locale_->setIconSize(QSize(16, 16));
+    currency_ = new OverlayComboBox;
+    currency_->setObjectName(QStringLiteral("currencySetting"));
+    currencyMode_ = settings_.value(QStringLiteral("currencyMode")).toString();
     defaultDisplayControl_ = new OverlayComboBox;
     defaultDisplayControl_->setObjectName(QStringLiteral("defaultDisplaySetting"));
     assumedUnit_ = new OverlayComboBox;
@@ -632,10 +639,10 @@ void ViewerWindow::buildOverlays()
     surfaceColorSetting_->setIcon(colorSwatch(defaultSurfaceColor_));
     surfaceColorSetting_->setText(defaultSurfaceColor_.name().toUpper());
     connect(surfaceColorSetting_, &QToolButton::clicked, this, &ViewerWindow::chooseSurfaceColor);
-    const std::array<QWidget *, 11> settingControls{
-        locale_, theme_, defaultDisplayControl_, surfaceColorSetting_, assumedUnit_, resolutionControl_, decimals_, linked_,
+    const std::array<QWidget *, 12> settingControls{
+        locale_, currency_, theme_, defaultDisplayControl_, surfaceColorSetting_, assumedUnit_, resolutionControl_, decimals_, linked_,
         spaceMouseRotation_, spaceMouseZoom_, legacySpaceMouse_};
-    constexpr std::array cardFor{0, 0, 0, 0, 2, 0, 2, 2, 1, 1, 1};
+    constexpr std::array cardFor{0, 0, 0, 0, 0, 2, 0, 2, 2, 1, 1, 1};
     std::array<int, 2> nextRow{1, 1};
     for (std::size_t i = 0; i < settingControls.size(); ++i) {
         auto *control = settingControls[i];
@@ -746,6 +753,13 @@ void ViewerWindow::buildOverlays()
             settings_.setValue(QStringLiteral("languageMode"), mode);
             setLanguage(mode);
         }
+    });
+    connect(currency_, &QComboBox::currentIndexChanged, this, [this](int at) {
+        if (at < 0)
+            return;
+        currencyMode_ = currency_->itemData(at).toString();
+        settings_.setValue(QStringLiteral("currencyMode"), currencyMode_);
+        refreshCurrency();
     });
     connect(defaultDisplayControl_, &QComboBox::currentIndexChanged, this, [this](int at) {
         if (!syncingUi_ && at >= 0) {
@@ -1054,6 +1068,19 @@ void ViewerWindow::buildOverlays()
     }
 
 
+    for (int side : {0, 1}) {
+        auto *scroll = costInspectors_[side] = makeInspector(side ? "costInspectorB" : "costInspector");
+        scroll->setWidgetResizable(false);
+        auto *panel = costPanels_[side] = new CostEstimatorPanel(settings_, side, scroll);
+        panel->installEventFilter(this);
+        scroll->setWidget(panel);
+        panel->setAutoFillBackground(false);
+        scroll->hide();
+        connect(panel, &CostEstimatorPanel::inputsChanged, this, [this, side] {
+            costPanels_[1 - side]->syncInputsFrom(*costPanels_[side]);
+        });
+    }
+
     for (int side = 0; side < 2; ++side) {
         auto &pane = panes_[side];
         const auto id = QString(QChar('A' + side));
@@ -1361,9 +1388,10 @@ void ViewerWindow::translateUi()
     if (!notice_)
         return;
     const auto names = std::array{tr("Settings"), tr("Section"), tr("Compare"), tr("Stats"),
-                                  tr("Measure"), tr("Align view"), tr("Export")};
+                                  tr("Measure"), tr("Align view"), tr("Export"), tr("Print cost")};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         caption(tools_[i], names[i]);
+    refreshCurrency();
     translateSlicerControls();
     caption(slicerOverflow_, tr("More slicers"));
     settingsTitle_->setText(names[0]);
@@ -1375,7 +1403,7 @@ void ViewerWindow::translateUi()
     fileAssociationsLabel_->setText(tr("File associations"));
     caption(fileAssociationsButton_, tr("Manage file associations"));
     fileAssociationsButton_->setText(tr("Manage"));
-    const auto settings = std::array{tr("Language"), tr("Theme"), tr("Default Display"), tr("Default surface color"), tr("Default unit"),
+    const auto settings = std::array{tr("Language"), tr("Currency"), tr("Theme"), tr("Default Display"), tr("Default surface color"), tr("Default unit"),
                                      tr("Resolution"), tr("Decimal places"), tr("Link cameras"),
                                      tr("Rotation speed"), tr("Zoom speed"), tr("Legacy mode")};
     for (std::size_t i = 0; i < settings.size(); ++i) {
@@ -1463,6 +1491,32 @@ void ViewerWindow::translateUi()
     refreshDimensions();
 }
 
+void ViewerWindow::refreshCurrency()
+{
+    QStringList currencies{QStringLiteral("AED"), QStringLiteral("AUD"), QStringLiteral("BRL"),
+        QStringLiteral("CAD"), QStringLiteral("CHF"), QStringLiteral("CLP"), QStringLiteral("CNY"),
+        QStringLiteral("CZK"), QStringLiteral("DKK"), QStringLiteral("EGP"), QStringLiteral("EUR"),
+        QStringLiteral("GBP"), QStringLiteral("HKD"), QStringLiteral("HUF"), QStringLiteral("IDR"),
+        QStringLiteral("INR"), QStringLiteral("JPY"), QStringLiteral("KRW"), QStringLiteral("MXN"),
+        QStringLiteral("NOK"), QStringLiteral("NZD"), QStringLiteral("PLN"), QStringLiteral("SAR"),
+        QStringLiteral("SEK"), QStringLiteral("SGD"), QStringLiteral("THB"), QStringLiteral("TRY"),
+        QStringLiteral("TWD"), QStringLiteral("USD"), QStringLiteral("VND"), QStringLiteral("ZAR")};
+    currencies.append(languageCurrency_);
+    if (currencyMode_.size() == 3 && std::ranges::all_of(currencyMode_, [](QChar c) { return c >= 'A' && c <= 'Z'; }))
+        currencies.append(currencyMode_);
+    currencies.removeDuplicates();
+    currencies.sort();
+    const QSignalBlocker blocker(currency_);
+    currency_->clear();
+    currency_->addItem(tr("Automatic (%1)").arg(languageCurrency_), QString{});
+    for (const auto &code : currencies)
+        currency_->addItem(code, code);
+    currency_->setCurrentIndex(std::max(0, currency_->findData(currencyMode_)));
+    const auto manual = currency_->currentData().toString();
+    for (auto *panel : costPanels_)
+        panel->retranslate(manual.isEmpty() ? languageCurrency_ : manual);
+}
+
 void ViewerWindow::styleUi()
 {
     QPalette palette;
@@ -1513,6 +1567,20 @@ void ViewerWindow::styleUi()
         QLabel[slicerLogo="true"] { background: %1; border: 1px solid %2; border-radius: 7px; }
         QLabel[statsHeading="true"] { color: %8; font-weight: 600; padding: 6px 0 4px;
                                       border-bottom: 1px solid %2; }
+        QFrame[costResults="true"] { background: %6; border: 1px solid %2; border-radius: 8px; }
+        QLabel[costPrimary="true"] { font-size: 15pt; font-weight: 600; }
+        QAbstractSpinBox[costField="true"], QLineEdit[costField="true"] {
+            color: %3; background: %6; border: 1px solid %2; border-radius: 7px; padding: 4px 7px;
+        }
+        QAbstractSpinBox[costField="true"]:focus, QLineEdit[costField="true"]:focus { border-color: %8; }
+        QToolButton[costChoice="true"] { background: %6; border: 1px solid %2; padding: 3px 4px; }
+        QToolButton[costChoice="true"]:hover:enabled, QToolButton[costChoice="true"]:focus { border-color: %4; }
+        QToolButton[costChoice="true"]:checked { background: %5; border-color: %8; font-weight: 600; }
+        QPushButton[costAction="true"] { color: white; background: %8; border: 1px solid %8;
+            border-radius: 7px; padding: 6px 12px; font-weight: 600; }
+        QPushButton[costAction="true"]:hover, QPushButton[costAction="true"]:focus { border-color: %3; }
+        QPushButton[costAction="true"]:pressed { background: %7; }
+        QPushButton[costAction="true"]:disabled { color: %4; background: %6; border-color: %2; }
         QLabel#notice { padding: 5px 10px; }
         QLabel#overlayTooltip { background: %1; border: 1px solid %2; border-radius: 7px; padding: 4px 8px; }
         QToolButton { color: %3; background: transparent; border: 1px solid transparent;
@@ -1546,7 +1614,7 @@ void ViewerWindow::styleUi()
     )").arg(colors_.panel.name(), colors_.border.name(), colors_.text.name(), colors_.secondary.name(),
            colors_.selection.name(), colors_.scene.name(), colors_.active.name(), ui::accent.name()));
     constexpr std::array shapes{ui::Icon::Settings, ui::Icon::Section, ui::Icon::Compare, ui::Icon::Stats,
-                                ui::Icon::Measure, ui::Icon::Align, ui::Icon::Export};
+                                ui::Icon::Measure, ui::Icon::Align, ui::Icon::Export, ui::Icon::Calculator};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         tools_[i]->setIcon(ui::icon(shapes[i], colors_, toolbarIconSize.width(), tools_[i]->isCheckable()));
     const auto globe = ui::icon(ui::Icon::Globe, colors_, locale_->iconSize().width());
@@ -1568,6 +1636,8 @@ void ViewerWindow::styleUi()
         ui.finish->setIcon(ui::icon(ui::Icon::Check, colors_));
     }
     settingsClose_->setIcon(clear);
+    for (auto *panel : costPanels_)
+        panel->setColors(colors_);
     const auto copy = ui::icon(ui::Icon::Copy, colors_);
     for (auto &stats : statsUi_)
         for (auto &row : stats.rows)
@@ -1665,6 +1735,7 @@ void ViewerWindow::layoutOverlays()
     const int cubeSize = size.height() < 480 ? 100 : 122;
     cube_->setGeometry(size.width() - cubeSize - margin, size.height() - cubeSize - margin, cubeSize, cubeSize);
     constexpr int measureWidth = 280;
+    constexpr int costWidth = 300;
     const auto measureLeft = [&](const QRect &bounds, int width, int maxWidth, int top) {
         const int right = bounds.right() + 1 - margin;
         const int left = right - width;
@@ -1810,6 +1881,12 @@ void ViewerWindow::layoutOverlays()
     } else if (panel_ == Panel::Section) {
         for (int side = 0; side < paneCount; ++side)
             placeInspector(sectionUi_[side].inspector, view_->paneRect(side), paneWidth(side), paneTop[side]);
+    } else if (panel_ == Panel::CostEstimator) {
+        for (int side = 0; side < paneCount; ++side) {
+            const auto rect = view_->paneRect(side);
+            const int width = std::max(paneWidth(side), std::min(rect.width() - 2 * margin, 230));
+            placeInspector(costInspectors_[side], rect, width, paneTop[side], costWidth);
+        }
     }
     if (settingsOpen_) {
         settingsBackdrop_->setGeometry(stage_->rect());
@@ -1835,8 +1912,8 @@ void ViewerWindow::layoutOverlays()
             settingsCards_[2]->updateGeometry();
             settingsColumns_ = columns;
         }
-        const std::array<QWidget *, 5> appearanceControls{
-            locale_, theme_, defaultDisplayControl_, resolutionControl_, surfaceColorSetting_};
+        const std::array<QWidget *, 6> appearanceControls{
+            locale_, currency_, theme_, defaultDisplayControl_, resolutionControl_, surfaceColorSetting_};
         int appearanceHeight = settingRowHeight;
         for (const auto *control : appearanceControls)
             appearanceHeight = std::max(appearanceHeight, control->sizeHint().height());
@@ -1874,7 +1951,8 @@ void ViewerWindow::layoutOverlays()
 
         int usableRight = right;
         const auto *overlay = panel_ == Panel::Stats ? statsUi_[side].inspector
-            : panel_ == Panel::Measure ? measureUi_[side].inspector : sectionUi_[side].inspector;
+            : panel_ == Panel::Measure ? measureUi_[side].inspector
+            : panel_ == Panel::CostEstimator ? costInspectors_[side] : sectionUi_[side].inspector;
         if (panel_ != Panel::None && overlay->geometry().intersects(rect))
             usableRight = std::min(usableRight, overlay->x() - margin);
         int partsBottom = bottom;
@@ -1919,6 +1997,8 @@ void ViewerWindow::layoutOverlays()
         stats.inspector->raise();
     for (auto &measure : measureUi_)
         measure.inspector->raise();
+    for (auto *inspector : costInspectors_)
+        inspector->raise();
     displayTools_->raise();
     unit_->raise();
     cube_->raise();
@@ -1943,7 +2023,8 @@ void ViewerWindow::refreshUi()
     syncingUi_ = true;
     const bool exportPending = pendingModelAction_ && pendingModelAction_->slicerId.isEmpty();
     const std::array checked{settingsOpen_, panel_ == Panel::Section, split_, panel_ == Panel::Stats,
-                             panel_ == Panel::Measure, pick_ == Pick::Align, exportPending};
+                             panel_ == Panel::Measure, pick_ == Pick::Align, exportPending,
+                             panel_ == Panel::CostEstimator};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         tools_[i]->setChecked(checked[i]);
     const auto modelReady = [this](int pane) {
@@ -1953,6 +2034,7 @@ void ViewerWindow::refreshUi()
         tools_[index]->setEnabled(hasModel);
     tools_[5]->setEnabled(pick_ == Pick::Align || modelReady(0) || (split_ && modelReady(1)));
     tools_[6]->setEnabled(exportPending || canUseModel(0, {}) || (split_ && canUseModel(1, {})));
+    tools_[7]->setEnabled(checked[7] || modelReady(0) || (split_ && modelReady(1)));
     for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
         const ModelAction action{slicers_[i].id};
         const bool pending = pendingModelAction_ && pendingModelAction_->slicerId == action.slicerId;
@@ -2019,6 +2101,17 @@ void ViewerWindow::refreshUi()
         if (show && panel_ == Panel::Stats)
             refreshStats(i);
         statsUi_[i].inspector->setVisible(show && panel_ == Panel::Stats);
+        const bool showCost = show && panel_ == Panel::CostEstimator;
+        auto *cost = costPanels_[i];
+        if (showCost) {
+            const auto scene = model.refinement ? model.refinement : model.scene;
+            const auto scale = scene && scene->unit.isEmpty() ? unitToMillimeters(effectiveUnit(i)) : 1.0;
+            const bool pending = model.loading || (scene && (!model.stats || (model.preview && !model.refinement)));
+            cost->setModel(scene, model.visibility, scale,
+                model.stats ? model.stats->volume : std::nullopt, pending);
+        }
+        cost->setActive(showCost);
+        costInspectors_[i]->setVisible(showCost);
         pane.parts->setVisible(show && model.scene && model.scene->parts);
         pane.parts->setEnabled(!model.loading);
         const bool loadingVisible = model.loading && model.pendingLoadClock.elapsed() >= 250;
@@ -2154,6 +2247,9 @@ void ViewerWindow::setPanel(Panel panel)
         if (panel == Panel::Measure)
             for (auto &ui : measureUi_)
                 ui.inspector->verticalScrollBar()->setValue(0);
+        if (panel == Panel::CostEstimator)
+            for (auto *inspector : costInspectors_)
+                inspector->verticalScrollBar()->setValue(0);
         if (panel == Panel::Stats) {
             for (int side = 0; side < (split_ ? 2 : 1); ++side) {
                 statsUi_[side].inspector->verticalScrollBar()->setValue(0);
@@ -2537,7 +2633,8 @@ bool ViewerWindow::eventFilter(QObject *watched, QEvent *event)
         && (watched == sectionUi_[0].inspector->widget() || watched == sectionUi_[1].inspector->widget()
             || watched == statsUi_[0].inspector->widget()
             || watched == statsUi_[1].inspector->widget() || watched == settingsOverlay_->widget()
-            || watched == measureUi_[0].inspector->widget() || watched == measureUi_[1].inspector->widget())
+            || watched == measureUi_[0].inspector->widget() || watched == measureUi_[1].inspector->widget()
+            || watched == costPanels_[0] || watched == costPanels_[1])
         && static_cast<QWidget *>(watched)->isVisible() && !overlayLayoutTimer_.isActive())
         overlayLayoutTimer_.start();
     if (panel_ == Panel::Section && event->type() == QEvent::MouseButtonPress)

@@ -296,6 +296,12 @@ void ViewerWindow::setLanguage(const QString &mode)
     const bool followSystem = mode == QStringLiteral("system");
     const auto code = matchingLanguage(followSystem ? QLocale::system().uiLanguages() : QStringList{mode});
     language_ = followSystem ? mode : code;
+    const QLocale locale(code);
+    const QLocale system = QLocale::system();
+    const bool useSystemRegion = followSystem && locale.language() == system.language() && locale.script() == system.script();
+    languageCurrency_ = (useSystemRegion ? system : locale).currencySymbol(QLocale::CurrencyIsoCode);
+    if (languageCurrency_.isEmpty())
+        languageCurrency_ = QStringLiteral("USD");
     qApp->removeTranslator(&translator_);
     qApp->removeTranslator(&qtTranslator_);
     if (code != QStringLiteral("en")) {
@@ -305,7 +311,6 @@ void ViewerWindow::setLanguage(const QString &mode)
                                QLibraryInfo::path(QLibraryInfo::TranslationsPath)))
             qApp->installTranslator(&qtTranslator_);
     }
-    const QLocale locale(code);
     QLocale::setDefault(locale);
     qApp->setLayoutDirection(locale.textDirection());
     translateUi();

@@ -41,8 +41,9 @@ target_link_libraries(apium_model PUBLIC Qt6::Gui PRIVATE lib3mf::lib3mf fast-ob
     TKDESTEP TKDEIGES TKDESTL TKXCAF TKMesh TKGeomAlgo TKTopAlgo TKBRep TKBO TKGeomBase TKMath TKernel)
 
 add_library(apium_viewer STATIC
-    src/window.cpp src/window_ui.cpp src/overlays.cpp src/viewport.cpp src/spacemouse.cpp src/slicer.cpp)
-target_link_libraries(apium_viewer PUBLIC apium_model Qt6::Widgets PRIVATE Qt6::GuiPrivate)
+    src/window.cpp src/window_ui.cpp src/overlays.cpp src/viewport.cpp src/spacemouse.cpp src/slicer.cpp
+    src/cost_estimator_panel.cpp)
+target_link_libraries(apium_viewer PUBLIC apium_model Qt6::Widgets PRIVATE Qt6::GuiPrivate Qt6::Svg)
 if(WIN32)
     target_sources(apium_viewer PRIVATE src/file_associations.cpp)
     target_link_libraries(apium_viewer PRIVATE Advapi32 Ole32 Shell32 Uuid)
@@ -133,6 +134,9 @@ qt_add_resources(apium-3d-viewer viewer_fonts
 qt_add_resources(apium_viewer slicer_icons
     PREFIX "/icons" BASE "resources/icons"
     FILES resources/icons/slicer.png resources/icons/slicer-dev.png)
+qt_add_resources(apium_viewer cost_icons
+    PREFIX "/icons" BASE "resources/icons"
+    FILES resources/icons/shell-minus.svg resources/icons/shell-plus.svg)
 qt_add_translations(apium_viewer
     TS_FILES resources/translation/apium_de.ts resources/translation/apium_zh_CN.ts
              resources/translation/apium_hi.ts resources/translation/apium_es.ts
@@ -162,10 +166,12 @@ if(BUILD_TESTING)
     add_test(NAME viewer-custom-slicers COMMAND apium-viewer-tests -platform minimal --custom-slicers)
     add_test(NAME viewer-file-associations COMMAND apium-viewer-tests -platform minimal --file-associations)
     add_test(NAME viewer-background-stats COMMAND apium-viewer-tests -platform minimal --background-stats)
+    add_test(NAME viewer-cost-estimator COMMAND apium-viewer-tests -platform minimal --cost-estimator)
     if(WIN32 AND TARGET Qt6::QMinimalIntegrationPlugin)
         get_target_property(qminimal_type Qt6::QMinimalIntegrationPlugin TYPE)
         if(qminimal_type STREQUAL "MODULE_LIBRARY")
-            set_tests_properties(viewer viewer-surface viewer-resolution viewer-custom-slicers viewer-file-associations viewer-background-stats PROPERTIES
+            set_tests_properties(viewer viewer-surface viewer-resolution viewer-custom-slicers viewer-file-associations
+                viewer-background-stats viewer-cost-estimator PROPERTIES
                 ENVIRONMENT "QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QMinimalIntegrationPlugin>")
         endif()
     endif()
