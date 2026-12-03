@@ -567,6 +567,12 @@ void importerTests()
                             QByteArray::fromStdString(roundStream.str()), &preview);
     check(preview.scene && round.scene && !round.preview && round.scene->triangles > preview.scene->triangles,
           "STEP cylinder is refined after the preview");
+    const auto roundStats = statistics(*round.scene);
+    check(roundStats.volume && std::abs(*roundStats.volume - 16000 * std::numbers::pi) < 0.05
+              && std::abs(roundStats.area - 2400 * std::numbers::pi) < 0.05
+              && close(roundStats.bounds.low.x(), -20) && close(roundStats.bounds.high.x(), 20)
+              && close(roundStats.bounds.low.z(), 0) && close(roundStats.bounds.high.z(), 40),
+          "parallel analytic statistics retain cylinder area, volume, and tight bounds");
     const auto &roundMesh = round.scene->meshes.front();
     float maxChordError = 0;
     for (std::size_t i = 0; i < roundMesh.triangles.size(); i += 3) {
@@ -617,6 +623,18 @@ void importerTests()
     check(bounds.valid && close(bounds.low.x(), 5) && close(visible.area, 52)
           && visible.volume && close(*visible.volume, 24) && visible.cad
           && visible.cad->solids == 1 && visible.cad->faces == 6, "visibility filters bounds and exact stats");
+    const auto full = statistics(*preview.scene);
+    const InstanceMask allInstances{1, 1}, noInstances{0, 0};
+    const auto refinedStats = statistics(*nested.scene, &allInstances);
+    const auto hiddenStats = statistics(*nested.scene, &noInstances);
+    const auto visibleAgain = statistics(*preview.scene, &onlySecond);
+    check(full.cad && full.cad->solids == 2 && full.cad->faces == 12
+              && full.volume && close(*full.volume, 48) && close(full.area, 104)
+              && close(refinedStats.area, full.area) && close(refinedStats.bounds.high.x(), 7)
+              && hiddenStats.cad && hiddenStats.cad->faces == 0 && !hiddenStats.bounds.valid
+              && !hiddenStats.volume && close(visibleAgain.bounds.low.x(), 5)
+              && close(visibleAgain.area, visible.area),
+          "cached CAD statistics preserve occurrences, visibility, and preview/refinement bounds");
     check(!pickFace(*nested.scene, {1,1,5}, {0,0,-1}, {}, &onlySecond)
           && pickFace(*nested.scene, {6,1,5}, {0,0,-1}, {}, &onlySecond), "visibility filters picking");
     check(section(*nested.scene, {{1,0,0},{1,0,0}}, &onlySecond).empty()

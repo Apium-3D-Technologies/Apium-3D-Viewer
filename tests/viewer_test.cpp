@@ -61,11 +61,11 @@ void check(bool condition, const char *description)
         throw std::runtime_error(description);
 }
 
-void waitFor(const std::function<bool()> &predicate, const char *description)
+void waitFor(const std::function<bool()> &predicate, const char *description, int timeoutMs = 5000)
 {
     QElapsedTimer clock;
     clock.start();
-    while (!predicate() && clock.elapsed() < 5000) {
+    while (!predicate() && clock.elapsed() < timeoutMs) {
         QApplication::processEvents();
         QThread::msleep(3);
     }
@@ -1980,6 +1980,35 @@ int main(int argc, char **argv)
             control<QToolButton>(window, "fileAssociationsButton").click();
             return 0;
         }
+        const auto loadPerformance = args.indexOf(QStringLiteral("--load-performance"));
+        if (loadPerformance >= 0) {
+            check(loadPerformance + 1 < args.size(), "provide a model path");
+            QSettings().setValue(QStringLiteral("languageMode"), QStringLiteral("en"));
+            QSettings().setValue(QStringLiteral("resolution"), args.contains(QStringLiteral("--high")) ? 2 : 0);
+            ViewerWindow window(timer, {});
+            auto &viewport = dynamic_cast<Viewport &>(control<QWidget>(window, "viewport"));
+            if (!native)
+                viewport.setApi(QRhiWidget::Api::Null);
+            QElapsedTimer load;
+            bool presented = false;
+            QObject::connect(&window, &ViewerWindow::modelFramePresented, &window,
+                [&](int, const QString &) {
+                    if (!presented) {
+                        std::cout << "first_frame_ms=" << load.elapsed() << std::endl;
+                        presented = true;
+                    }
+                });
+            window.show();
+            load.start();
+            window.openFiles({args.at(loadPerformance + 1)});
+            waitFor([&] { return presented; }, "first model frame", 60000);
+            waitFor([&] { return !control<QLabel>(window, "statsArea").text().isEmpty(); },
+                    "background statistics", 60000);
+            std::cout << "stats_ready_ms=" << load.elapsed() << std::endl;
+            waitFor([&] { return control<QToolButton>(window, "exportTool").isEnabled(); },
+                    "refined model", 60000);
+            return 0;
+        }
         if (args.contains(QStringLiteral("--custom-slicers"))) {
             exerciseCustomSlicers(timer, directory);
             return 0;
@@ -1995,6 +2024,29 @@ int main(int argc, char **argv)
             return 0;
         }
         const auto paths = fixtures(directory);
+        if (args.contains(QStringLiteral("--background-stats"))) {
+            QSettings().setValue(QStringLiteral("languageMode"), QStringLiteral("en"));
+            QSettings().setValue(QStringLiteral("resolution"), 4);
+            ViewerWindow window(timer, {});
+            int frames = 0;
+            QObject::connect(&window, &ViewerWindow::modelFramePresented, &window,
+                [&](int, const QString &) { ++frames; });
+            // Deliberately leave the window hidden: prefetch must not need a
+            // presented frame or an open statistics inspector in either pane.
+            window.openFiles({paths[0], paths[1]});
+            waitFor([&] {
+                return control<QLabel>(window, "statsSolids").text() == QStringLiteral("1")
+                    && control<QLabel>(window, "statsBoundaryEdgesB").text() == QStringLiteral("4");
+            }, "CAD and mesh statistics are prefetched without rendering or opening Stats");
+            check(frames == 0 && !control<QToolButton>(window, "statsTool").isChecked(),
+                  "statistics prefetch is independent of the first frame and Stats panel");
+            window.openFiles({paths[1], paths[0]});
+            waitFor([&] {
+                return control<QLabel>(window, "statsBoundaryEdges").text() == QStringLiteral("4")
+                    && control<QLabel>(window, "statsSolidsB").text() == QStringLiteral("1");
+            }, "replacing both models refreshes the prefetched statistics");
+            return 0;
+        }
         exerciseLanguageSelection(timer);
         const bool surfaceTest = app.arguments().contains(QStringLiteral("--surface"));
         const bool measurementOnly = args.contains(QStringLiteral("--measurement-only"));

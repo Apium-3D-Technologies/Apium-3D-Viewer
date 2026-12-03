@@ -157,10 +157,11 @@ if(BUILD_TESTING)
     add_test(NAME viewer-resolution COMMAND apium-viewer-tests -platform minimal --resolution)
     add_test(NAME viewer-custom-slicers COMMAND apium-viewer-tests -platform minimal --custom-slicers)
     add_test(NAME viewer-file-associations COMMAND apium-viewer-tests -platform minimal --file-associations)
+    add_test(NAME viewer-background-stats COMMAND apium-viewer-tests -platform minimal --background-stats)
     if(WIN32 AND TARGET Qt6::QMinimalIntegrationPlugin)
         get_target_property(qminimal_type Qt6::QMinimalIntegrationPlugin TYPE)
         if(qminimal_type STREQUAL "MODULE_LIBRARY")
-            set_tests_properties(viewer viewer-surface viewer-resolution viewer-custom-slicers viewer-file-associations PROPERTIES
+            set_tests_properties(viewer viewer-surface viewer-resolution viewer-custom-slicers viewer-file-associations viewer-background-stats PROPERTIES
                 ENVIRONMENT "QT_QPA_PLATFORM_PLUGIN_PATH=$<TARGET_FILE_DIR:Qt6::QMinimalIntegrationPlugin>")
         endif()
     endif()

@@ -119,7 +119,7 @@ struct Statistics {
     std::optional<CadStatistics> cad;
 };
 Statistics meshStatistics(const Scene &scene, const InstanceMask *visibility = nullptr);
-Statistics statistics(const Scene &scene, const InstanceMask *visibility = nullptr);
+Statistics statistics(const Scene &scene, const InstanceMask *visibility = nullptr, const Cancel &cancel = {});
 Bounds visibleBounds(const Scene &scene, const InstanceMask *visibility);
 std::optional<std::pair<float, float>> planeRange(const Scene &scene, const Plane &plane);
 

@@ -91,6 +91,7 @@ private:
         std::optional<Statistics> stats;
         std::size_t visibleCount = 0;
         bool statsRunning = false, statsPending = false;
+        Cancel statsCancel;
         bool loading = false, preview = false;
         std::shared_ptr<const Scene> scene;
         std::shared_ptr<const Scene> refinement;
@@ -117,6 +118,7 @@ private:
     QSettings settings_;
     QTranslator translator_, qtTranslator_;
     QThreadPool workers_;
+    QThreadPool statsWorkers_;
     QTimer reportTimer_, resolutionTimer_;
     std::array<Document, 2> documents_;
     SpaceMouse *mouse_ = nullptr;

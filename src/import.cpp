@@ -14,6 +14,8 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTemporaryDir>
+#include <QThread>
+#include <QThreadPool>
 #include <QUrl>
 #include <fast_obj.h>
 #include <lib3mf_implicit.hpp>
@@ -29,9 +31,10 @@
 #include <BRepAdaptor_Surface.hxx>
 #include <BRepAlgoAPI_Section.hxx>
 #include <BRepBndLib.hxx>
+#include <BRepBuilderAPI_Copy.hxx>
+#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepGProp.hxx>
 #include <BRepExtrema_DistShapeShape.hxx>
-#include <BRepBuilderAPI_MakeVertex.hxx>
 #include <BRepMesh_IncrementalMesh.hxx>
 #include <BRepTools.hxx>
 #include <BRep_Builder.hxx>
@@ -66,9 +69,9 @@
 #include <array>
 #include <climits>
 #include <cmath>
+#include <exception>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <map>
 #include <mutex>
 #include <numbers>
@@ -79,6 +82,14 @@
 
 namespace apium {
 
+struct CadStatisticsGeometry {
+    std::mutex mutex;
+    TopoDS_Compound shape;
+    std::vector<TopoDS_Shape> occurrences;
+    std::optional<Statistics> all;
+    std::optional<std::pair<InstanceMask, Statistics>> last;
+};
+
 struct CadGeometry {
     std::mutex mutex;
     occ::handle<TDocStd_Document> document;
@@ -86,6 +97,8 @@ struct CadGeometry {
     std::vector<TopoDS_Shape> occurrences;
     std::vector<TopLoc_Location> transforms;
     std::vector<std::vector<TopoDS_Face>> faces;
+    std::mutex statisticsMutex;
+    std::shared_ptr<CadStatisticsGeometry> statistics;
 };
 
 namespace {
@@ -967,7 +980,8 @@ CadAssembly cadAssembly(const occ::handle<XCAFDoc_ShapeTool> &shapes,
     return assembly;
 }
 
-TopoDS_Shape visibleShape(const CadGeometry &cad, const InstanceMask *visibility)
+template<class Geometry>
+TopoDS_Shape visibleShape(const Geometry &cad, const InstanceMask *visibility)
 {
     if (!visibility || (visibility->size() == cad.occurrences.size()
         && std::ranges::all_of(*visibility, [](auto shown) { return shown != 0; })))
@@ -981,10 +995,70 @@ TopoDS_Shape visibleShape(const CadGeometry &cad, const InstanceMask *visibility
     return shape;
 }
 
+std::shared_ptr<CadStatisticsGeometry> statisticsGeometry(CadGeometry &cad)
+{
+    const std::lock_guard guard(cad.statisticsMutex);
+    if (!cad.statistics) {
+        // Statistics must not hold up tessellation or mutate its triangulations.
+        // Create this snapshot after publishing the first preview, off the UI thread.
+        const std::lock_guard geometryGuard(cad.mutex);
+        BRepBuilderAPI_Copy copy(cad.shape, true, true);
+        auto geometry = std::make_shared<CadStatisticsGeometry>();
+        geometry->shape = TopoDS::Compound(copy.Shape());
+        for (const auto &occurrence : cad.occurrences)
+            geometry->occurrences.push_back(copy.ModifiedShape(occurrence));
+        cad.statistics = std::move(geometry);
+    }
+    return cad.statistics;
+}
+
+Bnd_Box exactBounds(const TopoDS_Shape &shape, const Cancel &cancel)
+{
+    // The tight bounds of trimmed spline faces are expensive. Each face can be
+    // bounded independently; retain analytic precision while sharing the work.
+    std::vector<TopoDS_Shape> elements;
+    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next())
+        elements.push_back(it.Current());
+    for (TopExp_Explorer it(shape, TopAbs_EDGE, TopAbs_FACE); it.More(); it.Next())
+        elements.push_back(it.Current());
+    for (TopExp_Explorer it(shape, TopAbs_VERTEX, TopAbs_EDGE); it.More(); it.Next())
+        elements.push_back(it.Current());
+    Bnd_Box box;
+    const int threads = elements.size() < 32 ? 1 : std::clamp(QThread::idealThreadCount() / 4, 1, 4);
+    std::atomic_size_t next = 0;
+    std::mutex mutex;
+    std::exception_ptr failure;
+    const auto work = [&] {
+        try {
+            Bnd_Box local;
+            for (auto i = next.fetch_add(1); i < elements.size() && (!cancel || !*cancel); i = next.fetch_add(1))
+                BRepBndLib::AddOptimal(elements[i], local, false, false);
+            const std::lock_guard guard(mutex);
+            box.Add(local);
+        } catch (...) {
+            const std::lock_guard guard(mutex);
+            failure = std::current_exception();
+        }
+    };
+    if (threads == 1) {
+        work();
+    } else {
+        QThreadPool pool;
+        pool.setMaxThreadCount(threads);
+        pool.setThreadPriority(QThread::LowPriority);
+        for (int i = 0; i < threads; ++i)
+            pool.start(work);
+        pool.waitForDone();
+    }
+    if (failure)
+        std::rethrow_exception(failure);
+    return box;
+}
+
 std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
                                  const occ::handle<XCAFDoc_ShapeTool> &shapes,
                                  const occ::handle<XCAFDoc_ColorTool> &colors,
-                                 double importMs, bool medium, const Cancel &cancel)
+                                 double importMs, bool preview, const Cancel &cancel)
 {
     Clock timer;
     timer.start();
@@ -1009,8 +1083,8 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
             BRepBndLib::Add(part.shape, bounds, false);
             const double size = bounds.IsVoid() ? 1.0 : std::sqrt(bounds.SquareExtent());
             IMeshTools_Parameters parameters;
-            parameters.Deflection = std::max(size * (medium ? 0.006 : 0.0002), 1e-6);
-            parameters.Angle = medium ? 0.5 : 0.10;
+            parameters.Deflection = std::max(size * (preview ? 0.006 : 0.0002), 1e-6);
+            parameters.Angle = preview ? 0.5 : 0.10;
             parameters.InParallel = true;
             occ::handle<ImportProgress> progress = new ImportProgress(cancel);
             BRepMesh_IncrementalMesh mesher(part.shape, parameters, progress->Start());
@@ -1106,6 +1180,9 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
                 publish({initial, Error::None, previewCad});
                 if (previewCad) {
                     try {
+                        if (*cancel)
+                            return;
+                        statisticsGeometry(*assembly.geometry);
                         const auto fine = tessellate(assembly, shapes, colors, importMs, false, cancel);
                         if (!*cancel)
                             publish({fine && fine->triangles ? fine : initial});
@@ -1164,29 +1241,53 @@ bool writeCadStep(const Scene &scene, std::ostream &stream)
         && writer.WriteStream(stream) == IFSelect_RetDone && stream.good();
 }
 
-Statistics statistics(const Scene &scene, const InstanceMask *visibility)
+Statistics statistics(const Scene &scene, const InstanceMask *visibility, const Cancel &cancel)
 {
     if (!scene.cad)
         return meshStatistics(scene, visibility);
-    const std::lock_guard guard(scene.cad->mutex);
     try {
-        const auto shape = visibleShape(*scene.cad, visibility);
-        Clock profile;
-        profile.start();
+        const auto geometry = statisticsGeometry(*scene.cad);
+        const std::lock_guard guard(geometry->mutex);
+        const bool all = !visibility || (visibility->size() == geometry->occurrences.size()
+            && std::ranges::all_of(*visibility, [](auto shown) { return shown != 0; }));
+        if (all && geometry->all)
+            return *geometry->all;
+        if (!all && geometry->last && geometry->last->first == *visibility)
+            return geometry->last->second;
+        if (cancel && *cancel)
+            return {};
+        const auto shape = visibleShape(*geometry, visibility);
         GProp_GProps surface, volume;
-        BRepGProp::SurfaceProperties(shape, surface, 1e-6);
-        std::cerr << "surface ms " << profile.restart() << std::endl;
-        BRepGProp::VolumeProperties(shape, volume, 1e-6, true);
-        std::cerr << "volume ms " << profile.restart() << std::endl;
+        // All three operations read an immutable analytic snapshot. Run them
+        // independently, with low priority so imports and rendering take precedence.
+        std::mutex failureMutex;
+        std::exception_ptr failure;
+        const auto compute = [&](auto operation) {
+            try {
+                if (!cancel || !*cancel)
+                    operation();
+            } catch (...) {
+                const std::lock_guard guard(failureMutex);
+                failure = std::current_exception();
+            }
+        };
+        QThreadPool propertiesWorkers;
+        propertiesWorkers.setMaxThreadCount(2);
+        propertiesWorkers.setThreadPriority(QThread::LowPriority);
+        propertiesWorkers.start([&] { compute([&] { BRepGProp::SurfaceProperties(shape, surface); }); });
+        propertiesWorkers.start([&] { compute([&] { BRepGProp::VolumeProperties(shape, volume, true); }); });
+        const auto box = exactBounds(shape, cancel);
+        propertiesWorkers.waitForDone();
+        if (failure)
+            std::rethrow_exception(failure);
+        if (cancel && *cancel)
+            return {};
         CadStatistics counts;
         for (TopExp_Explorer solids(shape, TopAbs_SOLID); solids.More(); solids.Next())
             ++counts.solids;
         for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next())
             ++counts.faces;
         const bool hasFreeFaces = TopExp_Explorer(shape, TopAbs_FACE, TopAbs_SOLID).More();
-        Bnd_Box box;
-        BRepBndLib::AddOptimal(shape, box, false, false);
-        std::cerr << "bounds ms " << profile.restart() << std::endl;
         Bounds bounds;
         if (!box.IsVoid() && !box.IsOpen()) {
             double x0, y0, z0, x1, y1, z1;
@@ -1200,6 +1301,10 @@ Statistics statistics(const Scene &scene, const InstanceMask *visibility)
             result.volume = std::abs(volume.Mass());
         result.bounds = bounds;
         result.cad = counts;
+        if (all)
+            geometry->all = result;
+        else
+            geometry->last = std::pair{*visibility, result};
         return result;
     } catch (...) {
         return meshStatistics(scene, visibility);

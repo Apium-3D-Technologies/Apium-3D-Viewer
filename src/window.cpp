@@ -101,6 +101,8 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
     setMinimumSize(600, 390);
     setAcceptDrops(true);
     workers_.setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 2, 2, 4));
+    statsWorkers_.setMaxThreadCount(1);
+    statsWorkers_.setThreadPriority(QThread::LowPriority);
     defaultUnit_ = settings_.value(QStringLiteral("defaultUnit")).toString();
     resolution_ = Resolution(std::clamp(settings_.value(QStringLiteral("resolution"), 0).toInt(),
                                         int(Resolution::Adaptive), int(Resolution::ExtraHigh)));
@@ -161,9 +163,13 @@ ViewerWindow::~ViewerWindow()
             *document.pendingLoad = true;
         if (document.faceTargetCancel)
             *document.faceTargetCancel = true;
+        if (document.statsCancel)
+            *document.statsCancel = true;
     }
     workers_.clear();
     workers_.waitForDone();
+    statsWorkers_.clear();
+    statsWorkers_.waitForDone();
     qApp->removeTranslator(&translator_);
     qApp->removeTranslator(&qtTranslator_);
 }
@@ -1153,6 +1159,8 @@ void ViewerWindow::completeMeasurement(int side, Measurement result, std::option
 void ViewerWindow::invalidateStats(int side)
 {
     auto &doc = documents_[side];
+    if (doc.statsCancel)
+        *doc.statsCancel = true;
     ++doc.statsVersion;
     doc.stats.reset();
     doc.statsPending = false;
@@ -1171,8 +1179,9 @@ void ViewerWindow::computeStats(int side)
     }
     doc.statsRunning = true;
     doc.statsPending = false;
-    workers_.start([this, side, scene = doc.scene, mask = doc.visibility, version = doc.statsVersion] {
-        const auto values = statistics(*scene, mask.get());
+    const auto cancel = doc.statsCancel = std::make_shared<std::atomic_bool>(false);
+    statsWorkers_.start([this, side, scene = doc.scene, mask = doc.visibility, version = doc.statsVersion, cancel] {
+        const auto values = statistics(*scene, mask.get(), cancel);
         std::size_t count = 0;
         for (std::size_t i = 0; i < scene->instances.size(); ++i)
             count += visibleInstance(mask.get(), i) && scene->meshes[scene->instances[i].mesh].bounds.valid;
