@@ -1,4 +1,5 @@
 #include "model.hpp"
+#include "cost_estimator.hpp"
 
 #include <algorithm>
 #include <array>
@@ -335,6 +336,43 @@ QVector3D transformedNormal(const QMatrix4x4 &transform, QVector3D normal)
                      m(2, 0)*normal.x() + m(2, 1)*normal.y() + m(2, 2)*normal.z()).normalized();
 }
 
+}
+
+bool detail::printRayHits(const Mesh &mesh, const QMatrix4x4 &inverse,
+    const QMatrix4x4 &normalTransform, QVector3D start, QVector3D ray,
+    std::vector<PrintRayHit> &hits, std::size_t &budget)
+{
+    const auto localStart = inverse.map(start);
+    const auto localRay = inverse.mapVector(ray);
+    if (!mesh.bounds.valid || !intersectsBox(mesh.bounds, localStart, localRay))
+        return true;
+    auto &index = *mesh.analysis;
+    std::call_once(index.spatial, [&] { buildSpatialIndex(mesh, index); });
+    const auto search = [&](auto &&self, Index at) -> bool {
+        if (budget == 0)
+            return false;
+        --budget;
+        const auto &node = index.nodes[at];
+        if (!intersectsBox(node.bounds, localStart, localRay))
+            return true;
+        if (node.right)
+            return self(self, at + 1) && self(self, node.right);
+        for (Index j = node.first; j < node.end; ++j) {
+            if (budget == 0)
+                return false;
+            --budget;
+            const auto points = triangle(mesh, std::size_t(index.order[j]) * 3);
+            if (const auto distance = rayTriangle(localStart, localRay, points)) {
+                const auto normal = QVector3D::crossProduct(points[1] - points[0], points[2] - points[0]);
+                const auto worldNormal = normalTransform.mapVector(normal);
+                const auto length = worldNormal.length();
+                if (length > 0)
+                    hits.push_back({*distance, std::abs(worldNormal.z()) / length});
+            }
+        }
+        return true;
+    };
+    return index.nodes.empty() || search(search, 0);
 }
 
 Statistics meshStatistics(const Scene &scene, const InstanceMask *visibility)
