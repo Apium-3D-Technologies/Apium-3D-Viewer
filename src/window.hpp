@@ -27,14 +27,14 @@ class QTreeWidgetItem;
 
 namespace apium {
 
-namespace ui { class OrientationCube; class Dimension; }
+namespace ui { class OrientationCube; class Dimension; class OverlayComboBox; }
 class CostEstimatorPanel;
 
 class ViewerWindow final : public QMainWindow {
     Q_OBJECT
 
 public:
-    ViewerWindow(QElapsedTimer started, QString report);
+    ViewerWindow(QElapsedTimer started, QString report, std::vector<SlicerApplication> slicers = installedSlicers());
     ~ViewerWindow() override;
     void openFiles(const QStringList &files);
     void openSystemFile(const QString &path);
@@ -160,6 +160,7 @@ private:
     std::array<QToolButton *, 3> displayModes_{};
     QToolButton *slicerOverflow_ = nullptr;
     std::vector<SlicerApplication> slicers_;
+    const bool costEstimatorAvailable_;
     QStringList shownSlicers_;
     struct SlicerControls {
         QToolButton *tool;
@@ -183,7 +184,8 @@ private:
     std::array<QLabel *, 12> settingLabels_{};
     std::array<QLabel *, 2> spaceMouseValues_{};
     QComboBox *theme_ = nullptr, *locale_ = nullptr, *defaultDisplayControl_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;
-    QComboBox *decimals_ = nullptr, *currency_ = nullptr;
+    QComboBox *decimals_ = nullptr;
+    ui::OverlayComboBox *currency_ = nullptr;
     QCheckBox *linked_ = nullptr;
     QCheckBox *legacySpaceMouse_ = nullptr;
     QSlider *spaceMouseRotation_ = nullptr, *spaceMouseZoom_ = nullptr;

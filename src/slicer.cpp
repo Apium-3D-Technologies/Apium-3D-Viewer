@@ -707,6 +707,7 @@ static std::vector<SlicerApplication> discoverSlicers(bool apiumOnly)
 #endif
         if (!app)
             continue;
+        app->development = slicer.development;
         if (app->icon.isNull())
             app->icon = slicer.fallbackIcon.isEmpty() ? nativeIcon(app->executable) : QIcon(slicer.fallbackIcon);
         result.push_back(std::move(*app));

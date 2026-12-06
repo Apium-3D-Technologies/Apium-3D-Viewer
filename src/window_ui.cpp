@@ -392,7 +392,6 @@ void ViewerWindow::buildOverlays()
 
     connect(tools_[6], &QToolButton::clicked, this, [this] { requestModelAction({}); });
     connect(tools_[7], &QToolButton::clicked, this, [this](bool on) { setPanel(on ? Panel::CostEstimator : Panel::None); });
-    slicers_ = installedSlicers();
     for (const auto &path : settings_.value(QStringLiteral("customSlicers")).toStringList()) {
         if (!QDir::isAbsolutePath(path))
             continue;
@@ -1037,11 +1036,14 @@ void ViewerWindow::buildOverlays()
     }
 
 
-    const auto slicer = ApiumSlicerCli::latestInstalled();
     for (int side : {0, 1}) {
         auto *scroll = costInspectors_[side] = makeInspector(side ? "costInspectorB" : "costInspector");
         scroll->setWidgetResizable(false);
-        auto *panel = costPanels_[side] = new CostEstimatorPanel(settings_, side, slicer, scroll, true);
+        auto *panel = costPanels_[side] = new CostEstimatorPanel(settings_, side, std::nullopt, scroll, costEstimatorAvailable_);
+        panel->setBackgroundReady([this, side] {
+            const auto &doc = documents_[side];
+            return (side == 0 || split_) && doc.firstFrame && !doc.loading && !view_->isNavigating();
+        });
         panel->installEventFilter(this);
         scroll->setWidget(panel);
         panel->setAutoFillBackground(false);
@@ -1361,6 +1363,12 @@ void ViewerWindow::translateUi()
                                   tr("Measure"), tr("Align view"), tr("Export"), tr("Print cost")};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         caption(tools_[i], names[i]);
+    if (!costEstimatorAvailable_) {
+        const auto requirement = tr("Requires ApiumSlicer DEV.");
+        tools_[7]->setToolTip(requirement);
+        tools_[7]->setAccessibleDescription(requirement);
+    }
+    currency_->setPopupSearch(tr("Search currencies…"), tr("No matching currencies"));
     refreshCurrency();
     translateSlicerControls();
     caption(slicerOverflow_, tr("More slicers"));
@@ -1566,6 +1574,7 @@ void ViewerWindow::styleUi()
         QToolButton:disabled { color: %4; }
         QWidget#displayTools QToolButton { padding: 2px; }
         QComboBox { color: %3; border: 1px solid %2; border-radius: 7px; padding: 5px 25px 5px 8px; background: %6; }
+        QComboBox[costSpeedField="true"] { padding-right: 1px; }
         QComboBox:hover, QComboBox:focus { border-color: %4; }
         QComboBox::drop-down { subcontrol-origin: border; subcontrol-position: center right; width: 23px; border: none; }
         QComboBox::down-arrow { image: none; }
@@ -2021,7 +2030,7 @@ void ViewerWindow::refreshUi()
         tools_[index]->setEnabled(hasModel);
     tools_[5]->setEnabled(pick_ == Pick::Align || modelReady(0) || (split_ && modelReady(1)));
     tools_[6]->setEnabled(exportPending || canUseModel(0, {}) || (split_ && canUseModel(1, {})));
-    tools_[7]->setEnabled(checked[7] || modelReady(0) || (split_ && modelReady(1)));
+    tools_[7]->setEnabled(costEstimatorAvailable_ && (checked[7] || modelReady(0) || (split_ && modelReady(1))));
     for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
         const ModelAction action{slicers_[i].id};
         const bool pending = pendingModelAction_ && pendingModelAction_->slicerId == action.slicerId;
@@ -2217,6 +2226,8 @@ void ViewerWindow::refreshStats(int side)
 
 void ViewerWindow::setPanel(Panel panel)
 {
+    if (panel == Panel::CostEstimator && !costEstimatorAvailable_)
+        return;
     setPendingModelAction(std::nullopt);
     if (settingsOpen_)
         setSettingsOpen(false);

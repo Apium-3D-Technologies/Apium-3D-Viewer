@@ -337,11 +337,30 @@ std::optional<PrintGeometry> analyzePrintGeometry(const Scene &scene, const Inst
 bool validPrintSettings(const PrintSettings &settings)
 {
     return std::ranges::find(printNozzles, settings.nozzle) != printNozzles.end()
-        && settings.layerHeight > 0 && settings.layerHeight <= 0.8 * settings.nozzle + 1e-9
+        && settings.layerHeight >= minLayerHeightRatio * settings.nozzle - 1e-9
+        && settings.layerHeight <= maxLayerHeightRatio * settings.nozzle + 1e-9
         && settings.shells >= 0 && settings.infill >= 0 && settings.infill <= 1
         && (settings.shells > 0 || settings.infill > 0)
         && settings.speed >= minPrintSpeed && settings.speed <= maxPrintSpeed
         && settings.material >= 0 && std::size_t(settings.material) < printMaterials.size();
+}
+
+QString formatPrintDuration(double seconds)
+{
+    if (!std::isfinite(seconds) || seconds < 0)
+        return {};
+    constexpr int minutesPerDay = 24 * 60;
+    const double minutes = std::floor(seconds / 60);
+    const double days = std::floor(minutes / minutesPerDay);
+    const auto minutesInDay = int(std::fmod(minutes, minutesPerDay));
+    const int hours = minutesInDay / 60;
+
+    QString duration;
+    if (days > 0)
+        duration += QString::number(days, 'f', 0) + u'd';
+    if (days > 0 || hours > 0)
+        duration += QString::number(hours) + u'h';
+    return duration + QString::number(minutesInDay % 60) + u'm';
 }
 
 static std::optional<PrintEstimate> estimatePrintImpl(const PrintGeometry &geometry, const PrintSettings &settings,
@@ -392,10 +411,11 @@ static std::optional<PrintEstimate> estimatePrintImpl(const PrintGeometry &geome
     const double segment = segmentWeight / part;
     if (!std::isfinite(segment))
         return {};
-    const auto atSpeed = [](const std::array<double, 3> &values, int speed) {
-        const std::size_t high = speed <= printSpeeds[1] ? 1 : 2;
+    constexpr std::array calibrationSpeeds{15, 50, 150};
+    const auto atSpeed = [&](const std::array<double, 3> &values, int speed) {
+        const std::size_t high = speed <= calibrationSpeeds[1] ? 1 : 2;
         const auto low = high - 1;
-        const auto fraction = double(speed - printSpeeds[low]) / (printSpeeds[high] - printSpeeds[low]);
+        const auto fraction = double(speed - calibrationSpeeds[low]) / (calibrationSpeeds[high] - calibrationSpeeds[low]);
         return std::lerp(values[low], values[high], fraction);
     };
     constexpr std::array flowBySpeed{1.8, 5.0, 10.0};
@@ -408,7 +428,7 @@ static std::optional<PrintEstimate> estimatePrintImpl(const PrintGeometry &geome
     const auto &motionOverhead = geometry.enclosedFootprintGap ? material.enclosedGapMotionOverhead
                                                               : material.motionOverhead;
     const double priorTravel = atSpeed(motionOverhead,
-        std::clamp(settings.speed, printSpeeds.front(), printSpeeds.back()));
+        std::clamp(settings.speed, calibrationSpeeds.front(), calibrationSpeeds.back()));
     const double motionMultiplier = 1.10 + priorTravel;
     const double layers = std::ceil(geometry.height / height - 1e-8);
     const double layerChangeSeconds = 0.35 * layers;

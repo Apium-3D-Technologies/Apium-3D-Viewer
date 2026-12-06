@@ -12,6 +12,7 @@ struct SlicerApplication {
     QIcon icon;
     QString workingDirectory{};
     QString customPath{};
+    bool development = false;
 
     static SlicerApplication fromCustomPath(const QString &path);
     bool isAvailable() const;

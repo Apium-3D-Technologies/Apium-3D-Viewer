@@ -93,8 +93,11 @@ bool nativeFileDialogAvailable()
 
 }
 
-ViewerWindow::ViewerWindow(QElapsedTimer started, QString report)
-    : started_(started), report_(std::move(report))
+ViewerWindow::ViewerWindow(QElapsedTimer started, QString report, std::vector<SlicerApplication> slicers)
+    : started_(started), report_(std::move(report)), slicers_(std::move(slicers)),
+      costEstimatorAvailable_(std::ranges::any_of(slicers_, [](const SlicerApplication &slicer) {
+          return slicer.id == QStringLiteral("apium") && slicer.development;
+      }))
 {
     setWindowTitle(QStringLiteral("Apium 3D Viewer"));
     resize(1080, 730);

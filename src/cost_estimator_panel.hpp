@@ -10,6 +10,7 @@
 class QCheckBox;
 class QComboBox;
 class QDoubleValidator;
+class QIntValidator;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -20,7 +21,7 @@ class QToolButton;
 
 namespace apium {
 
-namespace ui { struct Colors; class ProgressBar; }
+namespace ui { struct Colors; class OverlayComboBox; class ProgressBar; }
 
 class CostEstimatorPanel final : public QWidget {
     Q_OBJECT
@@ -33,6 +34,7 @@ public:
         std::shared_ptr<const InstanceMask> visibility, double scale, const Statistics *stats,
         bool pending, bool meshReady, const QString &fileName, const QString &displayUnit, double displayScale);
     void setActive(bool active);
+    void setBackgroundReady(std::function<bool()> ready);
     void syncInputsFrom(const CostEstimatorPanel &other);
     void retranslate(const QString &currency);
     void setColors(const ui::Colors &colors);
@@ -75,9 +77,11 @@ private:
     };
     struct PlatePreparation {
         Cancel cancel = std::make_shared<std::atomic_bool>(false);
-        // Only the panel's single worker thread accesses the prepared file.
+        // Only the panel's single worker thread accesses the prepared plate.
         std::shared_ptr<const PreparedPrintPlate> plate;
-        void prepare(const Model &model);
+        std::optional<bool> requestedSharedMemory;
+        bool queued = false;
+        void prepare(const Model &model, bool sharedMemory);
     };
 
     QSettings &settings_;
@@ -85,6 +89,8 @@ private:
     const bool detectInstalled_;
     QThreadPool worker_;
     QTimer elapsedTimer_;
+    QTimer backgroundTimer_;
+    std::function<bool()> backgroundReady_;
     Model model_;
     std::shared_ptr<PlatePreparation> platePreparation_;
     std::shared_ptr<const PrintGeometry> geometry_;
@@ -101,30 +107,36 @@ private:
     QString currency_, fileName_, displayUnit_;
     Bounds bounds_;
     double displayScale_ = 1;
-    QComboBox *nozzle_, *speed_, *material_;
+    QComboBox *nozzle_, *speed_;
+    ui::OverlayComboBox *material_;
     UnitSpinBox *height_, *infill_;
-    QSpinBox *shells_, *customSpeed_;
+    QSpinBox *shells_;
     QCheckBox *support_;
     QLineEdit *materialPrice_, *machineCost_;
+    QIntValidator *speedValidator_;
     QPushButton *calculate_;
     CopyButton *copy_;
     QLabel *title_, *printSettingsTitle_, *ratesTitle_, *cost_, *grams_, *time_;
-    QLabel *calculationMessage_;
+    QLabel *calculationMessage_, *calculationElapsed_;
     ui::ProgressBar *progress_;
     QStackedLayout *resultPages_;
     std::array<QDoubleValidator *, 2> priceValidators_{};
     std::array<QLabel *, 2> rateUnits_{};
-    std::array<QLabel *, 2> printUnits_{};
+    std::array<QLabel *, 3> printUnits_{};
     std::array<QToolButton *, 2> shellButtons_{};
     std::array<QLabel *, 12> labels_{};
 
     PrintSettings inputs() const;
     Request request() const;
+    int speedValue() const;
+    void setSpeed(int speed);
+    void updateLayerHeightRange();
     void setDefaultMaterialPrice();
     QString calculationMessage() const;
     void updateCalculationMessage();
     void updateResults();
     void calculate();
+    void backgroundWork();
     void copyEstimate() const;
     void saveInputs();
 };

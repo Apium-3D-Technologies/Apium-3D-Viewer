@@ -5,12 +5,12 @@
 #include <QCheckBox>
 #include <QClipboard>
 #include <QComboBox>
-#include <QCompleter>
 #include <QDoubleSpinBox>
 #include <QDoubleValidator>
 #include <QFont>
 #include <QFrame>
 #include <QGridLayout>
+#include <QIntValidator>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
@@ -197,6 +197,8 @@ CostEstimatorPanel::CostEstimatorPanel(QSettings &settings, int side, std::optio
     worker_.setThreadPriority(QThread::LowPriority);
     elapsedTimer_.setInterval(1000);
     connect(&elapsedTimer_, &QTimer::timeout, this, &CostEstimatorPanel::updateCalculationMessage);
+    backgroundTimer_.setInterval(350);
+    connect(&backgroundTimer_, &QTimer::timeout, this, &CostEstimatorPanel::backgroundWork);
 
     auto *layout = new QVBoxLayout(this);
     layout->setContentsMargins(11, 9, 11, 10);
@@ -249,17 +251,27 @@ CostEstimatorPanel::CostEstimatorPanel(QSettings &settings, int side, std::optio
         results->addWidget(value, row + 1, column, 1, width);
     }
     auto *calculationPage = new QWidget(resultsCard);
+    calculationPage->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     auto *calculationLayout = new QVBoxLayout(calculationPage);
     calculationLayout->setContentsMargins(10, 8, 10, 8);
-    calculationMessage_ = new ResultLabel(3, calculationPage);
+    calculationLayout->setSpacing(6);
+    calculationMessage_ = new QLabel(calculationPage);
+    calculationMessage_->setTextFormat(Qt::PlainText);
+    calculationMessage_->setWordWrap(true);
+    calculationMessage_->setAlignment(Qt::AlignCenter);
     identify(calculationMessage_, "costCalculationMessage");
-    progress_ = new ui::ProgressBar(calculationPage);
+    progress_ = new ui::ProgressBar(calculationPage, ui::ProgressBar::Fill::Bounce);
     identify(progress_, "costCalculationProgress");
     progress_->setProgress(-1);
-    calculationLayout->addStretch();
+    calculationElapsed_ = new ResultLabel(1, calculationPage);
+    calculationElapsed_->setAlignment(Qt::AlignCenter);
+    calculationElapsed_->setProperty("secondary", true);
+    identify(calculationElapsed_, "costCalculationElapsed");
+    calculationLayout->addStretch(1);
     calculationLayout->addWidget(calculationMessage_);
     calculationLayout->addWidget(progress_);
-    calculationLayout->addStretch();
+    calculationLayout->addWidget(calculationElapsed_);
+    calculationLayout->addStretch(1);
     resultPages_->addWidget(calculationPage);
     layout->addWidget(resultsCard);
 
@@ -287,49 +299,33 @@ CostEstimatorPanel::CostEstimatorPanel(QSettings &settings, int side, std::optio
     nozzle_ = new ui::OverlayComboBox(this);
     speed_ = new ui::OverlayComboBox(this);
     material_ = new ui::OverlayComboBox(this);
-    for (auto *combo : {nozzle_, speed_, material_}) {
+    for (auto *combo : std::array<QComboBox *, 3>{nozzle_, speed_, material_}) {
         combo->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
         combo->setMinimumContentsLength(7);
     }
-    auto *speedField = new QWidget(this);
-    auto *speedLayout = new QVBoxLayout(speedField);
-    speedLayout->setContentsMargins(0, 0, 0, 0);
-    speedLayout->setSpacing(4);
-    speedLayout->addWidget(speed_);
-    customSpeed_ = new QSpinBox(speedField);
-    identify(customSpeed_, "costCustomSpeed");
-    customSpeed_->setProperty("costField", true);
-    customSpeed_->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    customSpeed_->setRange(minPrintSpeed, maxPrintSpeed);
-    customSpeed_->setSuffix(QStringLiteral(" mm/s"));
-    customSpeed_->hide();
-    speedLayout->addWidget(customSpeed_);
-    material_->setEditable(true);
-    material_->setInsertPolicy(QComboBox::NoInsert);
+    speed_->setEditable(true);
+    speed_->setProperty("costSpeedField", true);
+    speed_->setInsertPolicy(QComboBox::NoInsert);
+    speed_->setCompleter(nullptr);
+    speedValidator_ = new QIntValidator(minPrintSpeed, maxPrintSpeed, speed_);
+    speed_->setValidator(speedValidator_);
     for (std::size_t index = 0; index < printMaterials.size(); ++index)
         material_->addItem(QString::fromLatin1(printMaterials[index].name), int(index));
     material_->model()->sort(0);
     material_->setCurrentIndex(material_->findData(PrintSettings{}.material));
-    auto *completer = material_->completer();
-    completer->setCompletionMode(QCompleter::PopupCompletion);
-    completer->setCaseSensitivity(Qt::CaseInsensitive);
-    completer->setFilterMode(Qt::MatchContains);
-    connect(material_->lineEdit(), &QLineEdit::editingFinished, this, [this] {
-        material_->setEditText(material_->itemText(material_->currentIndex()));
-    });
     height_ = new UnitSpinBox(this);
     height_->setDecimals(3);
-    height_->setRange(0.001, 0.8);
     height_->setSingleStep(0.01);
     infill_ = new UnitSpinBox(this);
-    infill_->setDecimals(1);
+    infill_->setDecimals(0);
     infill_->setRange(0, 100);
     infill_->setSingleStep(5);
     shells_ = new QSpinBox(this);
     shells_->setRange(0, 999);
     for (auto *input : std::array<QAbstractSpinBox *, 3>{height_, shells_, infill_})
         input->setButtonSymbols(QAbstractSpinBox::NoButtons);
-    printUnits_ = {inlineUnit(height_), inlineUnit(infill_)};
+    printUnits_ = {inlineUnit(height_), inlineUnit(infill_), inlineUnit(speed_->lineEdit())};
+    identify(printUnits_[2], "costSpeedUnit");
     auto *shellField = new QWidget(this);
     identify(shellField, "costShellField");
     auto *shellRow = new QHBoxLayout(shellField);
@@ -379,8 +375,6 @@ CostEstimatorPanel::CostEstimatorPanel(QSettings &settings, int side, std::optio
         form->addWidget(labels_[i], row, 0);
         if (fields[i] == shells_)
             form->addWidget(shellField, row, 1);
-        else if (fields[i] == speed_)
-            form->addWidget(speedField, row, 1);
         else if (fields[i] == support_)
             form->addWidget(support_, row, 1, Qt::AlignTrailing);
         else
@@ -393,14 +387,21 @@ CostEstimatorPanel::CostEstimatorPanel(QSettings &settings, int side, std::optio
     const int nozzleIndex = nozzle_->findData(settings_.value(QStringLiteral("nozzle"), 0.4).toDouble());
     if (nozzleIndex >= 0)
         nozzle_->setCurrentIndex(nozzleIndex);
+    updateLayerHeightRange();
     height_->setValue(settings_.value(QStringLiteral("layerHeight"), 0.2).toDouble());
     shells_->setValue(settings_.value(QStringLiteral("shells"), 2).toInt());
     infill_->setValue(settings_.value(QStringLiteral("infill"), 20).toDouble());
     support_->setChecked(settings_.value(QStringLiteral("support"), false).toBool());
-    speed_->setCurrentIndex(std::clamp(settings_.value(QStringLiteral("speed"), 1).toInt(), 0, customSpeedIndex));
-    customSpeed_->setValue(settings_.value(QStringLiteral("customSpeed"), printSpeeds[1]).toInt());
-    customSpeed_->setVisible(speed_->currentIndex() == customSpeedIndex);
-    const int savedMaterial = material_->findText(settings_.value(QStringLiteral("material")).toString());
+    const auto speedIndex = std::clamp(settings_.value(QStringLiteral("speed"), 1).toInt(), 0, customSpeedIndex);
+    setSpeed(speedIndex == customSpeedIndex
+        ? std::clamp(settings_.value(QStringLiteral("customSpeed"), printSpeeds[1]).toInt(), minPrintSpeed, maxPrintSpeed)
+        : printSpeeds[std::size_t(speedIndex)]);
+    auto materialName = settings_.value(QStringLiteral("material")).toString();
+    if (materialName == QStringLiteral("ULTEM-9085"))
+        materialName = QStringLiteral("PEI (ULTEM 9085)");
+    else if (materialName == QStringLiteral("PA-CFR (Creality)"))
+        materialName = QStringLiteral("PA-CFR");
+    const int savedMaterial = material_->findText(materialName);
     if (savedMaterial >= 0)
         material_->setCurrentIndex(savedMaterial);
     const std::array rateDefaults{QVariant{}, QVariant(10.0)};
@@ -421,10 +422,9 @@ CostEstimatorPanel::CostEstimatorPanel(QSettings &settings, int side, std::optio
     connect(nozzle_, &QComboBox::currentIndexChanged, this, [this, changed](int index) {
         if (index < 0)
             return;
-        const auto nozzle = nozzle_->itemData(index).toDouble();
-        if (height_->value() > 0.8 * nozzle + 1e-9) {
+        {
             const QSignalBlocker blocker(height_);
-            height_->setValue(0.5 * nozzle);
+            updateLayerHeightRange();
         }
         changed();
     });
@@ -432,17 +432,27 @@ CostEstimatorPanel::CostEstimatorPanel(QSettings &settings, int side, std::optio
     connect(shells_, &QSpinBox::valueChanged, this, changed);
     connect(infill_, &QDoubleSpinBox::valueChanged, this, changed);
     connect(support_, &QCheckBox::toggled, this, changed);
-    connect(speed_, &QComboBox::currentIndexChanged, this, [this, changed](int index) {
-        customSpeed_->setVisible(index == customSpeedIndex);
-        changed();
-    });
-    connect(speed_, &QComboBox::activated, this, [this](int index) {
-        if (index == customSpeedIndex) {
-            customSpeed_->setFocus();
-            customSpeed_->selectAll();
+    const auto selectSpeed = [this, changed](int index) {
+        if (index >= 0) {
+            const int value = speed_->itemData(index).toInt();
+            if (speedValue() != value) {
+                setSpeed(value);
+                changed();
+            }
         }
+    };
+    connect(speed_, &QComboBox::currentIndexChanged, this, selectSpeed);
+    connect(speed_, &QComboBox::activated, this, selectSpeed);
+    connect(speed_->lineEdit(), &QLineEdit::textEdited, this, [this, changed] {
+        if (speedValue())
+            changed();
+        else
+            updateResults();
     });
-    connect(customSpeed_, &QSpinBox::valueChanged, this, changed);
+    connect(speed_->lineEdit(), &QLineEdit::editingFinished, this, [this] {
+        if (const int value = speedValue())
+            setSpeed(value);
+    });
     connect(material_, &QComboBox::currentIndexChanged, this, [this, changed] {
         useDefaultMaterialPrice_ = true;
         setDefaultMaterialPrice();
@@ -479,6 +489,7 @@ void CostEstimatorPanel::retranslate(const QString &currency)
 {
     currency_ = currency;
     title_->setText(tr("Print Cost Estimator"));
+    material_->setPopupSearch(tr("Search materials…"), tr("No matching materials"));
     printSettingsTitle_->setText(tr("Print settings"));
     ratesTitle_->setText(tr("Rates"));
     calculate_->setText(tr("Calculate"));
@@ -496,8 +507,11 @@ void CostEstimatorPanel::retranslate(const QString &currency)
     }
     printUnits_[0]->setText(tr(" mm").trimmed());
     printUnits_[1]->setText(tr(" %").trimmed());
+    printUnits_[2]->setText(QStringLiteral("mm/s"));
     reserveUnitSpace(printUnits_[0], height_->lineEdit(), printUnits_[0]->sizeHint().width());
     reserveUnitSpace(printUnits_[1], infill_->lineEdit(), printUnits_[1]->sizeHint().width());
+    reserveUnitSpace(printUnits_[2], speed_->lineEdit(), printUnits_[2]->sizeHint().width());
+    speed_->setAccessibleDescription(printUnits_[2]->text());
     shellButtons_[0]->setAccessibleName(tr("Decrease shells"));
     shellButtons_[1]->setAccessibleName(tr("Increase shells"));
     for (auto *button : shellButtons_)
@@ -525,28 +539,47 @@ void CostEstimatorPanel::retranslate(const QString &currency)
     shells_->setLocale(locale);
     const QSignalBlocker nozzleSignals(nozzle_), speedSignals(speed_);
     const int currentNozzle = nozzle_->currentIndex();
-    const int currentSpeed = speed_->currentIndex();
+    const int currentSpeed = speedValue();
     nozzle_->clear();
     for (const double nozzle : printNozzles)
         nozzle_->addItem(locale.toString(nozzle, 'f', 1) + tr(" mm"), nozzle);
     nozzle_->setCurrentIndex(currentNozzle < 0 ? 2 : currentNozzle);
+    updateLayerHeightRange();
     speed_->clear();
     const std::array speeds{tr("Slow"), tr("Medium"), tr("Fast")};
     for (std::size_t i = 0; i < speeds.size(); ++i)
         speed_->addItem(tr("%1 (%2 mm/s)").arg(speeds[i], locale.toString(printSpeeds[i])), printSpeeds[i]);
-    speed_->addItem(tr("Custom"));
-    speed_->setCurrentIndex(currentSpeed < 0 ? 1 : currentSpeed);
-    customSpeed_->setAccessibleName(tr("Custom speed"));
-    customSpeed_->setLocale(locale);
+    auto speedLocale = locale;
+    speedLocale.setNumberOptions(QLocale::RejectGroupSeparator | QLocale::OmitGroupSeparator);
+    speedValidator_->setLocale(speedLocale);
+    setSpeed(currentSpeed ? currentSpeed : printSpeeds[1]);
     updateResults();
 }
 
 PrintSettings CostEstimatorPanel::inputs() const
 {
-    const int speed = speed_->currentIndex() == customSpeedIndex ? customSpeed_->value() : speed_->currentData().toInt();
     return {nozzle_->currentData().toDouble(), height_->value(), shells_->value(), infill_->value() / 100,
-            support_->isChecked(), speed,
+            support_->isChecked(), speedValue(),
             material_->currentIndex() < 0 ? -1 : material_->currentData().toInt()};
+}
+
+int CostEstimatorPanel::speedValue() const
+{
+    const auto *editor = speed_->lineEdit();
+    return editor->hasAcceptableInput() ? speedValidator_->locale().toInt(editor->text()) : 0;
+}
+
+void CostEstimatorPanel::setSpeed(int speed)
+{
+    const QSignalBlocker blocker(speed_);
+    speed_->setCurrentIndex(speed_->findData(speed));
+    speed_->setEditText(speedValidator_->locale().toString(speed));
+}
+
+void CostEstimatorPanel::updateLayerHeightRange()
+{
+    const double nozzle = nozzle_->currentData().toDouble();
+    height_->setRange(minLayerHeightRatio * nozzle, maxLayerHeightRatio * nozzle);
 }
 
 CostEstimatorPanel::Request CostEstimatorPanel::request() const
@@ -559,7 +592,8 @@ void CostEstimatorPanel::setDefaultMaterialPrice()
     const QSignalBlocker blocker(materialPrice_);
     std::optional<double> amount;
     if (material_->currentIndex() >= 0)
-        amount = defaultPrice(printMaterials[material_->currentData().toInt()].euroPerKg, currency_);
+        if (const auto rate = printMaterials[material_->currentData().toInt()].euroPerKg)
+            amount = defaultPrice(*rate, currency_);
     materialPrice_->setText(amount ? materialPrice_->locale().toString(*amount, 'f', 2) : QString());
 }
 
@@ -572,8 +606,12 @@ void CostEstimatorPanel::saveInputs()
     settings_.setValue(QStringLiteral("shells"), data.shells);
     settings_.setValue(QStringLiteral("infill"), infill_->value());
     settings_.setValue(QStringLiteral("support"), data.support);
-    settings_.setValue(QStringLiteral("speed"), speed_->currentIndex());
-    settings_.setValue(QStringLiteral("customSpeed"), customSpeed_->value());
+    if (data.speed) {
+        const int preset = speed_->findData(data.speed);
+        settings_.setValue(QStringLiteral("speed"), preset < 0 ? customSpeedIndex : preset);
+        if (preset < 0)
+            settings_.setValue(QStringLiteral("customSpeed"), data.speed);
+    }
     settings_.setValue(QStringLiteral("material"), material_->itemText(material_->currentIndex()));
     const std::array priceFields{materialPrice_, machineCost_};
     for (std::size_t i = 0; i < priceFields.size(); ++i) {
@@ -592,20 +630,19 @@ void CostEstimatorPanel::saveInputs()
 void CostEstimatorPanel::syncInputsFrom(const CostEstimatorPanel &other)
 {
     const QSignalBlocker nozzle(nozzle_), height(height_), shells(shells_), infill(infill_), support(support_);
-    const QSignalBlocker speed(speed_), customSpeed(customSpeed_), material(material_);
+    const QSignalBlocker material(material_);
     const QSignalBlocker priceSignal(materialPrice_), machine(machineCost_);
     const auto data = other.inputs();
     nozzle_->setCurrentIndex(nozzle_->findData(data.nozzle));
+    updateLayerHeightRange();
     height_->setValue(data.layerHeight);
     shells_->setValue(data.shells);
     infill_->setValue(other.infill_->value());
     support_->setChecked(data.support);
     support_->update();
-    speed_->setCurrentIndex(other.speed_->currentIndex());
-    customSpeed_->setValue(other.customSpeed_->value());
-    customSpeed_->setVisible(speed_->currentIndex() == customSpeedIndex);
+    if (data.speed)
+        setSpeed(data.speed);
     material_->setCurrentIndex(material_->findData(data.material));
-    material_->setEditText(material_->itemText(material_->currentIndex()));
     useDefaultMaterialPrice_ = other.useDefaultMaterialPrice_;
     materialPrice_->setText(other.materialPrice_->text());
     machineCost_->setText(other.machineCost_->text());
@@ -622,10 +659,34 @@ void CostEstimatorPanel::setActive(bool active)
     updateResults();
 }
 
-void CostEstimatorPanel::PlatePreparation::prepare(const Model &model)
+void CostEstimatorPanel::setBackgroundReady(std::function<bool()> ready)
 {
-    if (!plate && !*cancel)
-        plate = PreparedPrintPlate::create(*model.scene, model.visibility.get(), model.scale, cancel);
+    backgroundReady_ = std::move(ready);
+}
+
+void CostEstimatorPanel::PlatePreparation::prepare(const Model &model, bool sharedMemory)
+{
+    if (*cancel || (plate && requestedSharedMemory == sharedMemory))
+        return;
+    plate.reset();
+    requestedSharedMemory = sharedMemory;
+    plate = PreparedPrintPlate::create(*model.scene, model.visibility.get(), model.scale, cancel, sharedMemory);
+}
+
+void CostEstimatorPanel::backgroundWork()
+{
+    if (backgroundReady_ && !backgroundReady_())
+        return;
+    if (platePreparation_ && !platePreparation_->queued) {
+        platePreparation_->queued = true;
+        worker_.start([this, preparation = platePreparation_, model = model_] {
+            const auto slicer = *preparation->cancel ? std::nullopt
+                : detectInstalled_ ? ApiumSlicerCli::latestInstalled() : slicer_;
+            if (slicer)
+                preparation->prepare(model, slicer->supportsSharedMesh(preparation->cancel));
+        });
+    }
+    backgroundTimer_.stop();
 }
 
 void CostEstimatorPanel::setModel(std::shared_ptr<const Scene> scene,
@@ -641,13 +702,13 @@ void CostEstimatorPanel::setModel(std::shared_ptr<const Scene> scene,
         || model.scale != model_.scale;
     if (plateChanged && platePreparation_) {
         *platePreparation_->cancel = true;
-        platePreparation_.reset();
+        worker_.start([retired = std::move(platePreparation_)] { retired->plate.reset(); });
+        backgroundTimer_.stop();
     }
     if ((slicer_ || detectInstalled_) && meshReady && model.scene && !platePreparation_
         && (!model.visibility || std::ranges::any_of(*model.visibility, [](auto shown) { return shown != 0; }))) {
         platePreparation_ = std::make_shared<PlatePreparation>();
-        if (slicer_)
-            worker_.start([preparation = platePreparation_, model] { preparation->prepare(model); });
+        backgroundTimer_.start();
     }
     if (model_ == model)
         return;
@@ -669,8 +730,11 @@ void CostEstimatorPanel::calculate()
         updateResults();
         return;
     }
+
     const auto cancel = std::make_shared<std::atomic_bool>(false);
     calculation_ = Calculation{request(), cancel};
+    if (platePreparation_)
+        platePreparation_->queued = true;
     calculation_->elapsed.start();
     updateResults();
     worker_.start([this, model = model_, geometry = geometry_, cached = lastSlice_, preparation = platePreparation_,
@@ -686,26 +750,32 @@ void CostEstimatorPanel::calculate()
             result.timings = cached->timings;
         } else if (slicer && preparation && !*cancel) {
             viewerClock.restart();
-            preparation->prepare(model);
+            preparation->prepare(model, slicer->supportsSharedMesh(cancel));
             const auto preparationMs = viewerClock.elapsed();
             if (preparation->plate) {
-                auto reply = slicer->estimate(*preparation->plate, input.settings, cancel,
-                    [this, cancel](EstimatePhase phase, int percent) {
-                        QMetaObject::invokeMethod(this, [this, cancel, phase, percent] {
-                            if (!calculation_ || calculation_->cancel != cancel || *cancel)
-                                return;
-                            calculation_->phase = phase;
-                            calculation_->percent = percent;
-                            progress_->setProgress(percent);
-                            updateCalculationMessage();
-                        }, Qt::QueuedConnection);
-                    });
+                const auto onProgress = [this, cancel](EstimatePhase phase, int percent) {
+                    QMetaObject::invokeMethod(this, [this, cancel, phase, percent] {
+                        if (!calculation_ || calculation_->cancel != cancel || *cancel)
+                            return;
+                        calculation_->phase = phase;
+                        calculation_->percent = percent;
+                        progress_->setProgress(percent);
+                        updateCalculationMessage();
+                    }, Qt::QueuedConnection);
+                };
+                auto reply = slicer->estimate(*preparation->plate, input.settings, cancel, onProgress);
+                if (reply.errorCode == QStringLiteral("UNSUPPORTED_SHARED_MESH") ||
+                    (preparation->plate->usesSharedMemory() && reply.errorCode == QStringLiteral("UNSUPPORTED_SCHEMA_VERSION"))) {
+                    preparation->prepare(model, false);
+                    if (preparation->plate && !*cancel)
+                        reply = slicer->estimate(*preparation->plate, input.settings, cancel, onProgress);
+                }
                 result.sliced = std::move(reply.print);
                 result.errorCode = std::move(reply.errorCode);
                 result.diagnostic = std::move(reply.diagnostic);
                 result.timings = std::move(reply.timings);
                 if (!result.timings.isEmpty())
-                    result.timings += QStringLiteral("\nViewer discovery: %1 ms\n3MF preparation on demand: %2 ms")
+                    result.timings += QStringLiteral("\nViewer discovery: %1 ms\nViewer preparation on demand: %2 ms")
                         .arg(discoveryMs).arg(preparationMs);
             }
         }
@@ -760,13 +830,7 @@ void CostEstimatorPanel::copyEstimate() const
     const double scale = displayScale_;
     const auto volume = QString::number(*model_.volume / (scale * scale * scale), 'g', 8)
         + displayUnit_ + QChar(0x00b3);
-    constexpr int minutesPerDay = 24 * 60;
-    const double minutes = std::floor(estimate.seconds.central / 60);
-    const double days = std::floor(minutes / minutesPerDay);
-    const int minutesInDay = int(std::fmod(minutes, minutesPerDay));
-    auto time = QStringLiteral("%1h%2m").arg(minutesInDay / 60).arg(minutesInDay % 60);
-    if (days > 0)
-        time.prepend(QString::number(days, 'f', 0) + QLatin1Char('d'));
+    const auto time = formatPrintDuration(estimate.seconds.central);
     const auto geometricWeight = estimate.partVolume * material.density / 1000;
     const auto weight = QString::number(result_->sliced
         ? result_->sliced->partGrams.value_or(settings.support ? geometricWeight : result_->sliced->grams)
@@ -805,7 +869,7 @@ QString CostEstimatorPanel::calculationMessage() const
         case EstimatePhase::Perimeters: return tr("Generating perimeters…");
         case EstimatePhase::Infill: return tr("Generating infill…");
         case EstimatePhase::Supports: return tr("Checking support areas…");
-        case EstimatePhase::ExportGcode: return tr("Exporting G-code…");
+        case EstimatePhase::ExportGcode: return tr("Generating GCODE");
         }
     }
     if (!result_ || result_->errorCode.isEmpty())
@@ -824,15 +888,18 @@ QString CostEstimatorPanel::calculationMessage() const
 void CostEstimatorPanel::updateCalculationMessage()
 {
     auto message = calculationMessage();
+    QString elapsedText;
     if (calculation_ && !*calculation_->cancel) {
         const auto seconds = calculation_->elapsed.elapsed() / 1000;
         const auto elapsed = QStringLiteral("%1:%2").arg(seconds / 60).arg(seconds % 60, 2, 10, QLatin1Char('0'));
-        message += u'\n' + tr("Elapsed time %1").arg(elapsed);
+        elapsedText = tr("Elapsed time %1").arg(elapsed);
         if (calculation_->percent >= 0)
             message += QStringLiteral(" · %1%").arg(calculation_->percent);
     }
     calculationMessage_->setText(message);
+    calculationElapsed_->setText(elapsedText);
     progress_->setAccessibleName(message);
+    progress_->setAccessibleDescription(elapsedText);
 }
 
 void CostEstimatorPanel::updateResults()
@@ -858,6 +925,7 @@ void CostEstimatorPanel::updateResults()
     updateCalculationMessage();
     calculationMessage_->setToolTip(failed ? result_->diagnostic + u'\n' + result_->timings : QString());
     progress_->setVisible(calculating);
+    calculationElapsed_->setVisible(calculating);
     if (calculating) {
         progress_->setProgress(calculation_->percent);
         if (!elapsedTimer_.isActive())
@@ -900,8 +968,13 @@ void CostEstimatorPanel::updateResults()
             filament += u'\n' + tr("%1 m").arg(locale.toString(length / 1000, 'f', length < 100 ? 4 : 2));
         }
         grams_->setText(filament);
-        time_->setText(sliced || estimate.seconds.high < 3600 ? tr("%1 min").arg(format(estimate.seconds, 60, 1))
-                                                    : tr("%1 h").arg(format(estimate.seconds, 3600, 2)));
+        if (sliced) {
+            time_->setText(formatPrintDuration(estimate.seconds.central));
+        } else {
+            const auto low = formatPrintDuration(estimate.seconds.low);
+            const auto high = formatPrintDuration(std::ceil(estimate.seconds.high / 60) * 60);
+            time_->setText(low == high ? low : tr("%1 – %2").arg(low, high));
+        }
         const int currencyDecimals = currency == QStringLiteral("JPY") || currency == QStringLiteral("KRW")
             || currency == QStringLiteral("VND") || currency == QStringLiteral("CLP") ? 0 : 2;
         cost_->setText(result_->cost
@@ -921,10 +994,14 @@ void CostEstimatorPanel::updateResults()
     if (!model_.volume || *model_.volume <= 0)
         return status(tr("A closed solid with usable volume is required."));
     if (!valid) {
+        if (data.speed < minPrintSpeed || data.speed > maxPrintSpeed)
+            return status(tr("Enter a speed from %1 to %2 mm/s.").arg(minPrintSpeed).arg(maxPrintSpeed));
+        if (data.material < 0)
+            return status(tr("Select a material."));
         if (data.shells == 0 && data.infill == 0)
             return status(tr("Set at least one shell or a positive infill density."));
-        return status(tr("Layer height must be at most %1 mm for this nozzle.")
-            .arg(locale.toString(0.8 * data.nozzle, 'f', 2)));
+        return status(tr("Layer height must be between %1 and %2 mm for this nozzle.")
+            .arg(locale.toString(height_->minimum()), locale.toString(height_->maximum())));
     }
     if (calculating)
         return status(message, true);

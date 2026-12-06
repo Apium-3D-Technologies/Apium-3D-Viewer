@@ -117,7 +117,7 @@ QString filamentPreset(const PrintSettings &settings)
         return u"Apium PA-CFR (Textured PEI)"_s;
     if (name == u"POM"_s)
         return u"Apium POM (POM Plate)"_s;
-    if (name == u"ULTEM-9085"_s)
+    if (name == u"PEI (ULTEM 9085)"_s)
         return u"Apium ULTEM 9085 (Glass)"_s;
     if (name == u"PLA"_s || name == u"PETG"_s || name == u"PEEK"_s || name == u"PEEK-CFR"_s
         || name == u"PEEK-GFR"_s || name == u"ABS"_s || name == u"PVDF"_s)
@@ -176,8 +176,8 @@ std::optional<Settings> slicingSettings(const QString &bundle, const PrintSettin
     const auto width = QByteArray::number(settings.nozzle * 1.12, 'g', 12);
     config.insert(Settings{
         {"nozzle_diameter", QByteArray::number(settings.nozzle)}, {"layer_height", height},
-        {"first_layer_height", height}, {"min_layer_height", "0.001"},
-        {"max_layer_height", QByteArray::number(0.8 * settings.nozzle)},
+        {"first_layer_height", height}, {"min_layer_height", QByteArray::number(minLayerHeightRatio * settings.nozzle)},
+        {"max_layer_height", QByteArray::number(maxLayerHeightRatio * settings.nozzle)},
         {"use_relative_layer_heights", "0"}, {"use_relative_min_max_layer_heights", "0"},
         {"perimeters", shells}, {"bottom_solid_layers", shells}, {"top_solid_layers", shells},
         {"bottom_solid_min_thickness", "0"}, {"top_solid_min_thickness", "0"},

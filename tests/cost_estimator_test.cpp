@@ -83,15 +83,22 @@ void exercise()
     settings.shells = 0;
     settings.infill = 0;
     check(!estimatePrint(*geometry, settings), "empty print settings are invalid");
-    settings.layerHeight = 0.4;
-    check(!validPrintSettings(settings), "layer height limit");
     settings = {};
-    settings.nozzle = 0.1;
-    settings.layerHeight = 0.08;
-    check(validPrintSettings(settings), "smallest nozzle accepts a valid height");
-    settings.nozzle = 1.0;
-    settings.layerHeight = 0.8;
-    check(validPrintSettings(settings), "largest nozzle accepts a valid height");
+    for (const auto nozzle : printNozzles) {
+        settings.nozzle = nozzle;
+        settings.layerHeight = 0.25 * nozzle;
+        check(validPrintSettings(settings), "25% layer height is valid");
+        settings.layerHeight -= 0.001;
+        check(!validPrintSettings(settings), "layer height below 25% is rejected");
+        settings.layerHeight = 0.75 * nozzle;
+        check(validPrintSettings(settings), "75% layer height is valid");
+        settings.layerHeight += 0.001;
+        check(!validPrintSettings(settings), "layer height above 75% is rejected");
+    }
+    check(formatPrintDuration(59) == QStringLiteral("0m") && formatPrintDuration(420) == QStringLiteral("7m")
+        && formatPrintDuration(3600) == QStringLiteral("1h0m") && formatPrintDuration(7380) == QStringLiteral("2h3m")
+        && formatPrintDuration(86400 + 420) == QStringLiteral("1d0h7m")
+        && formatPrintDuration(86400 + 7380) == QStringLiteral("1d2h3m"), "print time omits leading zero units");
     settings = {};
     settings.speed = printSpeeds.front();
     const auto slow = estimatePrint(*geometry, settings);
