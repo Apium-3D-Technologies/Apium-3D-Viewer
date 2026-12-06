@@ -5,7 +5,10 @@
 #include <QComboBox>
 #include <QIcon>
 #include <QPolygonF>
+#include <QProgressBar>
 #include <QQuaternion>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QWidget>
 #include <QVariantAnimation>
 #include <functional>
@@ -20,6 +23,24 @@ enum class Icon { Settings, Globe, Section, Compare, Stats, Measure, Align, Sele
 
 QIcon icon(Icon shape, const Colors &colors, int size = 24, bool accentWhenChecked = false);
 void prepareDropdown(QWidget &popup);
+
+class ProgressBar final : public QProgressBar {
+public:
+    explicit ProgressBar(QWidget *parent);
+    void setProgress(int percent);
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
+protected:
+    void paintEvent(QPaintEvent *) override;
+    void showEvent(QShowEvent *event) override;
+    void hideEvent(QHideEvent *event) override;
+
+private:
+    QElapsedTimer motion_;
+    QTimer animation_;
+    void updateAnimation();
+};
 
 class OverlayComboBox final : public QComboBox {
 public:

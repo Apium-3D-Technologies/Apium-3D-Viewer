@@ -15,6 +15,81 @@
 
 namespace apium::ui {
 
+ProgressBar::ProgressBar(QWidget *parent) : QProgressBar(parent)
+{
+    setRange(0, 100);
+    setValue(0);
+    setTextVisible(false);
+    setFixedHeight(14);
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+    setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    animation_.setInterval(32);
+    connect(&animation_, &QTimer::timeout, this, QOverload<>::of(&QWidget::update));
+    connect(this, &QProgressBar::valueChanged, this, QOverload<>::of(&QWidget::update));
+}
+
+QSize ProgressBar::sizeHint() const { return {420, 14}; }
+QSize ProgressBar::minimumSizeHint() const { return {0, 14}; }
+
+void ProgressBar::setProgress(int percent)
+{
+    setRange(0, percent < 0 ? 0 : 100);
+    if (percent >= 0)
+        setValue(percent);
+    updateAnimation();
+    update();
+}
+
+void ProgressBar::showEvent(QShowEvent *event)
+{
+    QProgressBar::showEvent(event);
+    updateAnimation();
+}
+
+void ProgressBar::hideEvent(QHideEvent *event)
+{
+    animation_.stop();
+    QProgressBar::hideEvent(event);
+}
+
+void ProgressBar::updateAnimation()
+{
+    if (isVisible() && maximum() == minimum()) {
+        if (!animation_.isActive()) {
+            motion_.start();
+            animation_.start();
+        }
+    } else {
+        animation_.stop();
+    }
+}
+
+void ProgressBar::paintEvent(QPaintEvent *)
+{
+    QPainter painter(this);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const QRectF track = rect();
+    const auto radius = track.height() / 2;
+    QPainterPath clip;
+    clip.addRoundedRect(track, radius, radius);
+    painter.fillPath(clip, palette().color(QPalette::Mid));
+    painter.setClipPath(clip);
+    const bool busy = maximum() == minimum();
+    const qreal fraction = busy ? 0.30 : std::clamp(qreal(value() - minimum()) / (maximum() - minimum()), 0., 1.);
+    const qreal width = track.width() * fraction;
+    const qreal position = busy && motion_.isValid() ? qreal(motion_.elapsed() % 1250) / 1250 : 0;
+    const qreal offset = busy ? position * (track.width() + width) - width : 0;
+    const bool reverse = isRightToLeft() != invertedAppearance();
+    const QRectF fill(reverse ? track.right() - offset - width : track.left() + offset, track.top(), width, track.height());
+    QLinearGradient gradient(fill.topLeft(), fill.topRight());
+    const auto color = palette().color(QPalette::Highlight);
+    gradient.setColorAt(0, color.darker(110));
+    gradient.setColorAt(1, color.lighter(145));
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(gradient);
+    painter.drawRoundedRect(fill, radius, radius);
+}
+
 void OverlayComboBox::showPopup()
 {
     if (!count())

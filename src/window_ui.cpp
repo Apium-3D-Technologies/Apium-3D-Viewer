@@ -64,43 +64,6 @@ constexpr int unnamedRole = Qt::UserRole + 2;
 const std::array units{QString{}, QStringLiteral("µm"), QStringLiteral("mm"), QStringLiteral("cm"),
                        QStringLiteral("m"), QStringLiteral("in"), QStringLiteral("ft")};
 
-class LoadingBar final : public QProgressBar {
-public:
-    explicit LoadingBar(QWidget *parent) : QProgressBar(parent)
-    {
-        setRange(0, 100);
-        setValue(0);
-        setTextVisible(false);
-        setFixedHeight(14);
-        setAttribute(Qt::WA_TransparentForMouseEvents);
-        setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
-        connect(this, &QProgressBar::valueChanged, this, [this] { update(); });
-    }
-
-    QSize sizeHint() const override { return {420, 14}; }
-    QSize minimumSizeHint() const override { return {0, 14}; }
-
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        painter.setRenderHint(QPainter::Antialiasing);
-        const QRectF track = rect();
-        QPainterPath clip;
-        clip.addRoundedRect(track, 7, 7);
-        painter.fillPath(clip, palette().color(QPalette::Mid));
-        painter.setClipPath(clip);
-        const qreal fraction = qreal(value() - minimum()) / (maximum() - minimum());
-        const QRectF fill(track.left(), track.top(), track.width() * fraction, track.height());
-        QLinearGradient gradient(track.topLeft(), track.topRight());
-        gradient.setColorAt(0, ui::accent.darker(110));
-        gradient.setColorAt(1, ui::accent.lighter(145));
-        painter.setPen(Qt::NoPen);
-        painter.setBrush(gradient);
-        painter.drawRoundedRect(fill, 7, 7);
-    }
-};
-
 class EditableSlicerName final : public QLabel {
 public:
     using QLabel::QLabel;
@@ -1160,7 +1123,7 @@ void ViewerWindow::buildOverlays()
         pane.status->setWordWrap(true);
         pane.status->setAlignment(Qt::AlignCenter);
         pane.status->setTextFormat(Qt::PlainText);
-        pane.progress = new LoadingBar(view_);
+        pane.progress = new ui::ProgressBar(view_);
         pane.progress->setObjectName(QStringLiteral("loadProgress") + id);
         pane.progress->hide();
         placeholderLayout->addWidget(pane.open, 0, Qt::AlignHCenter);
