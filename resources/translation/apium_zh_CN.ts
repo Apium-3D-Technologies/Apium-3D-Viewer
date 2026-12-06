@@ -742,8 +742,20 @@ Licensed under GNU GPL version 3.</source>
         <translation>打印成本</translation>
     </message>
     <message>
+        <source>Requires ApiumSlicer DEV.</source>
+        <translation>需要 ApiumSlicer DEV。</translation>
+    </message>
+    <message>
         <source>Currency</source>
         <translation>货币</translation>
+    </message>
+    <message>
+        <source>Search currencies…</source>
+        <translation>搜索货币…</translation>
+    </message>
+    <message>
+        <source>No matching currencies</source>
+        <translation>没有匹配的货币</translation>
     </message>
     <message>
         <source>Automatic (%1)</source>
@@ -752,6 +764,18 @@ Licensed under GNU GPL version 3.</source>
 </context>
 <context>
     <name>apium::CostEstimatorPanel</name>
+    <message>
+        <source>Search materials…</source>
+        <translation>搜索材料…</translation>
+    </message>
+    <message>
+        <source>No matching materials</source>
+        <translation>没有匹配的材料</translation>
+    </message>
+    <message>
+        <source>Generating GCODE</source>
+        <translation>正在生成 GCODE</translation>
+    </message>
     <message>
         <source>Processing the mesh…</source>
         <translation>正在处理网格…</translation>
@@ -1005,8 +1029,16 @@ Licensed under GNU GPL version 3.</source>
         <translation>至少设置一层壳层，或将填充密度设为大于零。</translation>
     </message>
     <message>
-        <source>Layer height must be at most %1 mm for this nozzle.</source>
-        <translation>此喷嘴的层高不得超过 %1 毫米。</translation>
+        <source>Layer height must be between %1 and %2 mm for this nozzle.</source>
+        <translation>此喷嘴的层高必须介于 %1 和 %2 毫米之间。</translation>
+    </message>
+    <message>
+        <source>Enter a speed from %1 to %2 mm/s.</source>
+        <translation>请输入 %1 到 %2 毫米/秒的速度。</translation>
+    </message>
+    <message>
+        <source>Select a material.</source>
+        <translation>请选择材料。</translation>
     </message>
     <message>
         <source>A print estimate is unavailable for this model.</source>

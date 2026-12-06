@@ -742,8 +742,20 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
         <translation>Coste de impresión</translation>
     </message>
     <message>
+        <source>Requires ApiumSlicer DEV.</source>
+        <translation>Requiere ApiumSlicer DEV.</translation>
+    </message>
+    <message>
         <source>Currency</source>
         <translation>Moneda</translation>
+    </message>
+    <message>
+        <source>Search currencies…</source>
+        <translation>Buscar monedas…</translation>
+    </message>
+    <message>
+        <source>No matching currencies</source>
+        <translation>No hay monedas que coincidan</translation>
     </message>
     <message>
         <source>Automatic (%1)</source>
@@ -752,6 +764,18 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
 </context>
 <context>
     <name>apium::CostEstimatorPanel</name>
+    <message>
+        <source>Search materials…</source>
+        <translation>Buscar materiales…</translation>
+    </message>
+    <message>
+        <source>No matching materials</source>
+        <translation>No hay materiales que coincidan</translation>
+    </message>
+    <message>
+        <source>Generating GCODE</source>
+        <translation>Generando GCODE</translation>
+    </message>
     <message>
         <source>Processing the mesh…</source>
         <translation>Procesando la malla…</translation>
@@ -1005,8 +1029,16 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
         <translation>Indica al menos una capa de pared o una densidad de relleno mayor que cero.</translation>
     </message>
     <message>
-        <source>Layer height must be at most %1 mm for this nozzle.</source>
-        <translation>La altura de capa no puede superar %1 mm para esta boquilla.</translation>
+        <source>Layer height must be between %1 and %2 mm for this nozzle.</source>
+        <translation>La altura de capa debe estar entre %1 y %2 mm para esta boquilla.</translation>
+    </message>
+    <message>
+        <source>Enter a speed from %1 to %2 mm/s.</source>
+        <translation>Introduce una velocidad de %1 a %2 mm/s.</translation>
+    </message>
+    <message>
+        <source>Select a material.</source>
+        <translation>Selecciona un material.</translation>
     </message>
     <message>
         <source>A print estimate is unavailable for this model.</source>

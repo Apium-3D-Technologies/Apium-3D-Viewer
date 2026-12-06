@@ -592,8 +592,20 @@
         <translation>تكلفة الطباعة</translation>
     </message>
     <message>
+        <source>Requires ApiumSlicer DEV.</source>
+        <translation>يتطلب ApiumSlicer DEV.</translation>
+    </message>
+    <message>
         <source>Currency</source>
         <translation>العملة</translation>
+    </message>
+    <message>
+        <source>Search currencies…</source>
+        <translation>ابحث عن عملة…</translation>
+    </message>
+    <message>
+        <source>No matching currencies</source>
+        <translation>لا توجد عملات مطابقة</translation>
     </message>
     <message>
         <source>Automatic (%1)</source>
@@ -602,6 +614,18 @@
 </context>
 <context>
     <name>apium::CostEstimatorPanel</name>
+    <message>
+        <source>Search materials…</source>
+        <translation>ابحث عن مادة…</translation>
+    </message>
+    <message>
+        <source>No matching materials</source>
+        <translation>لا توجد مواد مطابقة</translation>
+    </message>
+    <message>
+        <source>Generating GCODE</source>
+        <translation>جارٍ إنشاء GCODE</translation>
+    </message>
     <message>
         <source>Processing the mesh…</source>
         <translation>جارٍ معالجة الشبكة…</translation>
@@ -855,8 +879,16 @@
         <translation>عيّن طبقة غلاف واحدة على الأقل أو كثافة حشو أكبر من الصفر.</translation>
     </message>
     <message>
-        <source>Layer height must be at most %1 mm for this nozzle.</source>
-        <translation>يجب ألا يتجاوز ارتفاع الطبقة %1 مم لهذه الفوهة.</translation>
+        <source>Layer height must be between %1 and %2 mm for this nozzle.</source>
+        <translation>يجب أن يكون ارتفاع الطبقة بين %1 و%2 مم لهذه الفوهة.</translation>
+    </message>
+    <message>
+        <source>Enter a speed from %1 to %2 mm/s.</source>
+        <translation>أدخل سرعة من %1 إلى %2 مم/ث.</translation>
+    </message>
+    <message>
+        <source>Select a material.</source>
+        <translation>اختر مادة.</translation>
     </message>
     <message>
         <source>A print estimate is unavailable for this model.</source>

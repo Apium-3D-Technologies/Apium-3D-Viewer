@@ -592,8 +592,20 @@
         <translation>प्रिंट लागत</translation>
     </message>
     <message>
+        <source>Requires ApiumSlicer DEV.</source>
+        <translation>ApiumSlicer DEV आवश्यक है।</translation>
+    </message>
+    <message>
         <source>Currency</source>
         <translation>मुद्रा</translation>
+    </message>
+    <message>
+        <source>Search currencies…</source>
+        <translation>मुद्रा खोजें…</translation>
+    </message>
+    <message>
+        <source>No matching currencies</source>
+        <translation>कोई मिलती-जुलती मुद्रा नहीं मिली</translation>
     </message>
     <message>
         <source>Automatic (%1)</source>
@@ -602,6 +614,18 @@
 </context>
 <context>
     <name>apium::CostEstimatorPanel</name>
+    <message>
+        <source>Search materials…</source>
+        <translation>सामग्री खोजें…</translation>
+    </message>
+    <message>
+        <source>No matching materials</source>
+        <translation>कोई मिलती-जुलती सामग्री नहीं मिली</translation>
+    </message>
+    <message>
+        <source>Generating GCODE</source>
+        <translation>GCODE बनाया जा रहा है</translation>
+    </message>
     <message>
         <source>Processing the mesh…</source>
         <translation>मेश प्रोसेस हो रहा है…</translation>
@@ -855,8 +879,16 @@
         <translation>कम से कम एक शेल या शून्य से अधिक भराव घनत्व सेट करें।</translation>
     </message>
     <message>
-        <source>Layer height must be at most %1 mm for this nozzle.</source>
-        <translation>इस नोज़ल के लिए परत की ऊँचाई अधिकतम %1 मिमी हो सकती है।</translation>
+        <source>Layer height must be between %1 and %2 mm for this nozzle.</source>
+        <translation>इस नोज़ल के लिए परत की ऊँचाई %1 से %2 मिमी के बीच होनी चाहिए।</translation>
+    </message>
+    <message>
+        <source>Enter a speed from %1 to %2 mm/s.</source>
+        <translation>%1 से %2 मिमी/से की गति दर्ज करें।</translation>
+    </message>
+    <message>
+        <source>Select a material.</source>
+        <translation>सामग्री चुनें।</translation>
     </message>
     <message>
         <source>A print estimate is unavailable for this model.</source>

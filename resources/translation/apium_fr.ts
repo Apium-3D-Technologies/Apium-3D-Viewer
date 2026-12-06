@@ -742,8 +742,20 @@ Distribué sous licence GNU GPL version 3.</translation>
         <translation>Coût d’impression</translation>
     </message>
     <message>
+        <source>Requires ApiumSlicer DEV.</source>
+        <translation>Nécessite ApiumSlicer DEV.</translation>
+    </message>
+    <message>
         <source>Currency</source>
         <translation>Devise</translation>
+    </message>
+    <message>
+        <source>Search currencies…</source>
+        <translation>Rechercher une devise…</translation>
+    </message>
+    <message>
+        <source>No matching currencies</source>
+        <translation>Aucune devise correspondante</translation>
     </message>
     <message>
         <source>Automatic (%1)</source>
@@ -752,6 +764,18 @@ Distribué sous licence GNU GPL version 3.</translation>
 </context>
 <context>
     <name>apium::CostEstimatorPanel</name>
+    <message>
+        <source>Search materials…</source>
+        <translation>Rechercher un matériau…</translation>
+    </message>
+    <message>
+        <source>No matching materials</source>
+        <translation>Aucun matériau correspondant</translation>
+    </message>
+    <message>
+        <source>Generating GCODE</source>
+        <translation>Génération du GCODE</translation>
+    </message>
     <message>
         <source>Processing the mesh…</source>
         <translation>Traitement du maillage…</translation>
@@ -1005,8 +1029,16 @@ Distribué sous licence GNU GPL version 3.</translation>
         <translation>Indiquez au moins une coque ou une densité de remplissage positive.</translation>
     </message>
     <message>
-        <source>Layer height must be at most %1 mm for this nozzle.</source>
-        <translation>La hauteur de couche doit être inférieure ou égale à %1 mm pour cette buse.</translation>
+        <source>Layer height must be between %1 and %2 mm for this nozzle.</source>
+        <translation>La hauteur de couche doit être comprise entre %1 et %2 mm pour cette buse.</translation>
+    </message>
+    <message>
+        <source>Enter a speed from %1 to %2 mm/s.</source>
+        <translation>Saisissez une vitesse comprise entre %1 et %2 mm/s.</translation>
+    </message>
+    <message>
+        <source>Select a material.</source>
+        <translation>Sélectionnez un matériau.</translation>
     </message>
     <message>
         <source>A print estimate is unavailable for this model.</source>

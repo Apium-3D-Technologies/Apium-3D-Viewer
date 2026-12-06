@@ -822,8 +822,20 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <translation>Druckkosten</translation>
     </message>
     <message>
+        <source>Requires ApiumSlicer DEV.</source>
+        <translation>Erfordert ApiumSlicer DEV.</translation>
+    </message>
+    <message>
         <source>Currency</source>
         <translation>Währung</translation>
+    </message>
+    <message>
+        <source>Search currencies…</source>
+        <translation>Währung suchen…</translation>
+    </message>
+    <message>
+        <source>No matching currencies</source>
+        <translation>Keine passenden Währungen</translation>
     </message>
     <message>
         <source>Automatic (%1)</source>
@@ -832,6 +844,14 @@ Lizenziert unter der GNU GPL Version 3.</translation>
 </context>
 <context>
     <name>apium::CostEstimatorPanel</name>
+    <message>
+        <source>Search materials…</source>
+        <translation>Material suchen…</translation>
+    </message>
+    <message>
+        <source>No matching materials</source>
+        <translation>Keine passenden Materialien</translation>
+    </message>
     <message>
         <source>Processing the mesh…</source>
         <translation>Mesh verarbeiten</translation>
@@ -1085,8 +1105,16 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <translation>Geben Sie mindestens eine Schale oder eine Fülldichte größer als null an.</translation>
     </message>
     <message>
-        <source>Layer height must be at most %1 mm for this nozzle.</source>
-        <translation>Für diese Düse darf die Schichthöhe höchstens %1 mm betragen.</translation>
+        <source>Layer height must be between %1 and %2 mm for this nozzle.</source>
+        <translation>Die Schichthöhe muss für diese Düse zwischen %1 und %2 mm liegen.</translation>
+    </message>
+    <message>
+        <source>Enter a speed from %1 to %2 mm/s.</source>
+        <translation>Gib eine Geschwindigkeit zwischen %1 und %2 mm/s ein.</translation>
+    </message>
+    <message>
+        <source>Select a material.</source>
+        <translation>Wähle ein Material aus.</translation>
     </message>
     <message>
         <source>A print estimate is unavailable for this model.</source>
