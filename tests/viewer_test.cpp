@@ -1,15 +1,19 @@
 #include "viewport.hpp"
 #include "window.hpp"
+#include "cost_estimator_slicer.hpp"
+#include "cost_estimator_panel.hpp"
 
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <IGESControl_Writer.hxx>
 #include <STEPControl_Writer.hxx>
 #include <lib3mf_implicit.hpp>
+#include <QAbstractItemView>
 #include <QApplication>
 #include <QBoxLayout>
 #include <QCheckBox>
-#include <QComboBox>
 #include <QClipboard>
+#include <QComboBox>
+#include <QCompleter>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -31,7 +35,9 @@
 #include <QMenu>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QProgressBar>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSettings>
 #include <QShortcut>
 #include <QScrollArea>
@@ -2061,12 +2067,112 @@ int main(int argc, char **argv)
         const auto paths = fixtures(directory);
         if (args.contains(QStringLiteral("--cost-estimator"))) {
             QSettings().setValue(QStringLiteral("languageMode"), QStringLiteral("en"));
+            const bool requireSlicing = args.contains(QStringLiteral("--require-apium-slicer"));
+            if (requireSlicing) {
+                const auto applications = installedSlicers();
+                const auto app = std::ranges::find(applications, QStringLiteral("apium"), &SlicerApplication::id);
+                check(app != applications.end(), "ApiumSlicer is installed");
+                const auto slicer = ApiumSlicerCli::fromApplication(*app);
+                check(slicer.has_value(), "ApiumSlicer CLI and machine profiles are available");
+                const auto cancel = std::make_shared<std::atomic_bool>();
+                std::shared_ptr<const Scene> solid;
+                loadModel(paths[0], cancel, [&](LoadResult loaded) { solid = std::move(loaded.scene); }, false);
+                check(solid && solid->instances.size() == 1, "the slicing fixture is a single solid");
+                auto plate = *solid;
+                plate.instances.push_back(solid->instances.front());
+                const InstanceMask onlyFirst{1, 0};
+                const auto onePlate = PreparedPrintPlate::create(plate, &onlyFirst, 1, cancel);
+                const auto twoPlate = PreparedPrintPlate::create(plate, nullptr, 1, cancel);
+                check(onePlate && onePlate->instanceCount() == 1 && twoPlate && twoPlate->instanceCount() == 2,
+                    "the prepared 3MF contains one build item per visible instance");
+                const auto one = slicer->estimate(*onePlate, {}, cancel).print;
+                const auto two = slicer->estimate(*twoPlate, {}, cancel).print;
+                check(one && two && two->filamentMillimeters > 1.8 * one->filamentMillimeters,
+                    "ApiumSlicer arranges both overlapping instances and excludes hidden instances");
+                PrintSettings changedSettings;
+                changedSettings.layerHeight = 0.1;
+                const auto updated = slicer->estimate(*twoPlate, changedSettings, cancel).print;
+                check(updated && updated->seconds != two->seconds, "another calculation reuses the prepared plate");
+                plate.instances.back().transform.scale(200);
+                const auto oversized = PreparedPrintPlate::create(plate, nullptr, 1, cancel);
+                check(oversized && !slicer->estimate(*oversized, {}, cancel).print, "a partial plate is rejected");
+
+                const int jsonCli = args.indexOf(QStringLiteral("--estimate-json-cli"));
+                if (jsonCli >= 0) {
+                    check(jsonCli + 1 < args.size(), "provide the new ApiumSlicer executable");
+                    const ApiumSlicerCli modern{QFileInfo(args.at(jsonCli + 1)).absoluteFilePath(), {}};
+                    if (args.contains(QStringLiteral("--expect-json-discovery"))) {
+                        const auto selected = ApiumSlicerCli::latestInstalled();
+                        check(selected && QFileInfo(selected->executable).canonicalFilePath()
+                            == QFileInfo(modern.executable).canonicalFilePath(),
+                            "the newer Slicer on PATH takes precedence over the installed legacy variants");
+                    }
+                    std::vector<std::pair<EstimatePhase, int>> progress;
+                    const auto reply = modern.estimate(*twoPlate, {}, cancel, [&](EstimatePhase phase, int percent) {
+                        progress.emplace_back(phase, percent);
+                    });
+                    check(reply.print && reply.errorCode.isEmpty() && reply.print->partGrams
+                        && reply.print->filamentMillimeters > 0 && reply.print->seconds > 0,
+                        "the JSON CLI estimates the same complete plate and returns the net part mass");
+                    check(!progress.empty() && progress.back() == std::pair{EstimatePhase::Done, 100}
+                        && std::ranges::is_sorted(progress, {}, &std::pair<EstimatePhase, int>::second),
+                        "the JSON CLI reports monotone live progress through 100 percent");
+                    const auto failed = modern.estimate(*oversized, {}, cancel);
+                    check(!failed.print && failed.errorCode == QStringLiteral("DOES_NOT_FIT") && !failed.diagnostic.isEmpty(),
+                        "JSON fit errors are returned directly without falling back to the standard CLI");
+                    const auto cancelled = modern.estimate(*twoPlate, {}, cancel, [&](EstimatePhase phase, int) {
+                        if (phase == EstimatePhase::LoadModel)
+                            *cancel = true;
+                    });
+                    check(*cancel && !cancelled.print && cancelled.errorCode.isEmpty(), "cancellation discards the JSON result");
+                    *cancel = false;
+
+                    const auto oversizedScene = std::make_shared<Scene>(plate);
+                    const auto stats = statistics(*oversizedScene);
+                    QSettings panelSettings;
+                    CostEstimatorPanel estimator(panelSettings, 0, modern, nullptr);
+                    estimator.setModel(oversizedScene, {}, 1, &stats, false, true,
+                        QStringLiteral("box.step"), QStringLiteral("mm"), 1);
+                    estimator.setActive(true);
+                    estimator.show();
+                    auto &bar = control<QProgressBar>(estimator, "costCalculationProgress");
+                    bool showedProgress = false;
+                    QObject::connect(&bar, &QProgressBar::valueChanged, &estimator, [&](int value) {
+                        showedProgress |= bar.isVisible() && bar.maximum() == 100 && value > 0;
+                    });
+                    control<QPushButton>(estimator, "costCalculate").click();
+                    waitFor([&] {
+                        const auto &message = control<QLabel>(estimator, "costCalculationMessage");
+                        return message.isVisible() && message.text().contains(QStringLiteral("could not fit all parts"));
+                    }, "the estimator displays the JSON fit error");
+                    check(showedProgress && !bar.isVisible(), "the estimator displays determinate JSON progress until the error");
+                    check(control<QLabel>(estimator, "costEstimateMass").text() == QStringLiteral("—"),
+                        "no geometry estimate replaces the JSON fit error");
+                }
+            }
             const auto calculate = [](QWidget &panel, const char *result, const QString &suffix) {
                 auto &button = control<QPushButton>(panel, "costCalculate");
+                auto &label = control<QLabel>(panel, result);
+                const auto speed = control<QComboBox>(panel, "costSpeed").currentText();
                 waitFor([&] { return button.isEnabled(); }, "cost tool is ready to calculate");
                 button.click();
-                waitFor([&] { return control<QLabel>(panel, result).text().endsWith(suffix); },
-                    "calculate updates the requested cost result");
+                try {
+                    waitFor([&] { return label.text().section(u'\n', 0, 0).endsWith(suffix); },
+                        "calculate updates the requested cost result");
+                } catch (const std::runtime_error &) {
+                    throw std::runtime_error(QStringLiteral("Calculate at %1 expected %2 ending in %3, got %4 (%5)")
+                        .arg(speed, QString::fromLatin1(result), suffix, label.text(), button.toolTip()).toStdString());
+                }
+            };
+            const auto preparedPlates = [] {
+                const auto temp = QDir::temp();
+                QStringList plates;
+                for (const auto &folder : temp.entryList({QStringLiteral("apium-print-plate-*")}, QDir::Dirs)) {
+                    const auto path = temp.filePath(folder + QStringLiteral("/plate.3mf"));
+                    if (QFileInfo::exists(path))
+                        plates << path;
+                }
+                return plates;
             };
             const auto open = [&](ViewerWindow &window) {
                 if (!native)
@@ -2074,8 +2180,14 @@ int main(int argc, char **argv)
                 window.show();
                 auto &tool = control<QToolButton>(window, "costEstimatorTool");
                 check(!tool.isEnabled(), "cost tool needs a model");
+                const auto before = requireSlicing ? preparedPlates() : QStringList{};
                 window.openFiles({paths[0], paths[1]});
                 waitFor([&] { return tool.isEnabled(); }, "cost tool available");
+                if (requireSlicing) {
+                    waitFor([&] {
+                        return std::ranges::any_of(preparedPlates(), [&](const QString &path) { return !before.contains(path); });
+                    }, "opening a model prepares a slicer mesh before the estimator is opened");
+                }
                 tool.click();
                 auto &panel = control<QWidget>(window, "costEstimator");
                 auto &left = control<QScrollArea>(window, "costInspector");
@@ -2084,7 +2196,14 @@ int main(int argc, char **argv)
                     && panel.window() == &window, "cost tools use the two viewer inspectors");
                 check(control<QLabel>(panel, "costEstimateMass").text() == QStringLiteral("—"),
                     "opening the inspector waits for Calculate");
+                check(!control<QToolButton>(panel, "costCopyEstimate").isEnabled(),
+                    "the estimate cannot be copied before calculation");
                 calculate(panel, "costEstimateMass", QStringLiteral(" g"));
+                if (requireSlicing) {
+                    const auto &filament = control<QLabel>(panel, "costEstimateMass");
+                    check(filament.text().contains(u'\n') && filament.toolTip().contains(QStringLiteral("ApiumSlicer")),
+                        "Calculate displays the actual filament length and names its source");
+                }
             };
             {
                 ViewerWindow window(timer, {});
@@ -2093,7 +2212,50 @@ int main(int argc, char **argv)
                 auto &right = control<QWidget>(window, "costEstimatorB");
                 auto &cost = control<QLabel>(panel, "costEstimatePrice");
                 auto &time = control<QLabel>(panel, "costEstimateTime");
-                check(cost.text() == QStringLiteral("—"), "rates are initially empty");
+                check(cost.text().endsWith(QStringLiteral(" USD")), "preset rates produce a cost on first calculation");
+                auto &copy = control<QToolButton>(panel, "costCopyEstimate");
+                check(copy.isEnabled() && !copy.icon().isNull(), "the calculated estimate can be copied");
+                const auto buttonGeometry = copy.geometry();
+                const auto idleCopy = copy.grab().toImage();
+                copy.click();
+                waitFor([&] { return copy.grab().toImage() != idleCopy; }, "copy feedback animates the button");
+                waitFor([&] { return copy.grab().toImage() == idleCopy; }, "copy feedback restores the button");
+                check(copy.geometry() == buttonGeometry, "copy feedback keeps the hit area and layout stable");
+                const auto clipboard = QApplication::clipboard()->text();
+                check(clipboard.startsWith(QStringLiteral(
+                    "Part: box.step\n\nLenght: 2mm\nWidth: 3mm\nHeight: 4mm\nVolume: 24mm³\n\n"
+                    "Printing Material: PLA\nColor : \n\nNozzle: 0.4 mm\nLayerheight: 0.2 mm\nShells: 2\n"
+                    "Infill density: 20 %\nPrint speed: 50 mm/s\nSupport: no\n\nNet weight: ~ "))
+                    && clipboard.contains(QRegularExpression(QStringLiteral(
+                        "Net weight: ~ [0-9.]+g\nPrint time: ~ 0h[0-9]+m\n")))
+                    && clipboard.endsWith(QStringLiteral(
+                        "\nHS Code: 39269097\nCountry of Origin: Federal Republic of Germany")),
+                    "the clipboard contains the part data and English print estimate template");
+                auto &support = control<QCheckBox>(panel, "costSupport");
+                support.setChecked(true);
+                calculate(panel, "costEstimatePrice", QStringLiteral(" USD"));
+                copy.click();
+                check(QApplication::clipboard()->text().contains(QRegularExpression(QStringLiteral(
+                    "Support: yes\n\nNet weight: ~ [0-9.]+g\n"))),
+                    "the clipboard keeps the net weight field when supports are enabled");
+                support.setChecked(false);
+                auto &speed = control<QComboBox>(panel, "costSpeed");
+                auto &customSpeed = control<QSpinBox>(panel, "costCustomSpeed");
+                check(speed.currentData().toInt() == 50 && !customSpeed.isVisible(),
+                    "the default speed preset hides the custom input");
+                speed.setCurrentIndex(speed.findText(QStringLiteral("Custom")));
+                customSpeed.setValue(201);
+                auto &otherSpeed = control<QSpinBox>(right, "costCustomSpeedB");
+                check(customSpeed.isVisible() && customSpeed.value() == 200
+                    && otherSpeed.isVisible() && otherSpeed.value() == 200, "custom speeds are capped and synced");
+                calculate(panel, "costEstimatePrice", QStringLiteral(" USD"));
+                copy.click();
+                check(QApplication::clipboard()->text().contains(QStringLiteral("\nPrint speed: 200 mm/s\n")),
+                    "the clipboard uses the custom print speed");
+                if (requireSlicing)
+                    check(control<QLabel>(panel, "costEstimateMass").text().contains(u'\n'),
+                        "the maximum custom speed is accepted by ApiumSlicer");
+                speed.setCurrentIndex(speed.findData(50));
                 check(!panel.findChild<QLabel *>(QStringLiteral("costEstimatorModel")), "the panel omits the model name");
                 auto &nozzle = control<QComboBox>(panel, "costNozzle");
                 auto &otherNozzle = control<QComboBox>(right, "costNozzleB");
@@ -2125,6 +2287,42 @@ int main(int argc, char **argv)
 
                 auto &rate = control<QLineEdit>(panel, "costMachineRate");
                 auto &materialPrice = control<QLineEdit>(panel, "costMaterialPrice");
+                check(rate.text() == QStringLiteral("10.00"), "machine cost defaults to ten per hour");
+                check(materialPrice.text() == QStringLiteral("27.00"), "PLA has a default price in the panel currency");
+                auto &material = control<QComboBox>(panel, "costMaterial");
+                QStringList materialNames;
+                for (int i = 0; i < material.count(); ++i)
+                    materialNames.append(material.itemText(i));
+                check(material.isEditable() && materialNames.first() == QStringLiteral("ABS")
+                    && materialNames.contains(QStringLiteral("ULTEM-9085"))
+                    && std::ranges::is_sorted(materialNames),
+                    "the editable material list contains the vendor materials in alphabetical order");
+                auto *search = material.lineEdit();
+                const auto typeMaterial = [&](const QString &query) {
+                    search->setFocus();
+                    search->selectAll();
+                    QKeyEvent key(QEvent::KeyPress, 0, Qt::NoModifier, query);
+                    QApplication::sendEvent(search, &key);
+                };
+                typeMaterial(QStringLiteral("gfr"));
+                check(material.completer()->completionCount() == 1
+                    && material.completer()->currentCompletion() == QStringLiteral("PEEK-GFR"),
+                    "search finds a case-insensitive substring while typing");
+                QKeyEvent down(QEvent::KeyPress, Qt::Key_Down, Qt::NoModifier);
+                QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+                auto *matches = material.completer()->popup();
+                check(matches->isVisible(), "typing shows a popup with the live matches");
+                QApplication::sendEvent(matches, &down);
+                QApplication::sendEvent(matches, &enter);
+                check(material.currentText() == QStringLiteral("PEEK-GFR")
+                    && materialPrice.text() == QStringLiteral("734.00")
+                    && control<QLineEdit>(right, "costMaterialPriceB").text() == materialPrice.text(),
+                    "selecting a search result fills the material price in both inspectors");
+                typeMaterial(QStringLiteral("unknown"));
+                QApplication::sendEvent(search, &enter);
+                check(material.currentText() == QStringLiteral("PEEK-GFR") && material.count() == materialNames.size(),
+                    "unmatched text restores the selected material");
+                material.setCurrentIndex(material.findText(QStringLiteral("PLA")));
                 for (const auto &[name, text] : {std::pair{"costLayerHeight", "mm"}, std::pair{"costInfill", "%"}}) {
                     auto &field = control<QDoubleSpinBox>(panel, name);
                     const auto *unit = field.findChild<QLabel *>(Qt::FindDirectChildrenOnly);
@@ -2135,19 +2333,23 @@ int main(int argc, char **argv)
                 rate.setText(QStringLiteral("15"));
                 check(cost.text() == QStringLiteral("—"), "rate edits wait for Calculate");
                 calculate(panel, "costEstimatePrice", QStringLiteral(" USD"));
-                for (auto *value : {&cost, &time, &control<QLabel>(panel, "costEstimateMass")})
-                    check(value->text().contains(QStringLiteral(" – ")), "each numeric range has spaces around its dash");
+                auto &mass = control<QLabel>(panel, "costEstimateMass");
+                if (!mass.text().contains(u'\n'))
+                    for (auto *value : {&cost, &time, &mass})
+                        check(value->text().contains(QStringLiteral(" – ")), "each numeric range has spaces around its dash");
                 settle();
+                check(moreShells.height() == shells.height() && fewerShells.height() == shells.height()
+                    && shells.height() == control<QDoubleSpinBox>(panel, "costLayerHeight").height()
+                    && shells.height() == control<QDoubleSpinBox>(panel, "costInfill").height(),
+                    "shell step buttons fill the height of the numeric inputs");
                 const auto edge = [&](QWidget &field) { return field.mapTo(&panel, QPoint(field.width(), 0)).x(); };
                 const auto left = [&](QWidget &field) { return field.mapTo(&panel, QPoint()).x(); };
-                auto &support = control<QCheckBox>(panel, "costSupport");
                 check(materialPrice.width() == rate.width() && shells.width() < rate.width()
                     && edge(materialPrice) == edge(rate) && edge(moreShells) == edge(rate)
                     && edge(support) == edge(rate) && edge(nozzle) == edge(rate)
                     && left(shells) == left(rate) && left(nozzle) == left(rate)
                     && edge(control<QComboBox>(panel, "costMaterial")) == edge(rate),
                     "the shell field and nozzle dropdown align with the other inputs");
-                auto &material = control<QComboBox>(panel, "costMaterial");
                 check(support.mapTo(&panel, QPoint()).y() >= material.mapTo(&panel, QPoint(0, material.height())).y()
                     && support.mapTo(&panel, QPoint(0, support.height())).y() <= materialPrice.mapTo(&panel, QPoint()).y(),
                     "Support follows the material setting and precedes the rate inputs");
@@ -2157,7 +2359,7 @@ int main(int argc, char **argv)
                 const double previousInfill = otherInfill.value();
                 otherInfill.setValue(100);
                 check(cost.text() == QStringLiteral("—") && time.text() == QStringLiteral("—")
-                    && control<QLabel>(panel, "costEstimateMass").text() == QStringLiteral("—"),
+                    && control<QLabel>(panel, "costEstimateMass").text() == QStringLiteral("—") && !copy.isEnabled(),
                     "changing inputs clears all results immediately");
                 otherInfill.setValue(previousInfill);
                 check(cost.text() == QStringLiteral("—"), "reverting an input does not restore a cleared result");
@@ -2187,6 +2389,9 @@ int main(int argc, char **argv)
                 calculateButton.click();
                 check(calculateButton.isEnabled() && cost.text() == QStringLiteral("—"),
                     "a calculation leaves the displayed panel intact until new values are ready");
+                const auto &bar = control<QProgressBar>(panel, "costCalculationProgress");
+                check(bar.isVisible() && bar.maximum() == 0 && calculateButton.text() == QStringLiteral("Cancel"),
+                    "the estimator starts with indeterminate progress and a cancel action");
                 waitFor([&] { return cost.text().endsWith(QStringLiteral(" USD"))
                     && cost.text() != previousCost && time.text() != previousTime; },
                     "the recalculation publishes new values");
@@ -2240,6 +2445,7 @@ int main(int argc, char **argv)
                 calculate(panel, "costEstimatePrice", QStringLiteral(" CHF"));
                 control<QToolButton>(window, "statsTool").click();
                 check(!tool.isChecked() && !panel.isVisible(), "opening another tool closes the cost inspectors");
+                speed.setCurrentIndex(speed.findText(QStringLiteral("Custom")));
             }
             ViewerWindow restarted(timer, {});
             open(restarted);
@@ -2248,6 +2454,8 @@ int main(int argc, char **argv)
                 && control<QDoubleSpinBox>(panel, "costInfill").value() == 100
                 && control<QLabel>(panel, "costEstimatePrice").text().endsWith(QStringLiteral(" CHF")),
                 "saved inputs and manual currency are restored");
+            auto &customSpeed = control<QSpinBox>(panel, "costCustomSpeed");
+            check(customSpeed.isVisible() && customSpeed.value() == 200, "the custom speed is restored on restart");
             control<QToolButton>(restarted, "settingsTool").click();
             auto &currency = control<QComboBox>(restarted, "currencySetting");
             currency.setCurrentIndex(0);

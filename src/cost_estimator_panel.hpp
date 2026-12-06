@@ -1,8 +1,10 @@
 #pragma once
 
-#include "cost_estimator.hpp"
+#include "cost_estimator_slicer.hpp"
 
+#include <QElapsedTimer>
 #include <QThreadPool>
+#include <QTimer>
 #include <QWidget>
 
 class QCheckBox;
@@ -13,21 +15,23 @@ class QLineEdit;
 class QPushButton;
 class QSettings;
 class QSpinBox;
+class QStackedLayout;
 class QToolButton;
 
 namespace apium {
 
-namespace ui { struct Colors; }
+namespace ui { struct Colors; class ProgressBar; }
 
 class CostEstimatorPanel final : public QWidget {
     Q_OBJECT
 
 public:
-    explicit CostEstimatorPanel(QSettings &settings, int side, QWidget *parent);
+    explicit CostEstimatorPanel(QSettings &settings, int side, std::optional<ApiumSlicerCli> slicer,
+                                QWidget *parent, bool detectInstalled = false);
     ~CostEstimatorPanel() override;
     void setModel(std::shared_ptr<const Scene> scene,
-        std::shared_ptr<const InstanceMask> visibility, double scale, std::optional<double> volume,
-        bool pending);
+        std::shared_ptr<const InstanceMask> visibility, double scale, const Statistics *stats,
+        bool pending, bool meshReady, const QString &fileName, const QString &displayUnit, double displayScale);
     void setActive(bool active);
     void syncInputsFrom(const CostEstimatorPanel &other);
     void retranslate(const QString &currency);
@@ -38,6 +42,7 @@ Q_SIGNALS:
 
 private:
     class UnitSpinBox;
+    class CopyButton;
     struct Model {
         std::shared_ptr<const Scene> scene;
         std::shared_ptr<const InstanceMask> visibility;
@@ -58,27 +63,55 @@ private:
         Request request;
         std::optional<PrintEstimate> estimate;
         std::optional<PrintRange> cost;
+        std::optional<SlicedPrint> sliced;
+        QString errorCode, diagnostic, timings{}, slicerIdentity{};
     };
     struct Calculation {
         Request request;
         Cancel cancel;
+        std::optional<EstimatePhase> phase{};
+        int percent = -1;
+        QElapsedTimer elapsed{};
+    };
+    struct PlatePreparation {
+        Cancel cancel = std::make_shared<std::atomic_bool>(false);
+        // Only the panel's single worker thread accesses the prepared file.
+        std::shared_ptr<const PreparedPrintPlate> plate;
+        void prepare(const Model &model);
     };
 
     QSettings &settings_;
+    const std::optional<ApiumSlicerCli> slicer_;
+    const bool detectInstalled_;
     QThreadPool worker_;
+    QTimer elapsedTimer_;
     Model model_;
+    std::shared_ptr<PlatePreparation> platePreparation_;
     std::shared_ptr<const PrintGeometry> geometry_;
     std::optional<Result> result_;
+    struct CachedSlice {
+        PrintSettings settings;
+        SlicedPrint print;
+        QString identity, timings;
+    };
+    std::optional<CachedSlice> lastSlice_;
     std::optional<Calculation> calculation_;
     bool active_ = false;
-    QString currency_;
+    bool useDefaultMaterialPrice_ = true;
+    QString currency_, fileName_, displayUnit_;
+    Bounds bounds_;
+    double displayScale_ = 1;
     QComboBox *nozzle_, *speed_, *material_;
     UnitSpinBox *height_, *infill_;
-    QSpinBox *shells_;
+    QSpinBox *shells_, *customSpeed_;
     QCheckBox *support_;
     QLineEdit *materialPrice_, *machineCost_;
     QPushButton *calculate_;
+    CopyButton *copy_;
     QLabel *title_, *printSettingsTitle_, *ratesTitle_, *cost_, *grams_, *time_;
+    QLabel *calculationMessage_;
+    ui::ProgressBar *progress_;
+    QStackedLayout *resultPages_;
     std::array<QDoubleValidator *, 2> priceValidators_{};
     std::array<QLabel *, 2> rateUnits_{};
     std::array<QLabel *, 2> printUnits_{};
@@ -87,8 +120,12 @@ private:
 
     PrintSettings inputs() const;
     Request request() const;
+    void setDefaultMaterialPrice();
+    QString calculationMessage() const;
+    void updateCalculationMessage();
     void updateResults();
     void calculate();
+    void copyEstimate() const;
     void saveInputs();
 };
 

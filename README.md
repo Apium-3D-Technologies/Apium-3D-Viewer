@@ -12,7 +12,7 @@ Preview CAD and mesh files on Windows, macOS, and Linux. Check dimensions and re
 - Compare two models with linked or independent cameras.
 - Measure lengths, distances, angles, and diameters with feature snapping on CAD and meshes.
 - Check bounding dimensions, surface area, volume, and mesh diagnostics.
-- Estimate FFF print time, filament use, and cost for the visible parts.
+- Estimate FFF print time, filament use, and cost for the visible parts. The viewer automatically selects the ApiumSlicer JSON estimation CLI or the standard CLI used by RC5. Both use a prepared 3MF and an Apium P400 T0 profile. Geometry estimates are also available without a compatible slicer or material preset.
 - Export to common mesh formats or STEP for CAD models.
 - Open files in supported slicers.
 - Manage supported file associations from the viewer's Settings on Windows, macOS, and Linux.

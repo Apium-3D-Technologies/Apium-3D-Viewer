@@ -1031,10 +1031,11 @@ void ViewerWindow::buildOverlays()
     }
 
 
+    const auto slicer = ApiumSlicerCli::latestInstalled();
     for (int side : {0, 1}) {
         auto *scroll = costInspectors_[side] = makeInspector(side ? "costInspectorB" : "costInspector");
         scroll->setWidgetResizable(false);
-        auto *panel = costPanels_[side] = new CostEstimatorPanel(settings_, side, scroll);
+        auto *panel = costPanels_[side] = new CostEstimatorPanel(settings_, side, slicer, scroll, true);
         panel->installEventFilter(this);
         scroll->setWidget(panel);
         panel->setAutoFillBackground(false);
@@ -2066,13 +2067,13 @@ void ViewerWindow::refreshUi()
         statsUi_[i].inspector->setVisible(show && panel_ == Panel::Stats);
         const bool showCost = show && panel_ == Panel::CostEstimator;
         auto *cost = costPanels_[i];
-        if (showCost) {
-            const auto scene = model.refinement ? model.refinement : model.scene;
-            const auto scale = scene && scene->unit.isEmpty() ? unitToMillimeters(effectiveUnit(i)) : 1.0;
-            const bool pending = model.loading || (scene && (!model.stats || (model.preview && !model.refinement)));
-            cost->setModel(scene, model.visibility, scale,
-                model.stats ? model.stats->volume : std::nullopt, pending);
-        }
+        const auto scene = model.refinement ? model.refinement : model.scene;
+        const auto unit = effectiveUnit(i);
+        const auto scale = scene && scene->unit.isEmpty() ? unitToMillimeters(unit) : 1.0;
+        const bool meshReady = scene && !model.loading && (!model.preview || model.refinement);
+        const bool pending = model.loading || (scene && (!model.stats || !meshReady));
+        cost->setModel(scene, model.visibility, scale, model.stats ? &*model.stats : nullptr, pending,
+            meshReady, QFileInfo(model.path).fileName(), unit, displayUnitScale(i));
         cost->setActive(showCost);
         costInspectors_[i]->setVisible(showCost);
         pane.parts->setVisible(show && model.scene && model.scene->parts);

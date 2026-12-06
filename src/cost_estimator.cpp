@@ -340,7 +340,7 @@ bool validPrintSettings(const PrintSettings &settings)
         && settings.layerHeight > 0 && settings.layerHeight <= 0.8 * settings.nozzle + 1e-9
         && settings.shells >= 0 && settings.infill >= 0 && settings.infill <= 1
         && (settings.shells > 0 || settings.infill > 0)
-        && settings.speed >= 0 && std::size_t(settings.speed) < printSpeeds.size()
+        && settings.speed >= minPrintSpeed && settings.speed <= maxPrintSpeed
         && settings.material >= 0 && std::size_t(settings.material) < printMaterials.size();
 }
 
@@ -392,16 +392,23 @@ static std::optional<PrintEstimate> estimatePrintImpl(const PrintGeometry &geome
     const double segment = segmentWeight / part;
     if (!std::isfinite(segment))
         return {};
+    const auto atSpeed = [](const std::array<double, 3> &values, int speed) {
+        const std::size_t high = speed <= printSpeeds[1] ? 1 : 2;
+        const auto low = high - 1;
+        const auto fraction = double(speed - printSpeeds[low]) / (printSpeeds[high] - printSpeeds[low]);
+        return std::lerp(values[low], values[high], fraction);
+    };
     constexpr std::array flowBySpeed{1.8, 5.0, 10.0};
-    // Scale demand for wider beads. The profile's independent hotend ceiling still applies.
+    // Follow the calibrated flow trend at custom speeds. The hotend ceiling still applies.
     const double flowScale = std::max(1.0, bead / beadArea(0.4 * 1.12, 0.2));
-    double flow = flowBySpeed[std::size_t(settings.speed)] * flowScale;
+    double flow = atSpeed(flowBySpeed, settings.speed) * flowScale;
     if (material.flowLimit > 0)
         flow = std::min(flow, material.flowLimit * 0.93);
-    const double nominalSpeed = printSpeeds[std::size_t(settings.speed)];
+    const double nominalSpeed = settings.speed;
     const auto &motionOverhead = geometry.enclosedFootprintGap ? material.enclosedGapMotionOverhead
                                                               : material.motionOverhead;
-    const double priorTravel = motionOverhead[std::size_t(settings.speed)];
+    const double priorTravel = atSpeed(motionOverhead,
+        std::clamp(settings.speed, printSpeeds.front(), printSpeeds.back()));
     const double motionMultiplier = 1.10 + priorTravel;
     const double layers = std::ceil(geometry.height / height - 1e-8);
     const double layerChangeSeconds = 0.35 * layers;

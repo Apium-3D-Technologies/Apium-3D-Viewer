@@ -26,6 +26,12 @@ bool near(double actual, double expected, double tolerance = 0.001)
     return std::abs(actual - expected) <= tolerance;
 }
 
+// The benchmark scripts send a preset index for their calibrated speed cases.
+int benchmarkSpeed(int index)
+{
+    return index >= 0 && std::size_t(index) < printSpeeds.size() ? printSpeeds[index] : 0;
+}
+
 Scene fixture()
 {
     Scene scene;
@@ -57,7 +63,7 @@ void exercise()
         && !defaultEstimate->timeRangeLimited
         && defaultEstimate->seconds.high - defaultEstimate->seconds.low < 15 * 60,
         "ordinary small prints have a range measured in minutes");
-    const PrintSettings fine{0.1, 0.05, 2, 1, false, 0, 0};
+    const PrintSettings fine{0.1, 0.05, 2, 1, false, printSpeeds.front(), 0};
     const auto fineEstimate = estimatePrint(*geometry, fine);
     check(fineEstimate && fineEstimate->timeRangeLimited && near(geometry->longestDimension, 20)
         && near(fineEstimate->seconds.high - fineEstimate->seconds.low, 30 * 60),
@@ -87,12 +93,26 @@ void exercise()
     settings.layerHeight = 0.8;
     check(validPrintSettings(settings), "largest nozzle accepts a valid height");
     settings = {};
-    settings.speed = 0;
+    settings.speed = printSpeeds.front();
     const auto slow = estimatePrint(*geometry, settings);
-    settings.speed = 2;
+    settings.speed = printSpeeds.back();
     const auto fast = estimatePrint(*geometry, settings);
     check(slow && fast && slow->seconds.central > fast->seconds.central
         && near(slow->grams.central, fast->grams.central), "speed affects time independently of mass");
+    auto customSettings = settings;
+    const auto largeFast = estimatePrint(*large, customSettings);
+    customSettings.speed = 100;
+    const auto custom = estimatePrint(*large, customSettings);
+    check(custom && largeFast && custom->seconds.central > largeFast->seconds.central
+        && custom->seconds.central < largeEstimate->seconds.central
+        && near(custom->grams.central, largeFast->grams.central), "custom speed is used for print time");
+    customSettings.speed = 200;
+    const auto fastest = estimatePrint(*large, customSettings);
+    check(fastest && fastest->seconds.central < largeFast->seconds.central, "200 mm/s is accepted and can shorten the estimate");
+    customSettings.speed = 201;
+    check(!validPrintSettings(customSettings), "speeds above 200 mm/s are rejected");
+    customSettings.speed = 0;
+    check(!validPrintSettings(customSettings), "zero speed is rejected");
     auto motionSettings = settings;
     motionSettings.material = 2; // The PEEK profile has no cooling floor.
     detail::PrintMotionLimits motion{150, 650, 5, 0.5, 30};
@@ -139,7 +159,7 @@ void exercise()
     check(frameGeometry->paths && frameGeometry->paths->travelGapWeight > 0
         && frameGeometry->paths->shortRoadWeight > geometry->paths->shortRoadWeight,
         "the opening interrupts sampled print roads");
-    settings.speed = 2;
+    settings.speed = printSpeeds.back();
     detail::PrintTimeAdjustment hybrid;
     const auto benchmarkFrame = detail::estimatePrintForBenchmark(*frameGeometry, settings, hybrid);
     const auto viewerFrame = estimatePrint(*frameGeometry, settings);
@@ -154,7 +174,7 @@ void exercise()
     const auto assembly = analyzePrintGeometry(scene, nullptr, 1, 9000);
     check(assembly && !assembly->supportGaps.empty(), "overhang above a separate solid");
     settings = {};
-    settings.speed = 0;
+    settings.speed = printSpeeds.front();
     const auto unsupported = estimatePrint(*assembly, settings);
     settings.support = true;
     const auto supported = estimatePrint(*assembly, settings);
@@ -182,7 +202,7 @@ int reference(const QStringList &args)
     if (!stats.volume)
         return 3;
     const PrintSettings settings{args[3].toDouble(), args[4].toDouble(), args[5].toInt(),
-        args[6].toDouble() / 100, args[7].toInt() != 0, args[8].toInt(), args[9].toInt()};
+        args[6].toDouble() / 100, args[7].toInt() != 0, benchmarkSpeed(args[8].toInt()), args[9].toInt()};
     QElapsedTimer clock;
     clock.start();
     const auto geometry = analyzePrintGeometry(*scene, nullptr, 1, *stats.volume);
@@ -235,7 +255,7 @@ int referenceBatch(const QString &path)
             row.value(QStringLiteral("shells")).toInt(-1),
             row.value(QStringLiteral("infill")).toDouble(-1) / 100,
             row.value(QStringLiteral("support")).toBool(),
-            row.value(QStringLiteral("speed")).toInt(-1),
+            benchmarkSpeed(row.value(QStringLiteral("speed")).toInt(-1)),
             row.value(QStringLiteral("material")).toInt(-1)
         };
         detail::PrintTimeAdjustment adjustment;

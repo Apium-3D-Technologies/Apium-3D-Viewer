@@ -8,10 +8,13 @@ namespace apium {
 
 inline constexpr std::array printNozzles{0.1, 0.2, 0.4, 0.6, 0.8, 1.0};
 inline constexpr std::array printSpeeds{15, 50, 150};
+inline constexpr int minPrintSpeed = 1;
+inline constexpr int maxPrintSpeed = 200;
 
 struct PrintMaterial {
     const char *name;
     double density; // g/cm³
+    double euroPerKg;
     double flowLimit; // mm³/s, zero when the profile supplies no limit
     double coolingLayerTime; // seconds
     double minimumPrintSpeed; // mm/s
@@ -19,14 +22,27 @@ struct PrintMaterial {
     std::array<double, 3> enclosedGapMotionOverhead{};
 };
 
-// ApiumSlicer 1.0.0-rc5, Apium (Glass) presets. A zero layer time disables cooling slowdown.
+// Print limits and most densities come from ApiumSlicer vendor profiles (Apium, Creality and RatRig).
+// A zero layer time disables cooling slowdown.
+// Prices are rounded EUR/kg estimates based on vendor profiles and manufacturer catalogs.
+// Keep the first five indices for the headless benchmarks. The panel sorts by name.
 inline constexpr std::array printMaterials{
-    PrintMaterial{"PLA", 1.24, 15, 15, 15},
-    PrintMaterial{"PETG", 1.27, 15, 40, 15},
+    PrintMaterial{"PLA", 1.24, 25, 15, 15, 15},
+    PrintMaterial{"PETG", 1.27, 25, 15, 40, 15},
     // P400 T0 PEEK (Glass), fitted by speed and footprint in the real-part benchmark.
-    PrintMaterial{"PEEK", 1.32, 8, 0, 8, {0, 0.13, 0.18}, {0.02, 0.50, 0.94}},
-    PrintMaterial{"PEEK-CFR", 1.40, 8, 0, 8},
-    PrintMaterial{"PEEK-GFR", 1.50, 8, 0, 8},
+    PrintMaterial{"PEEK", 1.32, 550, 8, 0, 8, {0, 0.13, 0.18}, {0.02, 0.50, 0.94}},
+    PrintMaterial{"PEEK-CFR", 1.40, 620, 8, 0, 8},
+    PrintMaterial{"PEEK-GFR", 1.50, 680, 8, 0, 8},
+    PrintMaterial{"ABS", 1.04, 25, 40, 3, 30},
+    PrintMaterial{"HT-PLA", 1.24, 50, 18, 8, 20},
+    PrintMaterial{"PA-CFR", 1.24, 100, 15, 0, 15},
+    PrintMaterial{"PA-CFR (Creality)", 1.06, 95, 8, 8, 10},
+    PrintMaterial{"PETG-CF", 1.27, 48, 20, 12, 20},
+    PrintMaterial{"POM", 1.42, 48, 8, 0, 15},
+    PrintMaterial{"PVDF", 1.78, 165, 8, 10, 8},
+    PrintMaterial{"ULTEM-9085", 1.34, 260, 15, 0, 8},
+    // Print limits from the Apium development preset, density from the Xioneer VXL data sheet.
+    PrintMaterial{"VXL", 1.10, 400, 0, 15, 15},
 };
 
 struct PrintSettings {
@@ -35,7 +51,7 @@ struct PrintSettings {
     int shells = 2;
     double infill = 0.20;
     bool support = false;
-    int speed = 1;
+    int speed = printSpeeds[1]; // mm/s
     int material = 0;
     bool operator==(const PrintSettings &) const = default;
 };
