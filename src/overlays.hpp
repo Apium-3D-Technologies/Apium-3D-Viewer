@@ -21,7 +21,7 @@ enum class Icon { Settings, Globe, Section, Compare, Stats, Measure, Align, Sele
                   Part, Left, Right, Open, Check, Clear, Copy, Export, SolidModel, MeshModel, XrayModel,
                   ChevronDown, More, Calculator };
 
-QIcon icon(Icon shape, const Colors &colors, int size = 24, bool accentWhenChecked = false);
+QIcon icon(Icon shape, const Colors &colors, int size = 24, bool accentWhenChecked = false, int sidePadding = 0);
 void prepareDropdown(QWidget &popup);
 
 class ProgressBar final : public QProgressBar {

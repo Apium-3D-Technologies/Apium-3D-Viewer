@@ -296,7 +296,10 @@ void drawIcon(QPainter &p, Icon shape)
         break;
     case Icon::Left: poly({{15,5},{8,12},{15,19}}); break;
     case Icon::Right: poly({{9,5},{16,12},{9,19}}); break;
-    case Icon::Open: poly({{2,20},{2,5},{9,5},{12,8},{21,8},{21,10}}); poly({{2,20},{6,11},{23,11},{19,20},{2,20}}); break;
+    case Icon::Open:
+        poly({{2,19.5},{2,4.5},{9,4.5},{12,7.5},{21,7.5},{21,9.5}});
+        poly({{2,19.5},{6,10.5},{23,10.5},{19,19.5},{2,19.5}});
+        break;
     case Icon::Check: poly({{4,12},{9,17},{20,6}}); break;
     case Icon::Clear: line(5,5,19,19); line(19,5,5,19); break;
     case Icon::Plus: line(5,12,19,12); line(12,5,12,19); break;
@@ -335,17 +338,18 @@ const std::array<Face, 6> faces{{
 }};
 }
 
-QIcon icon(Icon shape, const Colors &colors, int size, bool accentWhenChecked)
+QIcon icon(Icon shape, const Colors &colors, int size, bool accentWhenChecked, int sidePadding)
 {
     QIcon result;
     for (const int scale : {1, 2}) {
         for (const auto mode : {QIcon::Normal, QIcon::Disabled, QIcon::Active}) {
             for (const auto state : {QIcon::Off, QIcon::On}) {
-                QPixmap pixmap(size * scale, size * scale);
+                QPixmap pixmap((size + 2 * sidePadding) * scale, size * scale);
                 pixmap.setDevicePixelRatio(scale);
                 pixmap.fill(Qt::transparent);
                 QPainter painter(&pixmap);
                 painter.setRenderHint(QPainter::Antialiasing);
+                painter.translate(sidePadding, 0);
                 painter.scale(size / 24.0, size / 24.0);
                 const auto baseColor = mode == QIcon::Disabled ? colors.secondary : colors.text;
                 const bool accented = mode != QIcon::Disabled && accentWhenChecked && state == QIcon::On;

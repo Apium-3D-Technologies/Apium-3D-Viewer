@@ -58,11 +58,17 @@ constexpr int margin = 10;
 constexpr int explorerWidth = 207;
 constexpr int settingRowHeight = 32;
 constexpr QSize toolbarIconSize(25, 25);
+constexpr int dropIconSourceSize = 66;
 constexpr int firstRole = Qt::UserRole;
 constexpr int endRole = Qt::UserRole + 1;
 constexpr int unnamedRole = Qt::UserRole + 2;
 const std::array units{QString{}, QStringLiteral("µm"), QStringLiteral("mm"), QStringLiteral("cm"),
                        QStringLiteral("m"), QStringLiteral("in"), QStringLiteral("ft")};
+
+int dropIconSidePadding(int size)
+{
+    return qRound(size / 8.0);
+}
 
 class EditableSlicerName final : public QLabel {
 public:
@@ -1607,7 +1613,7 @@ void ViewerWindow::styleUi()
         for (auto &row : stats.rows)
             row.copy->setIcon(copy);
     styleSlicerControls();
-    const auto dropIcon = ui::icon(ui::Icon::Open, colors_, 66);
+    const auto dropIcon = ui::icon(ui::Icon::Open, colors_, dropIconSourceSize, false, dropIconSidePadding(dropIconSourceSize));
     for (auto &pane : panes_) {
         pane.open->setIcon(dropIcon);
         pane.status->setProperty("secondary", true);
@@ -1746,8 +1752,15 @@ void ViewerWindow::layoutOverlays()
                 cardFont.setPixelSize(qRound(cardFont.pixelSize() * textScale));
             else if (cardFont.pointSizeF() > 0)
                 cardFont.setPointSizeF(cardFont.pointSizeF() * textScale);
+            auto openFont = font();
+            const double openTextScale = std::clamp(1.6 * scale, 1.25, 2.0);
+            if (openFont.pixelSize() > 0)
+                openFont.setPixelSize(qRound(openFont.pixelSize() * openTextScale));
+            else if (openFont.pointSizeF() > 0)
+                openFont.setPointSizeF(openFont.pointSizeF() * openTextScale);
+            pane.open->setFont(openFont);
             const int iconSize = qRound(40 * scale);
-            pane.open->setIconSize(QSize(iconSize, iconSize));
+            pane.open->setIconSize(QSize(iconSize + 2 * dropIconSidePadding(iconSize), iconSize));
             pane.open->setMinimumHeight(qRound(50 * scale));
         }
         pane.placeholder->setFont(cardFont);
