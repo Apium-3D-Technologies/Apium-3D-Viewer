@@ -15,10 +15,14 @@
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSet>
+#include <QThread>
 #include <QUrl>
+#include <QUuid>
 #include <QVersionNumber>
 #include <algorithm>
+#include <bit>
 #include <cmath>
+#include <cstring>
 #include <numbers>
 #include <filesystem>
 #include <span>
@@ -28,6 +32,13 @@
 #include <winver.h>
 #elif defined(Q_OS_MACOS)
 #include <CoreFoundation/CoreFoundation.h>
+#elif defined(Q_OS_LINUX)
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+#ifdef Q_OS_UNIX
+#include <sys/resource.h>
 #endif
 
 namespace apium {
@@ -200,21 +211,26 @@ bool writeSettings(const QString &path, const Settings &settings)
     return file.open(QIODevice::WriteOnly) && file.write(contents) == contents.size() && file.flush();
 }
 
-void configureProcess(QProcess &process, const QDir &directory)
+void configureProcess(QProcess &process, const QDir &directory, bool background)
 {
     process.setWorkingDirectory(directory.path());
 #ifdef Q_OS_WIN
-    process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments *args) {
+    process.setCreateProcessArgumentsModifier([background](QProcess::CreateProcessArguments *args) {
         args->flags |= CREATE_NO_WINDOW;
+        if (background)
+            args->flags |= BELOW_NORMAL_PRIORITY_CLASS;
     });
+#elif defined(Q_OS_UNIX)
+    if (background)
+        process.setChildProcessModifier([] { setpriority(PRIO_PROCESS, 0, 10); });
 #endif
 }
 
 bool runSlicer(const QString &executable, const QDir &directory, const QStringList &arguments,
-               const Cancel &cancel, int timeoutMilliseconds, const EstimateProgress &progress = {})
+               const Cancel &cancel, int timeoutMilliseconds, const EstimateProgress &progress = {}, bool background = false)
 {
     QProcess process;
-    configureProcess(process, directory);
+    configureProcess(process, directory, background);
     process.setProcessChannelMode(QProcess::MergedChannels);
     bool exported = false;
     QByteArray diagnostic, partial;
@@ -279,10 +295,10 @@ struct JsonProcessResult {
 };
 
 JsonProcessResult runJsonProcess(const QString &executable, const QDir &directory, const QStringList &arguments,
-    const Cancel &cancel, int timeoutMilliseconds, const EstimateProgress &progress = {})
+    const Cancel &cancel, int timeoutMilliseconds, const EstimateProgress &progress = {}, bool background = false)
 {
     QProcess process;
-    configureProcess(process, directory);
+    configureProcess(process, directory, background);
     process.setProcessChannelMode(QProcess::SeparateChannels);
     QByteArray output, partial, diagnostics;
     constexpr qsizetype outputLimit = 64 * 1024;
@@ -363,9 +379,14 @@ struct BinaryStamp {
     bool operator==(const BinaryStamp &) const = default;
 };
 
-bool supportsJson(const QString &executable, const QDir &directory, const Cancel &cancel)
+struct EstimateCapabilities {
+    bool json = false;
+    bool sharedMesh = false;
+};
+
+EstimateCapabilities capabilities(const QString &executable, const QDir &directory, const Cancel &cancel)
 {
-    struct Capability { std::vector<BinaryStamp> files; bool json; };
+    struct Capability { std::vector<BinaryStamp> files; EstimateCapabilities support; };
     static QMutex mutex;
     static QMap<QString, Capability> cache;
     const QFileInfo program(executable);
@@ -377,36 +398,44 @@ bool supportsJson(const QString &executable, const QDir &directory, const Cancel
     const QFileInfo dll(program.dir().filePath(u"ApiumSlicer.dll"_s));
     files.push_back({dll.lastModified(), dll.size()});
 #endif
-    const QMutexLocker lock(&mutex);
     if (cancel && *cancel)
-        return false;
-    const auto cached = cache.constFind(key);
-    if (cached != cache.cend() && cached->files == files)
-        return cached->json;
+        return {};
+    {
+        const QMutexLocker lock(&mutex);
+        const auto cached = cache.constFind(key);
+        if (cached != cache.cend() && cached->files == files)
+            return cached->support;
+    }
     const auto probe = runJsonProcess(executable, directory, {u"--capabilities-json"_s}, cancel, 3000);
     const auto versions = probe.response.value(u"estimate_schema_versions"_s).toArray();
     const bool json = probe.exitCode == 0 && versions.contains(QJsonValue(1))
         && std::ranges::all_of(versions, [](QJsonValue version) { return version.toInt(-1) > 0; });
-    if (!cancel || !*cancel)
-        cache.insert(key, {std::move(files), json});
-    return json;
+    const EstimateCapabilities support{json, json &&
+        probe.response.value(u"estimate_shared_mesh_versions"_s).toArray().contains(QJsonValue(1))};
+    if (!cancel || !*cancel) {
+        const QMutexLocker lock(&mutex);
+        cache.insert(key, {std::move(files), support});
+    }
+    return support;
 }
 
 SlicerEstimate estimateJson(const QString &executable, const QDir &directory, const PreparedPrintPlate &plate,
     const PrintSettings &settings, const QString &filament, const Cancel &cancel, const EstimateProgress &progress,
-    QStringList &timings)
+    QStringList &timings, bool background)
 {
     QElapsedTimer timer;
     timer.start();
-    const auto platePath = directory.filePath(u"plate.3mf"_s);
-    std::error_code linkError;
-    std::filesystem::create_hard_link(plate.path().toStdU16String(), platePath.toStdU16String(), linkError);
-    if (linkError && !QFile::copy(plate.path(), platePath))
-        return {{}, u"ESTIMATE_UNAVAILABLE"_s, {}};
+    if (!plate.usesSharedMemory()) {
+        const auto platePath = directory.filePath(u"plate.3mf"_s);
+        std::error_code linkError;
+        std::filesystem::create_hard_link(plate.path().toStdU16String(), platePath.toStdU16String(), linkError);
+        if (linkError && !QFile::copy(plate.path(), platePath))
+            return {{}, u"ESTIMATE_UNAVAILABLE"_s, {}};
+    }
 
     const auto instances = qint64(plate.instanceCount());
     QJsonObject request{{u"schema_version"_s, 1},
-        {u"model"_s, QJsonObject{{u"path"_s, u"plate.3mf"_s}, {u"instance_count"_s, instances}}},
+        {u"model"_s, plate.modelRequest()},
         {u"placement"_s, u"auto_arrange_single_plate"_s},
         {u"print_settings"_s, QJsonObject{{u"nozzle_diameter_mm"_s, settings.nozzle},
             {u"layer_height_mm"_s, settings.layerHeight}, {u"shell_count"_s, settings.shells},
@@ -432,7 +461,7 @@ SlicerEstimate estimateJson(const QString &executable, const QDir &directory, co
                 firstUpdate = false;
             }
             progress(phase, percent);
-        });
+        }, background);
     recordTiming(timings, u"JSON CLI", timer.elapsed());
     if (cancel && *cancel)
         return {};
@@ -460,7 +489,13 @@ SlicerEstimate estimateJson(const QString &executable, const QDir &directory, co
                 && (approximate || method == u"toolpath"_s) && length > 0 && std::isfinite(length)
                 && grams > 0 && std::isfinite(grams) && seconds > 0 && std::isfinite(seconds)) {
                 const auto part = partGrams > 0 && std::isfinite(partGrams) ? std::optional(partGrams) : std::nullopt;
-                return {SlicedPrint{length, grams, seconds, part, approximate}, {}, {}};
+                const double loadMs = response.value(u"timings_ms"_s).toObject().value(u"load_model"_s).toDouble(-1);
+                SlicerEstimate result{SlicedPrint{length, grams, seconds, part, approximate}, {}, {}};
+                if (loadMs >= 0 && std::isfinite(loadMs)) {
+                    result.loadModelMs = loadMs;
+                    timings.append(u"Slicer model load: %1 ms"_s.arg(loadMs, 0, 'f', 2));
+                }
+                return result;
             }
         }
     }
@@ -591,29 +626,146 @@ QString ApiumSlicerCli::fingerprint() const
     return identity;
 }
 
-PreparedPrintPlate::PreparedPrintPlate()
-    : directory_(QDir::temp().filePath(u"apium-print-plate-XXXXXX"_s))
-{}
+bool PreparedPrintPlate::prepareSharedMesh(const Scene &scene, const InstanceMask *visibility,
+                                          double scale, const Cancel &cancel)
+{
+    static_assert(std::endian::native == std::endian::little && sizeof(Vertex) == 16 &&
+                  offsetof(Vertex, y) == 4 && offsetof(Vertex, z) == 8 && sizeof(Index) == 4);
+    constexpr qsizetype limit = 512 * 1024 * 1024;
+    constexpr qsizetype chunk = 1024 * 1024;
+#ifdef Q_OS_WIN
+    constexpr auto keyType = QNativeIpcKey::Type::Windows;
+    const auto prefix = u"apium-shm-"_s;
+#else
+    constexpr auto keyType = QNativeIpcKey::Type::PosixRealtime;
+    const auto prefix = u"/apium-shm-"_s;
+#endif
+    if (!QSharedMemory::isKeyTypeSupported(keyType) || !std::isfinite(scale) || scale <= 0 ||
+        (visibility && visibility->size() != scene.instances.size()))
+        return false;
+    QJsonArray meshes, instances;
+    std::vector<std::size_t> order;
+    std::vector<qsizetype> meshIds(scene.meshes.size(), -1);
+    qsizetype size = 0;
+    QMatrix4x4 units;
+    units.scale(float(scale));
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        if (cancel && *cancel)
+            return false;
+        if (visibility && !(*visibility)[i])
+            continue;
+        const auto &instance = scene.instances[i];
+        if (instance.mesh >= scene.meshes.size())
+            return false;
+        const auto &mesh = scene.meshes[instance.mesh];
+        if (mesh.triangles.empty())
+            continue;
+        auto &meshId = meshIds[instance.mesh];
+        if (meshId < 0) {
+            const auto vertices = mesh.vertices.size();
+            const auto indices = mesh.triangles.size();
+            if (!vertices || indices % 3 || vertices > std::size_t((limit - size) / sizeof(Vertex)))
+                return false;
+            const auto vertexOffset = size;
+            size += qsizetype(vertices * sizeof(Vertex));
+            if (indices > std::size_t((limit - size) / sizeof(Index)))
+                return false;
+            meshes.append(QJsonObject{{u"vertex_offset"_s, vertexOffset}, {u"vertex_count"_s, qint64(vertices)},
+                {u"index_offset"_s, size}, {u"index_count"_s, qint64(indices)}});
+            size += qsizetype(indices * sizeof(Index));
+            meshId = qsizetype(order.size());
+            order.push_back(instance.mesh);
+        }
+        const auto matrix = units * instance.transform;
+        QJsonArray transform;
+        for (int row = 0; row < 3; ++row)
+            for (int column = 0; column < 4; ++column)
+                transform.append(double(matrix(row, column)));
+        instances.append(QJsonObject{{u"mesh"_s, meshId}, {u"transform"_s, transform}});
+    }
+    if (order.empty())
+        return false;
+
+    const auto name = prefix + QString::fromLatin1(QUuid::createUuid().toRfc4122().toHex().last(16));
+    auto memory = std::make_unique<QSharedMemory>(QNativeIpcKey(name, keyType), nullptr);
+    if (!memory->create(size))
+        return false;
+#ifdef Q_OS_LINUX
+    // Reserve the tmpfs pages before writing so an exhausted /dev/shm can fall back to 3MF.
+    const int fd = shm_open(name.toLatin1().constData(), O_RDWR, 0);
+    if (fd < 0)
+        return false;
+    const int allocated = posix_fallocate(fd, 0, size);
+    close(fd);
+    if (allocated != 0)
+        return false;
+#endif
+    auto *destination = static_cast<char *>(memory->data());
+    const auto copy = [&](std::span<const std::byte> bytes) {
+        while (!bytes.empty()) {
+            if (cancel && *cancel)
+                return false;
+            const auto length = std::min<std::size_t>(bytes.size(), chunk);
+            std::memcpy(destination, bytes.data(), length);
+            destination += length;
+            bytes = bytes.subspan(length);
+        }
+        return true;
+    };
+    for (const auto i : order) {
+        const auto &mesh = scene.meshes[i];
+        if (!copy(std::as_bytes(std::span(mesh.vertices))) || !copy(std::as_bytes(std::span(mesh.triangles))))
+            return false;
+    }
+    instances_ = std::size_t(instances.size());
+    sharedMesh_ = {{u"version"_s, 1}, {u"name"_s, name}, {u"size"_s, size},
+        {u"meshes"_s, meshes}, {u"instances"_s, instances}};
+    sharedMemory_ = std::move(memory);
+    return true;
+}
 
 std::shared_ptr<const PreparedPrintPlate> PreparedPrintPlate::create(const Scene &scene,
-    const InstanceMask *visibility, double scale, const Cancel &cancel)
+    const InstanceMask *visibility, double scale, const Cancel &cancel, bool preferSharedMemory)
 {
     if (cancel && *cancel)
         return {};
+    QElapsedTimer clock;
+    clock.start();
     auto plate = std::shared_ptr<PreparedPrintPlate>(new PreparedPrintPlate);
-    if (!plate->directory_.isValid())
-        return {};
-    plate->instances_ = exportPrintPlate(scene, visibility, plate->path(), scale, cancel);
+    if (!preferSharedMemory || !plate->prepareSharedMesh(scene, visibility, scale, cancel)) {
+        if (cancel && *cancel)
+            return {};
+        plate->directory_ = std::make_unique<QTemporaryDir>(QDir::temp().filePath(u"apium-print-plate-XXXXXX"_s));
+        if (!plate->directory_->isValid())
+            return {};
+        plate->instances_ = exportPrintPlate(scene, visibility, plate->path(), scale, cancel);
+    }
+    plate->preparationMs_ = clock.nsecsElapsed() / 1e6;
     return plate->instances_ > 0 ? plate : nullptr;
 }
 
 QString PreparedPrintPlate::path() const
 {
-    return directory_.filePath(u"plate.3mf"_s);
+    return directory_ ? directory_->filePath(u"plate.3mf"_s) : QString{};
+}
+
+QJsonObject PreparedPrintPlate::modelRequest() const
+{
+    QJsonObject model{{u"instance_count"_s, qint64(instances_)}};
+    if (sharedMemory_)
+        model.insert(u"shared_mesh"_s, sharedMesh_);
+    else
+        model.insert(u"path"_s, u"plate.3mf"_s);
+    return model;
+}
+
+bool ApiumSlicerCli::supportsSharedMesh(const Cancel &cancel) const
+{
+    return capabilities(executable, QFileInfo(executable).dir(), cancel).sharedMesh;
 }
 
 SlicerEstimate ApiumSlicerCli::estimate(const PreparedPrintPlate &plate, const PrintSettings &settings,
-                                       const Cancel &cancel, const EstimateProgress &progress) const
+    const Cancel &cancel, const EstimateProgress &progress, bool background) const
 {
     if (!validPrintSettings(settings) || (cancel && *cancel))
         return {};
@@ -628,6 +780,8 @@ SlicerEstimate ApiumSlicerCli::estimate(const PreparedPrintPlate &plate, const P
     QElapsedTimer job, phaseClock;
     job.start();
     QStringList timings{version.isEmpty() ? executable : version + u"\n"_s + executable};
+    timings.append(u"Transport: %1"_s.arg(plate.usesSharedMemory() ? u"Shared memory"_s : u"3MF"_s));
+    timings.append(u"Viewer model preparation: %1 ms"_s.arg(plate.preparationMs(), 0, 'f', 2));
     std::optional<EstimatePhase> currentPhase;
     const auto finishPhase = [&] {
         if (currentPhase)
@@ -643,15 +797,17 @@ SlicerEstimate ApiumSlicerCli::estimate(const PreparedPrintPlate &plate, const P
         if (progress)
             progress(phase, percent);
     };
-    const bool json = supportsJson(executable, directory, cancel);
+    const auto support = capabilities(executable, directory, cancel);
     recordTiming(timings, u"CLI detection", job.elapsed());
     SlicerEstimate result;
-    if (json && (!cancel || !*cancel)) {
-        result = estimateJson(executable, directory, plate, settings, filament, cancel, onProgress, timings);
+    if (plate.usesSharedMemory() && !support.sharedMesh)
+        result.errorCode = u"UNSUPPORTED_SHARED_MESH"_s;
+    else if (support.json && (!cancel || !*cancel)) {
+        result = estimateJson(executable, directory, plate, settings, filament, cancel, onProgress, timings, background);
         finishPhase();
     }
-    if (!json || result.errorCode == u"UNSUPPORTED_SCHEMA_VERSION"_s) {
-        result = {sliceLegacy(plate, settings, cancel, onProgress, timings), {}, {}};
+    if (!plate.usesSharedMemory() && (!support.json || result.errorCode == u"UNSUPPORTED_SCHEMA_VERSION"_s)) {
+        result = {sliceLegacy(plate, settings, cancel, onProgress, timings, background), {}, {}};
         finishPhase();
     }
     recordTiming(timings, u"Total", job.elapsed());
@@ -661,7 +817,7 @@ SlicerEstimate ApiumSlicerCli::estimate(const PreparedPrintPlate &plate, const P
 }
 
 std::optional<SlicedPrint> ApiumSlicerCli::sliceLegacy(const PreparedPrintPlate &plate, const PrintSettings &settings,
-    const Cancel &cancel, const EstimateProgress &progress, QStringList &timings) const
+    const Cancel &cancel, const EstimateProgress &progress, QStringList &timings, bool background) const
 {
     if (!validPrintSettings(settings) || (cancel && *cancel))
         return {};
@@ -675,7 +831,7 @@ std::optional<SlicedPrint> ApiumSlicerCli::sliceLegacy(const PreparedPrintPlate 
 #if defined(Q_OS_LINUX)
     if (bundle.isEmpty() && QFileInfo(executable).suffix().compare(u"AppImage"_s, Qt::CaseInsensitive) == 0) {
         const auto bundledProfile = u"usr/resources/profiles/Apium.ini"_s;
-        if (!runSlicer(executable, directory, {u"--appimage-extract"_s, bundledProfile}, cancel, 15'000))
+        if (!runSlicer(executable, directory, {u"--appimage-extract"_s, bundledProfile}, cancel, 15'000, {}, background))
             return {};
         bundle = directory.filePath(u"squashfs-root/"_s + bundledProfile);
     }
@@ -694,7 +850,7 @@ std::optional<SlicedPrint> ApiumSlicerCli::sliceLegacy(const PreparedPrintPlate 
         u"--config-compatibility=enable_silent"_s, u"--load"_s, configPath, u"--duplicate"_s, u"1"_s,
         u"--export-gcode"_s, u"--output"_s, output, plate.path()};
     progress(EstimatePhase::LoadModel, -1);
-    const bool finished = runSlicer(executable, directory, arguments, cancel, 600'000, progress);
+    const bool finished = runSlicer(executable, directory, arguments, cancel, 600'000, progress, background);
     recordTiming(timings, u"Standard CLI", timer.restart());
     if (!finished || (cancel && *cancel))
         return {};

@@ -183,6 +183,58 @@ void escape(QWidget &widget)
     QApplication::sendEvent(&widget, &key);
 }
 
+bool comparableEstimates(const SlicerEstimate &file, const SlicerEstimate &shared)
+{
+    check(file.print && shared.print, "both transports return a print estimate");
+    const auto closeEnough = [](double a, double b) { return std::abs(a - b) <= 0.005 * std::abs(a); };
+    return closeEnough(file.print->filamentMillimeters, shared.print->filamentMillimeters)
+        && closeEnough(file.print->grams, shared.print->grams) && closeEnough(file.print->seconds, shared.print->seconds)
+        && file.print->partGrams.has_value() == shared.print->partGrams.has_value()
+        && (!file.print->partGrams || closeEnough(*file.print->partGrams, *shared.print->partGrams));
+}
+
+void benchmarkEstimateTransport(const QString &executable, const QStringList &paths)
+{
+    const auto cancel = std::make_shared<std::atomic_bool>(false);
+    const ApiumSlicerCli slicer{QFileInfo(executable).absoluteFilePath(), {}};
+    check(!paths.isEmpty() && slicer.supportsSharedMesh(cancel), "provide models and a shared-mesh-capable Slicer");
+    std::cout << "model,triangles,run,transport,prepare_ms,load_ms,calculate_ms,filament_mm,mass_g,print_s,part_g\n";
+    bool comparable = true;
+    for (const auto &path : paths) {
+        std::shared_ptr<const Scene> scene;
+        loadModel(path, cancel, [&](LoadResult loaded) { scene = std::move(loaded.scene); }, false);
+        check(bool(scene), "benchmark model is loaded");
+        std::size_t triangles = 0;
+        for (const auto &mesh : scene->meshes)
+            triangles += mesh.triangles.size() / 3;
+        for (int run = 0; run < 3; ++run) {
+            std::array<SlicerEstimate, 2> estimates;
+            for (int j = 0; j < 2; ++j) {
+                const bool shared = (j + run) % 2;
+                const auto plate = PreparedPrintPlate::create(*scene, nullptr, 1, cancel, shared);
+                check(plate && plate->usesSharedMemory() == shared, "requested benchmark transport is available");
+                QElapsedTimer clock;
+                clock.start();
+                auto &estimate = estimates[shared];
+                estimate = slicer.estimate(*plate, {}, cancel);
+                const double calculateMs = clock.nsecsElapsed() / 1e6;
+                if (!estimate.print || !estimate.loadModelMs)
+                    throw std::runtime_error((path + u' ' + estimate.errorCode + u' ' + estimate.diagnostic).toStdString());
+                std::cout << QFileInfo(path).fileName().toStdString() << ',' << triangles << ',' << run + 1 << ','
+                    << (shared ? "shared" : "3mf") << ',' << plate->preparationMs() << ','
+                    << *estimate.loadModelMs << ',' << calculateMs << ',' << estimate.print->filamentMillimeters << ','
+                    << estimate.print->grams << ',' << estimate.print->seconds << ','
+                    << estimate.print->partGrams.value_or(0) << std::endl;
+            }
+            if (!comparableEstimates(estimates[0], estimates[1])) {
+                comparable = false;
+                std::cerr << "Estimates differ by more than 0.5%: " << path.toStdString() << ", run " << run + 1 << '\n';
+            }
+        }
+    }
+    check(comparable, "filament, duration and part mass agree within 0.5% between transports");
+}
+
 void exerciseMeasurementPerformance(const QElapsedTimer &timer, const QDir &fixtures, bool native)
 {
     QSettings().setValue(QStringLiteral("languageMode"), QStringLiteral("en"));
@@ -1998,6 +2050,12 @@ int main(int argc, char **argv)
         timer.start();
         const bool native = app.platformName() != QStringLiteral("minimal");
         const auto args = app.arguments();
+        const auto transportBenchmark = args.indexOf(QStringLiteral("--benchmark-estimate-transport"));
+        if (transportBenchmark >= 0) {
+            check(transportBenchmark + 2 < args.size(), "provide the Slicer executable and model paths");
+            benchmarkEstimateTransport(args.at(transportBenchmark + 1), args.mid(transportBenchmark + 2));
+            return 0;
+        }
         if (args.contains(QStringLiteral("--file-associations"))) {
             ViewerWindow window(timer, {});
             window.show();
@@ -2115,6 +2173,26 @@ int main(int argc, char **argv)
                     check(!progress.empty() && progress.back() == std::pair{EstimatePhase::Done, 100}
                         && std::ranges::is_sorted(progress, {}, &std::pair<EstimatePhase, int>::second),
                         "the JSON CLI reports monotone live progress through 100 percent");
+                    if (modern.supportsSharedMesh(cancel)) {
+                        auto transformed = *solid;
+                        transformed.instances.push_back(solid->instances.front());
+                        transformed.instances.back().transform.rotate(20, 1, 0, 0);
+                        transformed.instances.back().transform.scale(-1, 1, 1);
+                        transformed.instances.push_back(solid->instances.front());
+                        for (auto &mesh : transformed.meshes) {
+                            mesh.vertices.insert(mesh.vertices.begin(), Vertex{1000, 1000, 1000});
+                            mesh.vertices.push_back(Vertex{-1000, -1000, -1000});
+                            for (auto &index : mesh.triangles)
+                                ++index;
+                        }
+                        const InstanceMask shown{1, 1, 0};
+                        const auto file = PreparedPrintPlate::create(transformed, &shown, 2, cancel);
+                        const auto shared = PreparedPrintPlate::create(transformed, &shown, 2, cancel, true);
+                        check(file && shared && shared->usesSharedMemory() && shared->instanceCount() == 2,
+                            "shared mesh retains transformed instances, scale and visibility");
+                        check(comparableEstimates(modern.estimate(*file, {}, cancel), modern.estimate(*shared, {}, cancel)),
+                            "the transformed instances produce matching estimates for both transports");
+                    }
                     const auto failed = modern.estimate(*oversized, {}, cancel);
                     check(!failed.print && failed.errorCode == QStringLiteral("DOES_NOT_FIT") && !failed.diagnostic.isEmpty(),
                         "JSON fit errors are returned directly without falling back to the standard CLI");
