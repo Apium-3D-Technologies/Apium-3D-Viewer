@@ -12,10 +12,8 @@ Preview CAD and mesh files on Windows, macOS, and Linux. Check dimensions and re
 - Compare two models with linked or independent cameras.
 - Measure lengths, distances, angles, and diameters with feature snapping on CAD and meshes.
 - Check bounding dimensions, surface area, volume, and mesh diagnostics.
-- Estimate FFF print time, filament use, and cost for the visible parts. The viewer automatically selects the ApiumSlicer JSON estimation CLI or the standard CLI used by RC5. Both use a prepared 3MF and an Apium P400 T0 profile. Geometry estimates are also available without a compatible slicer or material preset.
 - Export to common mesh formats or STEP for CAD models.
 - Open files in supported slicers.
-- Manage supported file associations from the viewer's Settings on Windows, macOS, and Linux.
 - Support for SpaceMouse navigation (including legacy versions).
 - Translation: 🇬🇧 English · 🇩🇪 German · 🇨🇳 Simplified Chinese · 🇮🇳 Hindi · 🇪🇸 Spanish · 🇫🇷 French · 🇸🇦 Arabic.
 
@@ -32,16 +30,6 @@ Preview CAD and mesh files on Windows, macOS, and Linux. Check dimensions and re
 
 
 ## Build and release
-
-Pushing a `vX.Y.Z` tag on the `Apium-3D-Viewer X.Y.Z` release commit builds
-Windows MSI, macOS DMG, and Linux Snap packages for amd64 and arm64. After all
-six builds succeed, GitHub publishes the packages and `checkson.json` as an
-immutable release. A manual run from the Actions tab builds the same packages
-and stores them as workflow artifacts. See the [release setup and verification guide](packaging/README.md#github-releases).
-
-The Windows arm64 viewer includes the upstream x64 `cadmpeg` helper, which
-Windows 11 runs through x64 emulation.
-
 To build from source follow the guide for your operating system:
 - [How to build Windows](doc/How%20to%20Build%20-%20Windows.md)
 - [How to build macOS](doc/How%20to%20Build%20-%20macOS.md)
