@@ -8,6 +8,14 @@
         <translation>سجّل برنامج التثبيت جميع أنواع النماذج المدعومة. اختر تطبيقاتك الافتراضية من إعدادات Windows.</translation>
     </message>
     <message>
+        <source>Set Apium 3D Viewer as the default app for the selected file types?</source>
+        <translation>هل تريد تعيين Apium 3D Viewer تطبيقًا افتراضيًا لأنواع الملفات المحددة؟</translation>
+    </message>
+    <message>
+        <source>Restore the previous default apps for the selected file types?</source>
+        <translation>هل تريد استعادة التطبيقات الافتراضية السابقة لأنواع الملفات المحددة؟</translation>
+    </message>
+    <message>
         <source>The system did not apply the change.</source>
         <translation>لم يطبّق النظام التغيير.</translation>
     </message>

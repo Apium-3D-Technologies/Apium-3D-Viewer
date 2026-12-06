@@ -2574,6 +2574,16 @@ void ViewerWindow::showFileAssociations()
             refreshRows();
             return;
         }
+#ifndef Q_OS_WIN
+        const auto prompt = enabled ? tr("Set Apium 3D Viewer as the default app for the selected file types?")
+                                    : tr("Restore the previous default apps for the selected file types?");
+        if (QMessageBox::question(&dialog, tr("File associations"), prompt,
+                                  QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) {
+            pendingChanges.clear();
+            refreshRows();
+            return;
+        }
+#endif
 #ifdef Q_OS_WIN
         batchChange = extensions.size() > 1;
 #endif

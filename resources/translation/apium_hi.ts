@@ -8,6 +8,14 @@
         <translation>इंस्टॉलर ने सभी समर्थित मॉडल प्रकार पंजीकृत कर दिए हैं। Windows की सेटिंग में अपने डिफ़ॉल्ट ऐप चुनें।</translation>
     </message>
     <message>
+        <source>Set Apium 3D Viewer as the default app for the selected file types?</source>
+        <translation>क्या चुने हुए फ़ाइल प्रकारों के लिए Apium 3D Viewer को डिफ़ॉल्ट ऐप बनाना है?</translation>
+    </message>
+    <message>
+        <source>Restore the previous default apps for the selected file types?</source>
+        <translation>क्या चुने हुए फ़ाइल प्रकारों के लिए पिछले डिफ़ॉल्ट ऐप बहाल करने हैं?</translation>
+    </message>
+    <message>
         <source>The system did not apply the change.</source>
         <translation>सिस्टम ने बदलाव लागू नहीं किया।</translation>
     </message>

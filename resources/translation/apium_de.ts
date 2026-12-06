@@ -8,6 +8,14 @@
         <translation>Das Installationsprogramm hat alle unterstützten Modelltypen registriert. Wählen Sie Ihre Standard-Apps in den Windows-Einstellungen.</translation>
     </message>
     <message>
+        <source>Set Apium 3D Viewer as the default app for the selected file types?</source>
+        <translation>Apium 3D Viewer als Standard-App für die ausgewählten Dateitypen festlegen?</translation>
+    </message>
+    <message>
+        <source>Restore the previous default apps for the selected file types?</source>
+        <translation>Die vorigen Standard-Apps für die ausgewählten Dateitypen wiederherstellen?</translation>
+    </message>
+    <message>
         <source>The system did not apply the change.</source>
         <translation>Das System hat die Änderung nicht übernommen.</translation>
     </message>

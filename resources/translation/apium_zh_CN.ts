@@ -8,6 +8,14 @@
         <translation>安装程序已注册所有受支持的模型类型。请在 Windows 默认应用设置中选择默认应用。</translation>
     </message>
     <message>
+        <source>Set Apium 3D Viewer as the default app for the selected file types?</source>
+        <translation>将 Apium 3D Viewer 设为所选文件类型的默认应用？</translation>
+    </message>
+    <message>
+        <source>Restore the previous default apps for the selected file types?</source>
+        <translation>恢复所选文件类型原来的默认应用？</translation>
+    </message>
+    <message>
         <source>The system did not apply the change.</source>
         <translation>系统未应用更改。</translation>
     </message>

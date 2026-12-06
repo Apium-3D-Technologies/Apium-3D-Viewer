@@ -8,6 +8,14 @@
         <translation>El instalador ha registrado todos los tipos de modelo compatibles. Elija sus aplicaciones predeterminadas en la configuración de Windows.</translation>
     </message>
     <message>
+        <source>Set Apium 3D Viewer as the default app for the selected file types?</source>
+        <translation>¿Establecer Apium 3D Viewer como aplicación predeterminada para los tipos de archivo seleccionados?</translation>
+    </message>
+    <message>
+        <source>Restore the previous default apps for the selected file types?</source>
+        <translation>¿Restaurar las aplicaciones predeterminadas anteriores para los tipos de archivo seleccionados?</translation>
+    </message>
+    <message>
         <source>The system did not apply the change.</source>
         <translation>El sistema no aplicó el cambio.</translation>
     </message>
