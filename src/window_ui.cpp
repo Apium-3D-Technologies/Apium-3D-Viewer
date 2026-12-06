@@ -1497,6 +1497,7 @@ void ViewerWindow::styleUi()
     palette.setColor(QPalette::Mid, colors_.border);
     palette.setColor(QPalette::WindowText, colors_.text);
     palette.setColor(QPalette::Text, colors_.text);
+    palette.setColor(QPalette::PlaceholderText, colors_.secondary);
     palette.setColor(QPalette::ButtonText, colors_.text);
     palette.setColor(QPalette::ToolTipBase, colors_.panel);
     palette.setColor(QPalette::ToolTipText, colors_.text);
@@ -1568,8 +1569,17 @@ void ViewerWindow::styleUi()
         QComboBox:hover, QComboBox:focus { border-color: %4; }
         QComboBox::drop-down { subcontrol-origin: border; subcontrol-position: center right; width: 23px; border: none; }
         QComboBox::down-arrow { image: none; }
+        QMenu[dropdown="true"] { menu-scrollable: 1; }
         QMenu[dropdown="true"]::item { border-radius: 5px; padding: 6px 24px 6px 10px; }
         QMenu[dropdown="true"]::item:selected { background: %5; color: %3; }
+        QFrame#comboPopup { padding: 0; }
+        QLineEdit#comboSearch { color: %3; background: %6; border: 1px solid %2; border-radius: 7px; padding: 6px 8px; }
+        QLineEdit#comboSearch:focus { border-color: %8; }
+        QListView#comboOptions { color: %3; border: none; background: transparent; outline: 0; }
+        QListView#comboOptions::item { border: 1px solid transparent; border-radius: 6px; padding: 0 8px; }
+        QListView#comboOptions::item:hover:!selected { background: %6; border-color: %2; }
+        QListView#comboOptions::item:selected { background: %5; color: %3; }
+        QListView#comboOptions::item:selected:hover { border-color: %7; }
         QTreeView { color: %3; border: 1px solid transparent; background: transparent; }
         QTreeView::item { min-height: 23px; }
         QTreeView::item:hover { background: %6; }

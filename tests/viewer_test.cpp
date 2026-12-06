@@ -30,6 +30,7 @@
 #include <QLabel>
 #include <QKeyEvent>
 #include <QLineEdit>
+#include <QListView>
 #include <QLocale>
 #include <QUrl>
 #include <QMenu>
@@ -1539,17 +1540,14 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
               && defaultDisplay.accessibleName() == QStringLiteral("Default Display")
               && defaultDisplay.currentIndex() == int(Display::Solid),
           "quick display mode applies to both panels and leaves the startup mode selected");
-    bool styledDropdown = false;
-    QTimer::singleShot(0, &window, [&] {
-        if (auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget())) {
-            styledDropdown = menu->property("dropdown").toBool() && menu->actions().size() == 3;
-            menu->setActiveAction(menu->actions().back());
-            QKeyEvent enter(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
-            QApplication::sendEvent(menu, &enter);
-        }
-    });
     defaultDisplay.showPopup();
-    check(styledDropdown, "display settings uses the shared styled dropdown");
+    auto &displayPopup = control<QWidget>(defaultDisplay, "comboPopup");
+    auto &displayChoices = control<QListView>(displayPopup, "comboOptions");
+    check(displayPopup.isVisible() && displayPopup.property("dropdown").toBool()
+        && displayChoices.model()->rowCount() == 3, "display settings uses the shared styled dropdown");
+    displayChoices.setCurrentIndex(displayChoices.model()->index(2, 0));
+    QKeyEvent chooseDisplay(QEvent::KeyPress, Qt::Key_Return, Qt::NoModifier);
+    QApplication::sendEvent(&displayChoices, &chooseDisplay);
     check(viewport.display() == Display::Mesh && defaultDisplay.currentIndex() == int(Display::Xray),
           "choosing a startup mode leaves the current display active");
     control<QToolButton>(window, "solidDisplay").click();

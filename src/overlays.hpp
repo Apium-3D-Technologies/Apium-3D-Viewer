@@ -5,6 +5,7 @@
 #include <QComboBox>
 #include <QIcon>
 #include <QPolygonF>
+#include <QPointer>
 #include <QProgressBar>
 #include <QQuaternion>
 #include <QElapsedTimer>
@@ -19,14 +20,15 @@ namespace apium::ui {
 
 enum class Icon { Settings, Globe, Section, Compare, Stats, Measure, Align, Select, Invert, Eye, Hidden, Plus, Trash,
                   Part, Left, Right, Open, Check, Clear, Copy, Export, SolidModel, MeshModel, XrayModel,
-                  ChevronDown, More, Calculator };
+                  ChevronDown, More, Calculator, Search };
 
 QIcon icon(Icon shape, const Colors &colors, int size = 24, bool accentWhenChecked = false, int sidePadding = 0);
 void prepareDropdown(QWidget &popup);
 
 class ProgressBar final : public QProgressBar {
 public:
-    explicit ProgressBar(QWidget *parent);
+    enum class Fill { Progress, Bounce };
+    explicit ProgressBar(QWidget *parent, Fill fill = Fill::Progress);
     void setProgress(int percent);
     QSize sizeHint() const override;
     QSize minimumSizeHint() const override;
@@ -37,18 +39,28 @@ protected:
     void hideEvent(QHideEvent *event) override;
 
 private:
+    const Fill fill_;
     QElapsedTimer motion_;
     QTimer animation_;
+    bool isAnimated() const;
     void updateAnimation();
 };
 
 class OverlayComboBox final : public QComboBox {
 public:
     using QComboBox::QComboBox;
+    ~OverlayComboBox() override;
+    void setPopupSearch(const QString &placeholder, const QString &emptyMessage);
     void showPopup() override;
+    void hidePopup() override;
 
 protected:
+    void keyPressEvent(QKeyEvent *event) override;
     void paintEvent(QPaintEvent *event) override;
+
+private:
+    QPointer<QWidget> popup_;
+    QString searchPlaceholder_, emptyMessage_;
 };
 
 class SettingsSwitch final : public QCheckBox {

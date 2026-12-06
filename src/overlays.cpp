@@ -1,21 +1,31 @@
 #include "overlays.hpp"
 
 #include <QApplication>
-#include <QActionGroup>
+#include <QFrame>
 #include <QKeyEvent>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListView>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPixmap>
+#include <QScreen>
+#include <QSortFilterProxyModel>
+#include <QStackedWidget>
 #include <QStyleOptionComboBox>
+#include <QStyledItemDelegate>
+#include <QTextLayout>
+#include <QVBoxLayout>
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numbers>
 
 namespace apium::ui {
 
-ProgressBar::ProgressBar(QWidget *parent) : QProgressBar(parent)
+ProgressBar::ProgressBar(QWidget *parent, Fill fill) : QProgressBar(parent), fill_(fill)
 {
     setRange(0, 100);
     setValue(0);
@@ -52,9 +62,14 @@ void ProgressBar::hideEvent(QHideEvent *event)
     QProgressBar::hideEvent(event);
 }
 
+bool ProgressBar::isAnimated() const
+{
+    return fill_ == Fill::Bounce || maximum() == minimum();
+}
+
 void ProgressBar::updateAnimation()
 {
-    if (isVisible() && maximum() == minimum()) {
+    if (isVisible() && isAnimated()) {
         if (!animation_.isActive()) {
             motion_.start();
             animation_.start();
@@ -74,49 +89,297 @@ void ProgressBar::paintEvent(QPaintEvent *)
     clip.addRoundedRect(track, radius, radius);
     painter.fillPath(clip, palette().color(QPalette::Mid));
     painter.setClipPath(clip);
-    const bool busy = maximum() == minimum();
-    const qreal fraction = busy ? 0.30 : std::clamp(qreal(value() - minimum()) / (maximum() - minimum()), 0., 1.);
+    const bool animated = isAnimated();
+    const qreal fraction = animated ? 0.30 : std::clamp(qreal(value() - minimum()) / (maximum() - minimum()), 0., 1.);
     const qreal width = track.width() * fraction;
-    const qreal position = busy && motion_.isValid() ? qreal(motion_.elapsed() % 1250) / 1250 : 0;
-    const qreal offset = busy ? position * (track.width() + width) - width : 0;
+    constexpr int roundTripMs = 1800;
+    const qreal phase = animated && motion_.isValid() ? qreal(motion_.elapsed() % roundTripMs) / roundTripMs : 0;
+    const qreal offset = (track.width() - width) * (1 - std::cos(2 * std::numbers::pi_v<qreal> * phase)) / 2;
     const bool reverse = isRightToLeft() != invertedAppearance();
     const QRectF fill(reverse ? track.right() - offset - width : track.left() + offset, track.top(), width, track.height());
-    QLinearGradient gradient(fill.topLeft(), fill.topRight());
-    const auto color = palette().color(QPalette::Highlight);
-    gradient.setColorAt(0, color.darker(110));
-    gradient.setColorAt(1, color.lighter(145));
     painter.setPen(Qt::NoPen);
-    painter.setBrush(gradient);
+    painter.setBrush(accent);
     painter.drawRoundedRect(fill, radius, radius);
+}
+
+namespace {
+
+class ComboResultDelegate final : public QStyledItemDelegate {
+public:
+    ComboResultDelegate(QListView *view, const QLineEdit *search)
+        : QStyledItemDelegate(view), search_(search)
+    {}
+
+    QSize sizeHint(const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        auto size = QStyledItemDelegate::sizeHint(option, index);
+        size.setHeight(std::max(size.height(), 32));
+        return size;
+    }
+
+    void paint(QPainter *painter, const QStyleOptionViewItem &option, const QModelIndex &index) const override
+    {
+        const auto query = search_ ? search_->text().trimmed() : QString{};
+        if (query.isEmpty())
+            return QStyledItemDelegate::paint(painter, option, index);
+
+        auto item = option;
+        initStyleOption(&item, index);
+        const auto *style = item.widget->style();
+        const auto bounds = style->subElementRect(QStyle::SE_ItemViewItemText, &item, item.widget);
+        const auto label = item.fontMetrics.elidedText(item.text, Qt::ElideRight, bounds.width());
+        const auto start = label.indexOf(query, 0, Qt::CaseInsensitive);
+        if (start < 0)
+            return QStyledItemDelegate::paint(painter, option, index);
+
+        item.text.clear();
+        style->drawControl(QStyle::CE_ItemViewItem, &item, painter, item.widget);
+        QTextLayout text(label, item.font);
+        QTextOption direction;
+        direction.setTextDirection(item.direction);
+        direction.setAlignment(Qt::AlignLeading);
+        text.setTextOption(direction);
+        QTextCharFormat match;
+        match.setFontWeight(QFont::Bold);
+        text.setFormats({{int(start), int(query.size()), match}});
+        text.beginLayout();
+        auto line = text.createLine();
+        line.setLineWidth(bounds.width());
+        text.endLayout();
+        painter->save();
+        painter->setClipRect(bounds);
+        painter->setPen(item.palette.color(item.state.testFlag(QStyle::State_Selected)
+            ? QPalette::HighlightedText : QPalette::Text));
+        text.draw(painter, QPointF(bounds.x(), bounds.center().y() - line.height() / 2));
+        painter->restore();
+    }
+
+private:
+    const QLineEdit *search_;
+};
+
+class ComboPopup final : public QFrame {
+public:
+    ComboPopup(QComboBox &combo, const QString &placeholder, const QString &emptyMessage,
+               std::function<void(int)> activate, std::function<void()> dismiss)
+        : QFrame(&combo, Qt::Popup), combo_(combo), activate_(std::move(activate)), dismiss_(std::move(dismiss))
+    {
+        ui::prepareDropdown(*this);
+        setObjectName(QStringLiteral("comboPopup"));
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAccessibleName(combo.accessibleName());
+        auto *layout = new QVBoxLayout(this);
+        layout->setContentsMargins(6, 6, 6, 6);
+        layout->setSpacing(6);
+        layout->setSizeConstraint(QLayout::SetNoConstraint);
+
+        if (!placeholder.isEmpty()) {
+            search_ = new QLineEdit(this);
+            search_->setObjectName(QStringLiteral("comboSearch"));
+            search_->setPlaceholderText(placeholder);
+            search_->setAccessibleName(placeholder);
+            const auto ink = search_->palette().color(QPalette::PlaceholderText);
+            search_->addAction(ui::icon(Icon::Search, {.text = ink, .secondary = ink}, 16),
+                QLineEdit::LeadingPosition)->setEnabled(false);
+            search_->setClearButtonEnabled(true);
+            search_->installEventFilter(this);
+            layout->addWidget(search_);
+        }
+
+        auto *pages = new QStackedWidget(this);
+        layout->addWidget(pages, 1);
+        options_ = new QListView(pages);
+        options_->setObjectName(QStringLiteral("comboOptions"));
+        options_->setAccessibleName(combo.accessibleName());
+        options_->setUniformItemSizes(true);
+        options_->setWrapping(false);
+        options_->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        options_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        options_->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+        options_->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        options_->setMouseTracking(true);
+        options_->viewport()->setAttribute(Qt::WA_Hover);
+        options_->viewport()->setCursor(Qt::PointingHandCursor);
+        options_->installEventFilter(this);
+        options_->setItemDelegate(new ComboResultDelegate(options_, search_));
+        pages->addWidget(options_);
+
+        auto *filter = new QSortFilterProxyModel(this);
+        filter->setSourceModel(combo.model());
+        filter->setFilterKeyColumn(combo.modelColumn());
+        filter->setFilterCaseSensitivity(Qt::CaseInsensitive);
+        options_->setModel(filter);
+        options_->setModelColumn(combo.modelColumn());
+        options_->setRootIndex(filter->mapFromSource(combo.rootModelIndex()));
+        options_->setCurrentIndex(filter->mapFromSource(combo.model()->index(
+            std::max(0, combo.currentIndex()), combo.modelColumn(), combo.rootModelIndex())));
+        connect(options_, &QListView::clicked, this, [this] { choose(); });
+
+        if (search_) {
+            auto *empty = new QLabel(emptyMessage, pages);
+            empty->setObjectName(QStringLiteral("comboEmpty"));
+            empty->setProperty("secondary", true);
+            empty->setWordWrap(true);
+            empty->setAlignment(Qt::AlignCenter);
+            empty->setMargin(8);
+            pages->addWidget(empty);
+            connect(search_, &QLineEdit::textChanged, this, [this, filter, pages, empty](const QString &text) {
+                filter->setFilterFixedString(text.trimmed());
+                const auto root = options_->rootIndex();
+                const auto first = filter->index(0, options_->modelColumn(), root);
+                options_->setCurrentIndex(first);
+                options_->scrollToTop();
+                pages->setCurrentWidget(first.isValid() ? static_cast<QWidget *>(options_) : empty);
+                positionPopup(filter->rowCount(root));
+                options_->viewport()->update();
+            });
+        }
+
+        ensurePolished();
+        rowHeight_ = std::max(32, options_->sizeHintForRow(0));
+        int contentWidth = 0;
+        for (int i = 0; i < combo.count(); ++i)
+            contentWidth = std::max(contentWidth, options_->fontMetrics().horizontalAdvance(combo.itemText(i)));
+        preferredWidth_ = std::max({combo.width(), search_ ? 246 : 0, std::min(400, contentWidth + 48)});
+        positionPopup(combo.count());
+    }
+
+    void showForInput()
+    {
+        show();
+        options_->scrollTo(options_->currentIndex(), QAbstractItemView::EnsureVisible);
+        (search_ ? static_cast<QWidget *>(search_) : options_)->setFocus(Qt::PopupFocusReason);
+    }
+
+protected:
+    void paintEvent(QPaintEvent *) override
+    {
+        const auto colors = QApplication::palette();
+        QPainter painter(this);
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(colors.color(QPalette::Mid));
+        painter.setBrush(colors.color(QPalette::Base));
+        painter.drawRoundedRect(QRectF(rect()).adjusted(0.5, 0.5, -0.5, -0.5), 9, 9);
+    }
+
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() != QEvent::KeyPress)
+            return QFrame::eventFilter(watched, event);
+        switch (static_cast<QKeyEvent *>(event)->key()) {
+        case Qt::Key_Escape: close(); return true;
+        case Qt::Key_Enter:
+        case Qt::Key_Return: choose(); return true;
+        case Qt::Key_Up:
+        case Qt::Key_Down:
+            if (watched == search_) {
+                const auto root = options_->rootIndex();
+                const int count = options_->model()->rowCount(root);
+                if (count > 0) {
+                    const int step = static_cast<QKeyEvent *>(event)->key() == Qt::Key_Down ? 1 : -1;
+                    const int row = std::clamp(options_->currentIndex().row() + step, 0, count - 1);
+                    options_->setCurrentIndex(options_->model()->index(row, options_->modelColumn(), root));
+                    options_->scrollTo(options_->currentIndex());
+                }
+                return true;
+            }
+            break;
+        default: break;
+        }
+        return QFrame::eventFilter(watched, event);
+    }
+
+    void hideEvent(QHideEvent *event) override
+    {
+        QFrame::hideEvent(event);
+        dismiss_();
+    }
+
+private:
+    QComboBox &combo_;
+    QListView *options_ = nullptr;
+    QLineEdit *search_ = nullptr;
+    int rowHeight_ = 32;
+    int preferredWidth_ = 0;
+    std::function<void(int)> activate_;
+    std::function<void()> dismiss_;
+
+    void positionPopup(int resultCount)
+    {
+        const auto screen = combo_.screen()->availableGeometry();
+        const QRect anchor(combo_.mapToGlobal(QPoint()), combo_.size());
+        constexpr int gap = 4;
+        const int below = screen.bottom() - anchor.bottom() - gap;
+        const int above = anchor.top() - screen.top() - gap;
+        const int maxRows = std::max(1, std::min({combo_.count(), combo_.maxVisibleItems(), 7}));
+        const auto margins = layout()->contentsMargins();
+        const int fixedHeight = margins.top() + margins.bottom() + 2 * frameWidth()
+            + (search_ ? layout()->itemAt(0)->sizeHint().height() + layout()->spacing() : 0);
+        const bool openBelow = below >= fixedHeight + rowHeight_ * maxRows || below >= above;
+        const int wanted = fixedHeight + rowHeight_ * std::clamp(resultCount, 1, maxRows);
+        const int height = std::max(1, std::min({wanted, openBelow ? below : above, screen.height()}));
+        const int width = std::min(screen.width(), preferredWidth_);
+        const int x = combo_.isRightToLeft() ? anchor.right() + 1 - width : anchor.left();
+        const int y = openBelow ? anchor.bottom() + 1 + gap : anchor.top() - height - gap;
+        setGeometry(std::clamp(x, screen.left(), screen.right() + 1 - width),
+            std::clamp(y, screen.top(), screen.bottom() + 1 - height), width, height);
+    }
+
+    void choose()
+    {
+        const auto index = options_->currentIndex();
+        if (index.isValid() && index.flags().testFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable))
+            activate_(static_cast<QSortFilterProxyModel *>(options_->model())->mapToSource(index).row());
+    }
+};
+
+}
+
+OverlayComboBox::~OverlayComboBox()
+{
+    hidePopup();
+}
+
+void OverlayComboBox::setPopupSearch(const QString &placeholder, const QString &emptyMessage)
+{
+    searchPlaceholder_ = placeholder;
+    emptyMessage_ = emptyMessage;
 }
 
 void OverlayComboBox::showPopup()
 {
-    if (!count())
+    if (!count() || (popup_ && popup_->isVisible()))
         return;
-    QMenu options(this);
-    ui::prepareDropdown(options);
-    options.setMinimumWidth(width());
-    QActionGroup group(&options);
-    group.setExclusive(true);
-    for (int i = 0; i < count(); ++i) {
-        auto *action = options.addAction(itemText(i));
-        group.addAction(action);
-        action->setData(i);
-        action->setCheckable(true);
-        if (i == currentIndex()) {
-            action->setChecked(true);
-            options.setActiveAction(action);
-        }
-    }
-    const auto *selected = options.exec(mapToGlobal(QPoint(0, height() + 4)));
-    hidePopup();
-    if (selected) {
-        const int index = selected->data().toInt();
+    auto *popup = new ComboPopup(*this, searchPlaceholder_, emptyMessage_, [this](int index) {
+        hidePopup();
         setCurrentIndex(index);
         emit activated(index);
         emit textActivated(itemText(index));
+    }, [this] { QComboBox::hidePopup(); });
+    popup_ = popup;
+    popup->showForInput();
+}
+
+void OverlayComboBox::hidePopup()
+{
+    if (popup_ && popup_->isVisible())
+        popup_->close();
+    else
+        QComboBox::hidePopup();
+}
+
+void OverlayComboBox::keyPressEvent(QKeyEvent *event)
+{
+    const auto text = event->text();
+    if (!searchPlaceholder_.isEmpty() && !text.trimmed().isEmpty() && text.front().isPrint() &&
+        !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+        showPopup();
+        if (auto *search = popup_ ? popup_->findChild<QLineEdit *>(QStringLiteral("comboSearch")) : nullptr)
+            search->insert(text);
+        event->accept();
+        return;
     }
+    QComboBox::keyPressEvent(event);
 }
 
 void OverlayComboBox::paintEvent(QPaintEvent *event)
@@ -232,6 +495,10 @@ void drawIcon(QPainter &p, Icon shape)
         break;
     case Icon::ChevronDown:
         poly({{5,9},{12,16},{19,9}});
+        break;
+    case Icon::Search:
+        ellipse(3,3,13,13);
+        line(14,14,21,21);
         break;
     case Icon::More:
         for (const int x : {6, 12, 18})
