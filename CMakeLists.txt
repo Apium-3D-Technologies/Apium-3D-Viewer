@@ -42,11 +42,11 @@ target_link_libraries(apium_model PUBLIC Qt6::Gui PRIVATE lib3mf::lib3mf fast-ob
 
 add_library(apium_viewer STATIC
     src/window.cpp src/window_ui.cpp src/overlays.cpp src/viewport.cpp src/spacemouse.cpp src/slicer.cpp
-    src/cost_estimator_panel.cpp)
+    src/cost_estimator_panel.cpp src/cost_estimator_slicer.cpp)
 target_link_libraries(apium_viewer PUBLIC apium_model Qt6::Widgets PRIVATE Qt6::GuiPrivate Qt6::Svg)
 if(WIN32)
     target_sources(apium_viewer PRIVATE src/file_associations.cpp)
-    target_link_libraries(apium_viewer PRIVATE Advapi32 Ole32 Shell32 Uuid)
+    target_link_libraries(apium_viewer PRIVATE Advapi32 Ole32 Shell32 Uuid Version)
 elseif(APPLE)
     target_sources(apium_viewer PRIVATE src/file_associations_mac.cpp)
     target_link_libraries(apium_viewer PRIVATE "-framework CoreServices")

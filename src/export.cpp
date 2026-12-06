@@ -166,18 +166,22 @@ bool writeAsset(QSaveFile &output, const Scene &scene, const InstanceMask *mask,
     return !blob->next && write(output, blob->data, blob->size);
 }
 
-bool write3mf(QSaveFile &output, const Scene &scene, const InstanceMask *mask, double scale)
+std::size_t write3mf(QSaveFile &output, const Scene &scene, const InstanceMask *mask, double scale,
+                    bool colored = true, const Cancel &cancel = {})
 {
     const auto library = Lib3MF::CWrapper::loadLibrary();
     const auto model = library->CreateModel();
     model->SetUnit(Lib3MF::eModelUnit::MilliMeter);
-    const auto palette = model->AddColorGroup();
-    const auto resource = palette->GetUniqueResourceID();
+    const auto palette = colored ? model->AddColorGroup() : Lib3MF::PColorGroup{};
+    const auto resource = palette ? palette->GetUniqueResourceID() : 0;
     std::unordered_map<std::uint32_t, Lib3MF_uint32> colors;
     std::vector<Lib3MF::PMeshObject> meshes(scene.meshes.size());
     QMatrix4x4 units;
     units.scale(float(scale));
+    std::size_t count = 0;
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        if (cancel && *cancel)
+            return 0;
         const auto &instance = scene.instances[i];
         const auto &mesh = scene.meshes[instance.mesh];
         if (!visibleInstance(mask, i) || mesh.triangles.empty())
@@ -190,24 +194,34 @@ bool write3mf(QSaveFile &output, const Scene &scene, const InstanceMask *mask, d
             std::vector<Lib3MF::sTriangle> triangles;
             std::vector<Lib3MF::sTriangleProperties> properties;
             points.reserve(mesh.vertices.size());
-            vertexColors.reserve(mesh.vertices.size());
             triangles.reserve(mesh.triangles.size() / 3);
-            properties.reserve(mesh.triangles.size() / 3);
+            if (palette) {
+                vertexColors.reserve(mesh.vertices.size());
+                properties.reserve(mesh.triangles.size() / 3);
+            }
             for (const auto &vertex : mesh.vertices) {
+                if (cancel && points.size() % 4096 == 0 && *cancel)
+                    return 0;
                 points.push_back({{vertex.x, vertex.y, vertex.z}});
-                auto [id, added] = colors.try_emplace(vertex.color);
-                if (added)
-                    id->second = palette->AddColor({std::uint8_t(vertex.color), std::uint8_t(vertex.color >> 8),
-                                                    std::uint8_t(vertex.color >> 16), 255});
-                vertexColors.push_back(id->second);
+                if (palette) {
+                    auto [id, added] = colors.try_emplace(vertex.color);
+                    if (added)
+                        id->second = palette->AddColor({std::uint8_t(vertex.color), std::uint8_t(vertex.color >> 8),
+                                                        std::uint8_t(vertex.color >> 16), 255});
+                    vertexColors.push_back(id->second);
+                }
             }
             for (std::size_t i = 0; i < mesh.triangles.size(); i += 3) {
+                if (cancel && triangles.size() % 4096 == 0 && *cancel)
+                    return 0;
                 const auto *indices = &mesh.triangles[i];
                 triangles.push_back({{indices[0], indices[1], indices[2]}});
-                properties.push_back({resource, {vertexColors[indices[0]], vertexColors[indices[1]], vertexColors[indices[2]]}});
+                if (palette)
+                    properties.push_back({resource, {vertexColors[indices[0]], vertexColors[indices[1]], vertexColors[indices[2]]}});
             }
             saved->SetGeometry(points, triangles);
-            saved->SetAllTriangleProperties(properties);
+            if (palette)
+                saved->SetAllTriangleProperties(properties);
         }
         const auto world = units * instance.transform;
         Lib3MF::sTransform transform{};
@@ -215,12 +229,37 @@ bool write3mf(QSaveFile &output, const Scene &scene, const InstanceMask *mask, d
             for (int row = 0; row < 3; ++row)
                 transform.m_Fields[column][row] = world(row, column);
         model->AddBuildItem(saved.get(), transform);
+        ++count;
+    }
+    if (count == 0 || (cancel && *cancel))
+        return 0;
+    const auto writer = model->QueryWriter("3mf");
+    if (cancel) {
+        writer->SetProgressCallback([](bool *abort, double, Lib3MF::eProgressIdentifier, void *token) {
+            *abort = static_cast<const std::atomic_bool *>(token)->load(std::memory_order_relaxed);
+        }, cancel.get());
     }
     std::vector<Lib3MF_uint8> bytes;
-    model->QueryWriter("3mf")->WriteToBuffer(bytes);
-    return write(output, bytes.data(), bytes.size());
+    writer->WriteToBuffer(bytes);
+    return write(output, bytes.data(), bytes.size()) ? count : 0;
 }
 
+}
+
+std::size_t exportPrintPlate(const Scene &scene, const InstanceMask *visibility, const QString &path,
+                            double millimetersPerCoordinate, const Cancel &cancel)
+{
+    if (!std::isfinite(float(millimetersPerCoordinate)) || float(millimetersPerCoordinate) <= 0)
+        return 0;
+    QSaveFile output(path);
+    if (!output.open(QIODevice::WriteOnly))
+        return 0;
+    try {
+        const auto count = write3mf(output, scene, visibility, millimetersPerCoordinate, false, cancel);
+        return count && !(cancel && *cancel) && output.commit() ? count : 0;
+    } catch (...) {
+        return 0;
+    }
 }
 
 QString ExportTarget::filter() const

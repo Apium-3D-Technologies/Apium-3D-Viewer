@@ -19,5 +19,6 @@ struct SlicerApplication {
 };
 
 std::vector<SlicerApplication> installedSlicers();
+std::vector<SlicerApplication> installedApiumSlicers();
 
 }

@@ -523,7 +523,7 @@ QIcon linuxIcon(const QString &name, const QStringList &dataDirectories)
 }
 
 std::optional<SlicerApplication> linuxAppFromDesktop(const Slicer &slicer, const LinuxDesktopEntry &desktop,
-                                                     const QStringList &dataDirectories)
+                                                     const QStringList &dataDirectories, bool loadIcon = true)
 {
     QSettings entry(desktop.path, QSettings::IniFormat);
     entry.beginGroup(u"Desktop Entry"_s);
@@ -553,7 +553,7 @@ std::optional<SlicerApplication> linuxAppFromDesktop(const Slicer &slicer, const
     }
     const auto path = entry.value(u"Path"_s).toString();
     const auto workingDirectory = QDir::isAbsolutePath(path) && QFileInfo(path).isDir() ? path : QString{};
-    return SlicerApplication{slicer.id, slicer.name, executable, args, linuxIcon(iconName, dataDirectories), workingDirectory};
+    return SlicerApplication{slicer.id, slicer.name, executable, args, loadIcon ? linuxIcon(iconName, dataDirectories) : QIcon{}, workingDirectory};
 }
 
 std::optional<QVersionNumber> linuxPackageVersion(QStringView filename, const QStringList &names)
@@ -667,7 +667,7 @@ std::optional<SlicerApplication> findLinuxApplication(const Slicer &slicer, cons
 #endif
 }
 
-std::vector<SlicerApplication> installedSlicers()
+static std::vector<SlicerApplication> discoverSlicers(bool apiumOnly)
 {
     std::vector<SlicerApplication> result;
 #if defined(Q_OS_MACOS)
@@ -689,6 +689,8 @@ std::vector<SlicerApplication> installedSlicers()
     }
 #endif
     for (const auto &slicer : slicers) {
+        if (apiumOnly)
+            break;
         if (!result.empty() && result.back().id == slicer.id)
             continue;  // The Apium development build precedes the release.
         std::optional<SlicerApplication> app;
@@ -709,8 +711,81 @@ std::vector<SlicerApplication> installedSlicers()
             app->icon = slicer.fallbackIcon.isEmpty() ? nativeIcon(app->executable) : QIcon(slicer.fallbackIcon);
         result.push_back(std::move(*app));
     }
+    if (apiumOnly) {
+        const auto append = [&](const QString &program, QStringList args = {}) {
+            if (!program.isEmpty())
+                result.push_back({u"apium"_s, u"ApiumSlicer"_s, program, std::move(args), {}});
+        };
+#if defined(Q_OS_WIN)
+        const QStringList names{u"apium-slicer"_s, u"apium-slicer-dev"_s, u"apium-slicer-console"_s};
+        for (const auto &entry : registrations)
+            if (productSuffix(entry.displayName, u"ApiumSlicer"))
+                append(registeredWindowsExecutable(entry, names));
+        for (const auto &shortcut : shortcuts) {
+            const QFileInfo target(shortcut.symLinkTarget());
+            if (names.contains(target.completeBaseName(), Qt::CaseInsensitive) && isWindowsExecutable(target))
+                append(target.filePath());
+        }
+        const auto local = qEnvironmentVariable("LOCALAPPDATA");
+        for (const auto &root : {qEnvironmentVariable("ProgramFiles"), qEnvironmentVariable("ProgramFiles(x86)"),
+                                 local.isEmpty() ? QString{} : QDir(local).filePath(u"Programs"_s)}) {
+            if (root.isEmpty())
+                continue;
+            for (const auto &entry : QDir(root).entryInfoList({u"ApiumSlicer*"_s}, QDir::Dirs))
+                if (productSuffix(entry.fileName(), u"ApiumSlicer"))
+                    append(windowsExecutableIn(QDir(entry.filePath()), names));
+        }
+        for (const auto &root : qEnvironmentVariable("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts))
+            if (QDir::isAbsolutePath(root))
+                append(windowsExecutableIn(QDir(root), names));
+#elif defined(Q_OS_MACOS)
+        for (const auto &root : directories) {
+            for (const auto &entry : QDir(root).entryInfoList({u"ApiumSlicer*.app"_s}, QDir::Dirs))
+                if (matchesBundle(entry.filePath(), slicers[0]) || matchesBundle(entry.filePath(), slicers[1]))
+                    append(u"/usr/bin/open"_s, {u"-a"_s, entry.filePath()});
+        }
+        const auto identifier = slicers[0].bundleIds.front().toCFString();
+        const auto urls = LSCopyApplicationURLsForBundleIdentifier(identifier, nullptr);
+        CFRelease(identifier);
+        if (urls) {
+            for (CFIndex i = 0; i < CFArrayGetCount(urls); ++i) {
+                const auto url = static_cast<CFURLRef>(CFArrayGetValueAtIndex(urls, i));
+                const auto bundle = QUrl::fromCFURL(url).toLocalFile();
+                if (matchesBundle(bundle, slicers[0]) || matchesBundle(bundle, slicers[1]))
+                    append(u"/usr/bin/open"_s, {u"-a"_s, bundle});
+            }
+            CFRelease(urls);
+        }
+#elif defined(Q_OS_LINUX)
+        for (const auto &entry : desktopEntries) {
+            for (const auto *variant : {&slicers[0], &slicers[1]}) {
+                if (variant->desktops.contains(entry.id) || productVersion(entry.name, {variant->name}))
+                    if (auto app = linuxAppFromDesktop(*variant, entry, dataDirectories, false))
+                        result.push_back(std::move(*app));
+            }
+        }
+        for (const auto &entries : portablePrograms) {
+            for (const auto &entry : entries) {
+                if (!linuxPackageVersion(entry.isDir() ? entry.fileName() : entry.completeBaseName(),
+                        {u"ApiumSlicer"_s, u"ApiumSlicerDEV"_s, u"apium-slicer"_s}))
+                    continue;
+                append(entry.isDir() ? linuxProgramIn(QDir(entry.filePath()), slicers[1]) : entry.filePath());
+            }
+        }
+        for (const auto &root : qEnvironmentVariable("PATH").split(QDir::listSeparator(), Qt::SkipEmptyParts)) {
+            if (!QDir::isAbsolutePath(root))
+                continue;
+            for (const auto &name : {u"apium-slicer"_s, u"apium-slicer-dev"_s})
+                append(QStandardPaths::findExecutable(QDir(root).filePath(name)));
+        }
+#endif
+    }
     return result;
 }
+
+std::vector<SlicerApplication> installedSlicers() { return discoverSlicers(false); }
+
+std::vector<SlicerApplication> installedApiumSlicers() { return discoverSlicers(true); }
 
 SlicerApplication SlicerApplication::fromCustomPath(const QString &path)
 {
