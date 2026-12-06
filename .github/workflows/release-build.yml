@@ -2,9 +2,25 @@ name: Release builds
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*.*.*'
+    paths:
+      - '.github/workflows/release-build.yml'
+      - 'vcpkg.json'
+      - 'CMakePresets.json'
+      - 'scripts/setup.cmake'
+      - 'scripts/cmake-tool.py'
+      - 'scripts/msvc.cmd'
+      - 'cmake/triplets/**'
+      - 'cmake/*.patch'
   workflow_dispatch:
+    inputs:
+      cache_only:
+        description: Prepare the vcpkg cache without building release packages
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -20,11 +36,16 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
+      - name: Require the default branch for a cache-only run
+        if: inputs.cache_only && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
+        run: |
+          echo '::error::Run with cache_only on the default branch so release tags can read the cache.'
+          exit 1
       - uses: actions/checkout@v4
       - name: Check release version and commit
         id: version
         env:
-          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_type == 'tag' && github.ref_name || '' }}
         shell: bash
         run: |
           python3 - <<'PY'
@@ -67,6 +88,8 @@ jobs:
     env:
       VCPKG_MAX_CONCURRENCY: '2'
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/out/vcpkg-binary-cache
+      CACHE_PYTHON: ${{ matrix.os == 'windows' && 'python' || 'python3' }}
+      CACHE_ONLY: ${{ (github.event_name == 'push' && github.ref_type == 'branch') || inputs.cache_only }}
       PACKAGE_NAME: apium_3d_viewer_${{ needs.validate.outputs.version }}_${{ matrix.os }}_${{ matrix.arch }}.${{ matrix.format }}
     steps:
       - uses: actions/checkout@v4
@@ -75,14 +98,25 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-2-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'scripts/setup.cmake', 'cmake/triplets/*.cmake') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: vcpkg-3-${{ matrix.runner }}-${{ matrix.triplet }}-${{ matrix.host_triplet }}-${{ hashFiles('vcpkg.json', 'CMakePresets.json', 'scripts/setup.cmake', 'scripts/cmake-tool.py', 'scripts/msvc.cmd', 'cmake/triplets/**', 'cmake/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            vcpkg-2-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'scripts/setup.cmake', 'cmake/triplets/*.cmake') }}-
-            vcpkg-2-${{ matrix.os }}-${{ matrix.arch }}-
-            vcpkg-1-${{ matrix.os }}-${{ matrix.arch }}-
+            vcpkg-3-${{ matrix.runner }}-${{ matrix.triplet }}-${{ matrix.host_triplet }}-${{ hashFiles('vcpkg.json', 'CMakePresets.json', 'scripts/setup.cmake', 'scripts/cmake-tool.py', 'scripts/msvc.cmd', 'cmake/triplets/**', 'cmake/*.patch') }}-
       - name: Prepare vcpkg binary cache
-        id: prepare-cache
-        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} -c "import os, pathlib; pathlib.Path(os.environ['VCPKG_DEFAULT_BINARY_CACHE']).mkdir(parents=True, exist_ok=True)"
+        run: ${{ env.CACHE_PYTHON }} -c "import os, pathlib; pathlib.Path(os.environ['VCPKG_DEFAULT_BINARY_CACHE']).mkdir(parents=True, exist_ok=True)"
+      - name: Count restored vcpkg packages
+        id: restored-ports
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        shell: bash
+        run: &count_vcpkg_packages |
+          "$CACHE_PYTHON" - <<'PY'
+          import os
+          from pathlib import Path
+
+          cache = Path(os.environ['VCPKG_DEFAULT_BINARY_CACHE'])
+          count = sum(1 for path in cache.rglob('*.zip') if path.is_file())
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              print(f'count={count}', file=output)
+          PY
       - name: Install Linux build dependencies
         if: matrix.os == 'linux'
         run: |
@@ -124,26 +158,29 @@ jobs:
           if [ "${{ matrix.arch }}" = arm64 ] && [ "${{ matrix.os }}" = linux ]; then options+=(-DVCPKG_INSTALL_OPTIONS=--allow-unsupported); fi
           if [ -n "$OSX_ARCH" ]; then options+=(-DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH"); fi
           python3 scripts/cmake-tool.py cmake --preset ${{ matrix.os }}-release "${options[@]}"
-      - name: Check prebuilt port cache
-        id: cache-state
-        if: always() && steps.prepare-cache.outcome == 'success'
-        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} -c "import os, pathlib; root = pathlib.Path(os.environ['VCPKG_DEFAULT_BINARY_CACHE']); output = pathlib.Path(os.environ['GITHUB_OUTPUT']); output.open('a', encoding='utf-8').write('has_ports=' + str(any(root.rglob('*.zip'))).lower() + '\n')"
+      - name: Count available vcpkg packages after configuring
+        id: current-ports
+        if: always() && !cancelled() && steps.restored-ports.outcome == 'success'
+        shell: bash
+        run: *count_vcpkg_packages
       - name: Save prebuilt vcpkg ports
-        if: always() && steps.prepare-cache.outcome == 'success' && steps.ports-cache.outputs.cache-hit != 'true' && steps.cache-state.outputs.has_ports == 'true'
+        if: >-
+          always() && !cancelled() && steps.current-ports.outcome == 'success' &&
+          fromJSON(steps.current-ports.outputs.count) > fromJSON(steps.restored-ports.outputs.count)
         uses: actions/cache/save@v4
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-2-${{ matrix.os }}-${{ matrix.arch }}-${{ hashFiles('vcpkg.json', 'scripts/setup.cmake', 'cmake/triplets/*.cmake') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          key: ${{ steps.ports-cache.outputs.cache-primary-key }}
       - name: Build on Windows
-        if: matrix.os == 'windows'
+        if: env.CACHE_ONLY != 'true' && matrix.os == 'windows'
         shell: cmd
         run: call scripts\msvc.cmd python scripts\cmake-tool.py cmake --build --preset windows-release --target apium-3d-viewer
       - name: Build on macOS or Linux
-        if: matrix.os != 'windows'
+        if: env.CACHE_ONLY != 'true' && matrix.os != 'windows'
         shell: bash
         run: python3 scripts/cmake-tool.py cmake --build --preset ${{ matrix.os }}-release --target apium-3d-viewer
       - name: Install WiX on Windows
-        if: matrix.os == 'windows'
+        if: env.CACHE_ONLY != 'true' && matrix.os == 'windows'
         shell: pwsh
         run: |
           $wixDir = Join-Path $env:RUNNER_TEMP 'wix'
@@ -155,11 +192,13 @@ jobs:
           $wixDir >> $env:GITHUB_PATH
           'DOTNET_ROLL_FORWARD=Major' >> $env:GITHUB_ENV
       - name: Install Snapcraft on Linux
-        if: matrix.os == 'linux'
+        if: env.CACHE_ONLY != 'true' && matrix.os == 'linux'
         run: sudo snap install snapcraft --classic --channel=8.x/stable
       - name: Bundle the application
+        if: env.CACHE_ONLY != 'true'
         run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} scripts/package-viewer.py --from-build ${{ matrix.format }}
       - name: Upload the package
+        if: env.CACHE_ONLY != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.PACKAGE_NAME }}
@@ -168,7 +207,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    if: github.event_name == 'push'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [validate, build]
     runs-on: ubuntu-24.04
     permissions:
