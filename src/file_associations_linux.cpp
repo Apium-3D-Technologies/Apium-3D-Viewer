@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QHash>
 #include <QProcess>
 #include <QSaveFile>
@@ -12,6 +13,20 @@ namespace apium {
 namespace {
 
 constexpr auto viewerDesktopFile = "apium-3d-viewer.desktop";
+
+QString snapDesktopFile()
+{
+    const auto snapName = qEnvironmentVariable("SNAP_NAME");
+    if (snapName != QStringLiteral("apium-3d-viewer"))
+        return {};
+    for (const auto *variable : {"SNAP_APP_DESKTOP_FILE", "BAMF_DESKTOP_FILE_HINT"}) {
+        const QFileInfo entry(qEnvironmentVariable(variable));
+        if (entry.isAbsolute() && entry.suffix() == QStringLiteral("desktop") && entry.isFile())
+            return entry.fileName();
+    }
+    auto prefix = qEnvironmentVariable("SNAP_INSTANCE_NAME", snapName);
+    return prefix.replace(u'_', u'+') + u'_' + QString::fromLatin1(viewerDesktopFile);
+}
 
 QString mimeType(const QString &extension)
 {
@@ -101,7 +116,7 @@ bool ensureDesktopEntry(QString *error)
     return true;
 }
 
-bool removeOurDefault(const QString &mime, QString *error)
+bool removeOurDefault(const QString &mime, const QString &desktopFile, QString *error)
 {
     const auto path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation)
         + QStringLiteral("/mimeapps.list");
@@ -122,7 +137,7 @@ bool removeOurDefault(const QString &mime, QString *error)
             defaults = line.trimmed() == QStringLiteral("[Default Applications]");
         } else if (defaults && line.startsWith(mime + u'=')) {
             auto handlers = line.mid(mime.size() + 1).split(u';', Qt::SkipEmptyParts);
-            if (handlers.removeAll(QString::fromLatin1(viewerDesktopFile))) {
+            if (handlers.removeAll(desktopFile)) {
                 if (handlers.isEmpty()) {
                     lines.removeAt(i--);
                 } else {
@@ -159,7 +174,9 @@ QString fileAssociationGroup(const QString &extension)
 
 bool fileAssociationRegistered(const QString &extension)
 {
-    return currentFileAssociation(extension) == QLatin1StringView(viewerDesktopFile);
+    const auto snap = snapDesktopFile();
+    const auto desktopFile = snap.isEmpty() ? QString::fromLatin1(viewerDesktopFile) : snap;
+    return currentFileAssociation(extension) == desktopFile;
 }
 
 bool setFileAssociationRegistered(const QString &extension, bool enabled,
@@ -171,10 +188,12 @@ bool setFileAssociationRegistered(const QString &extension, bool enabled,
             *error = QStringLiteral("Unsupported file extension");
         return false;
     }
-    const auto target = enabled ? QString::fromLatin1(viewerDesktopFile) : previous;
-    if (!enabled && (target.isEmpty() || target == QLatin1StringView(viewerDesktopFile)))
-        return removeOurDefault(mime, error) && !fileAssociationRegistered(extension);
-    if (enabled && !ensureDesktopEntry(error))
+    const auto snap = snapDesktopFile();
+    const auto desktopFile = snap.isEmpty() ? QString::fromLatin1(viewerDesktopFile) : snap;
+    const auto target = enabled ? desktopFile : previous;
+    if (!enabled && (target.isEmpty() || target == desktopFile))
+        return removeOurDefault(mime, desktopFile, error) && !fileAssociationRegistered(extension);
+    if (enabled && snap.isEmpty() && !ensureDesktopEntry(error))
         return false;
     QString failure;
     runMime({QStringLiteral("default"), target, mime}, &failure);
