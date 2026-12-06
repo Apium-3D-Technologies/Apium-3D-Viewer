@@ -85,22 +85,23 @@ wix extension add --global WixToolset.UI.wixext/4.0.6
 task bundle
 ```
 
-Run `task bundle -- msi` to build only the MSI. File types are managed in the
-viewer after installation, not in the installer. The viewer offers its file
-association settings on first launch and from its Settings page. On Windows,
-the switches add or remove the viewer from **Open with**. Windows requires the
-user to choose actual defaults in **Default apps**; the viewer links to that
-page and remembers the prior handler to help restore it.
+Run `task bundle -- msi` to build only the MSI. The installer creates shortcuts
+on the desktop and in the Start menu and registers all supported model types
+in **Open with**. Windows Installer owns these registry entries and removes them
+on uninstall. Choose **Windows Default apps** from the viewer's file association
+dialog to set or change defaults in Windows. Portable builds can register
+individual types or use **Enable all** in the dialog. [Microsoft's Default apps settings guide](https://learn.microsoft.com/en-us/windows/apps/develop/launch/launch-default-apps-settings)
 
 Sign the finished `.exe` and `.msi` with your Authenticode certificate for public
 releases. Test both on a clean Windows machine, including opening a model from
-a path with spaces and launching the MSI-installed viewer from the Start menu.
+a path with spaces and launching the MSI-installed viewer from both shortcuts.
 
 ## macOS
 
-The viewer uses Launch Services to set and restore per-user defaults for the
-file types declared in its app bundle. Extensions that resolve to the same
-system content type share one default handler.
+The viewer uses `NSWorkspace` to set and restore per-user defaults for the
+file types declared in its app bundle. The viewer asks for confirmation, and
+macOS may request consent for an individual file type. Extensions that resolve
+to the same system content type share one default handler.
 
 Follow the [macOS build guide](../doc/How%20to%20Build%20-%20macOS.md). The
 release preset targets macOS 13 and later. Packages use ad hoc signing by
@@ -115,9 +116,10 @@ app itself, then recreate the ZIP. [Apple notarization workflow](https://develop
 
 ## Linux
 
-The viewer uses `xdg-mime` to set and restore per-user defaults. It creates a
-per-user desktop entry when needed, including for AppImage builds. Install the
-MIME definitions with the package for reliable file type detection.
+The viewer uses `xdg-mime` to set and restore per-user defaults after
+confirmation. The Snap uses the desktop entry installed by snapd. Other
+Linux builds can create a per-user desktop entry, including for AppImage
+builds. Install the MIME definitions with the package for reliable file type detection.
 Extensions that share a MIME type, such as `.step` and `.stp`, share one switch
 state and default handler.
 
