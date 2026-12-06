@@ -603,6 +603,106 @@
 <context>
     <name>apium::CostEstimatorPanel</name>
     <message>
+        <source>Processing the mesh…</source>
+        <translation>جارٍ معالجة الشبكة…</translation>
+    </message>
+    <message>
+        <source>Generating perimeters…</source>
+        <translation>جارٍ إنشاء المحيطات…</translation>
+    </message>
+    <message>
+        <source>Generating infill…</source>
+        <translation>جارٍ إنشاء الحشوة…</translation>
+    </message>
+    <message>
+        <source>Checking support areas…</source>
+        <translation>جارٍ فحص مناطق الدعم…</translation>
+    </message>
+    <message>
+        <source>Exporting G-code…</source>
+        <translation>جارٍ تصدير G-code…</translation>
+    </message>
+    <message>
+        <source>Elapsed time %1</source>
+        <translation>الوقت المنقضي %1</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>إلغاء</translation>
+    </message>
+    <message>
+        <source>Checking print job…</source>
+        <translation>جارٍ التحقق من مهمة الطباعة…</translation>
+    </message>
+    <message>
+        <source>Loading model…</source>
+        <translation>جارٍ تحميل النموذج…</translation>
+    </message>
+    <message>
+        <source>Arranging parts…</source>
+        <translation>جارٍ ترتيب الأجزاء…</translation>
+    </message>
+    <message>
+        <source>Calculating toolpaths…</source>
+        <translation>جارٍ حساب مسارات الطباعة…</translation>
+    </message>
+    <message>
+        <source>Simulating print time and material…</source>
+        <translation>جارٍ محاكاة وقت الطباعة والمادة…</translation>
+    </message>
+    <message>
+        <source>Preparing estimate…</source>
+        <translation>جارٍ إعداد التقدير…</translation>
+    </message>
+    <message>
+        <source>Calculation complete</source>
+        <translation>اكتمل الحساب</translation>
+    </message>
+    <message>
+        <source>Approximate estimate from ApiumSlicer.</source>
+        <translation>تقدير تقريبي من ApiumSlicer.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer could not fit all parts on one plate.</source>
+        <translation>تعذر على ApiumSlicer وضع جميع الأجزاء على لوح واحد.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer rejected the model.</source>
+        <translation>رفض ApiumSlicer النموذج.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer rejected the print settings.</source>
+        <translation>رفض ApiumSlicer إعدادات الطباعة.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer returned an invalid estimate.</source>
+        <translation>أرجع ApiumSlicer تقديرًا غير صالح.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer could not complete the estimate.</source>
+        <translation>تعذر على ApiumSlicer إكمال التقدير.</translation>
+    </message>
+    <message>
+        <source>Calculating…</source>
+        <translation>جارٍ الحساب…</translation>
+    </message>
+    <message>
+        <source>Sliced with ApiumSlicer using Apium P400 T0 and the selected print settings.</source>
+        <translation>تم التقطيع باستخدام ApiumSlicer لطابعة Apium P400 T0 وإعدادات الطباعة المحددة.</translation>
+    </message>
+    <message>
+        <source>Showing a geometry estimate because ApiumSlicer results are unavailable.</source>
+        <translation>يُعرض تقدير هندسي لعدم توفر نتائج ApiumSlicer.</translation>
+    </message>
+    <message>
+        <source>%1 mm</source>
+        <translation>%1 مم</translation>
+    </message>
+    <message>
+        <source>%1 m</source>
+        <translation>%1 م</translation>
+    </message>
+    <message>
         <source>Decrease shells</source>
         <translation>تقليل عدد الجدران</translation>
     </message>
@@ -611,16 +711,20 @@
         <translation>زيادة عدد الجدران</translation>
     </message>
     <message>
-        <source>%1/kg</source>
-        <translation>%1/كغ</translation>
+        <source>%1 / kg</source>
+        <translation>%1 / كغ</translation>
     </message>
     <message>
-        <source>%1/h</source>
-        <translation>%1/ساعة</translation>
+        <source>%1 / h</source>
+        <translation>%1 / ساعة</translation>
     </message>
     <message>
         <source>Calculate</source>
         <translation>حساب</translation>
+    </message>
+    <message>
+        <source>Copy print estimate</source>
+        <translation>نسخ تقدير الطباعة</translation>
     </message>
     <message>
         <source>The displayed range is limited. Actual print times can fall outside it.</source>
@@ -717,6 +821,14 @@
     <message>
         <source>Fast</source>
         <translation>سريعة</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>مخصصة</translation>
+    </message>
+    <message>
+        <source>Custom speed</source>
+        <translation>سرعة مخصصة</translation>
     </message>
     <message>
         <source>%1 (%2 mm/s)</source>

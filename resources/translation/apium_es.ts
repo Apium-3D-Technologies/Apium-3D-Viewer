@@ -753,6 +753,106 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
 <context>
     <name>apium::CostEstimatorPanel</name>
     <message>
+        <source>Processing the mesh…</source>
+        <translation>Procesando la malla…</translation>
+    </message>
+    <message>
+        <source>Generating perimeters…</source>
+        <translation>Generando perímetros…</translation>
+    </message>
+    <message>
+        <source>Generating infill…</source>
+        <translation>Generando relleno…</translation>
+    </message>
+    <message>
+        <source>Checking support areas…</source>
+        <translation>Comprobando áreas de soporte…</translation>
+    </message>
+    <message>
+        <source>Exporting G-code…</source>
+        <translation>Exportando G-code…</translation>
+    </message>
+    <message>
+        <source>Elapsed time %1</source>
+        <translation>Tiempo transcurrido %1</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Cancelar</translation>
+    </message>
+    <message>
+        <source>Checking print job…</source>
+        <translation>Comprobando el trabajo de impresión…</translation>
+    </message>
+    <message>
+        <source>Loading model…</source>
+        <translation>Cargando el modelo…</translation>
+    </message>
+    <message>
+        <source>Arranging parts…</source>
+        <translation>Colocando las piezas…</translation>
+    </message>
+    <message>
+        <source>Calculating toolpaths…</source>
+        <translation>Calculando trayectorias…</translation>
+    </message>
+    <message>
+        <source>Simulating print time and material…</source>
+        <translation>Simulando el tiempo de impresión y el material…</translation>
+    </message>
+    <message>
+        <source>Preparing estimate…</source>
+        <translation>Preparando la estimación…</translation>
+    </message>
+    <message>
+        <source>Calculation complete</source>
+        <translation>Cálculo completado</translation>
+    </message>
+    <message>
+        <source>Approximate estimate from ApiumSlicer.</source>
+        <translation>Estimación aproximada de ApiumSlicer.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer could not fit all parts on one plate.</source>
+        <translation>ApiumSlicer no pudo colocar todas las piezas en una sola placa.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer rejected the model.</source>
+        <translation>ApiumSlicer ha rechazado el modelo.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer rejected the print settings.</source>
+        <translation>ApiumSlicer ha rechazado los ajustes de impresión.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer returned an invalid estimate.</source>
+        <translation>ApiumSlicer ha devuelto una estimación no válida.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer could not complete the estimate.</source>
+        <translation>ApiumSlicer no pudo completar la estimación.</translation>
+    </message>
+    <message>
+        <source>Calculating…</source>
+        <translation>Calculando…</translation>
+    </message>
+    <message>
+        <source>Sliced with ApiumSlicer using Apium P400 T0 and the selected print settings.</source>
+        <translation>Laminado con ApiumSlicer para Apium P400 T0 con los ajustes de impresión seleccionados.</translation>
+    </message>
+    <message>
+        <source>Showing a geometry estimate because ApiumSlicer results are unavailable.</source>
+        <translation>Se muestra una estimación geométrica porque no hay resultados de ApiumSlicer.</translation>
+    </message>
+    <message>
+        <source>%1 mm</source>
+        <translation>%1 mm</translation>
+    </message>
+    <message>
+        <source>%1 m</source>
+        <translation>%1 m</translation>
+    </message>
+    <message>
         <source>Decrease shells</source>
         <translation>Reducir el número de paredes</translation>
     </message>
@@ -761,16 +861,20 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
         <translation>Aumentar el número de paredes</translation>
     </message>
     <message>
-        <source>%1/kg</source>
-        <translation>%1/kg</translation>
+        <source>%1 / kg</source>
+        <translation>%1 / kg</translation>
     </message>
     <message>
-        <source>%1/h</source>
-        <translation>%1/h</translation>
+        <source>%1 / h</source>
+        <translation>%1 / h</translation>
     </message>
     <message>
         <source>Calculate</source>
         <translation>Calcular</translation>
+    </message>
+    <message>
+        <source>Copy print estimate</source>
+        <translation>Copiar estimación de impresión</translation>
     </message>
     <message>
         <source>The displayed range is limited. Actual print times can fall outside it.</source>
@@ -867,6 +971,14 @@ Distribuido bajo la licencia GNU GPL versión 3.</translation>
     <message>
         <source>Fast</source>
         <translation>Rápida</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>Personalizada</translation>
+    </message>
+    <message>
+        <source>Custom speed</source>
+        <translation>Velocidad personalizada</translation>
     </message>
     <message>
         <source>%1 (%2 mm/s)</source>

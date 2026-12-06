@@ -833,6 +833,106 @@ Lizenziert unter der GNU GPL Version 3.</translation>
 <context>
     <name>apium::CostEstimatorPanel</name>
     <message>
+        <source>Processing the mesh…</source>
+        <translation>Mesh verarbeiten</translation>
+    </message>
+    <message>
+        <source>Generating perimeters…</source>
+        <translation>Perimeter erzeugen</translation>
+    </message>
+    <message>
+        <source>Generating infill…</source>
+        <translation>Füllung erzeugen</translation>
+    </message>
+    <message>
+        <source>Checking support areas…</source>
+        <translation>Stützbereiche prüfen</translation>
+    </message>
+    <message>
+        <source>Exporting G-code…</source>
+        <translation>G-Code exportieren</translation>
+    </message>
+    <message>
+        <source>Elapsed time %1</source>
+        <translation>Verstrichene Zeit %1</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>Abbrechen</translation>
+    </message>
+    <message>
+        <source>Checking print job…</source>
+        <translation>Auftrag prüfen</translation>
+    </message>
+    <message>
+        <source>Loading model…</source>
+        <translation>Modell laden</translation>
+    </message>
+    <message>
+        <source>Arranging parts…</source>
+        <translation>Teile anordnen</translation>
+    </message>
+    <message>
+        <source>Calculating toolpaths…</source>
+        <translation>Druckbahnen berechnen</translation>
+    </message>
+    <message>
+        <source>Simulating print time and material…</source>
+        <translation>Druckzeit und Material simulieren</translation>
+    </message>
+    <message>
+        <source>Preparing estimate…</source>
+        <translation>Ergebnis aufbereiten</translation>
+    </message>
+    <message>
+        <source>Calculation complete</source>
+        <translation>Berechnung abgeschlossen</translation>
+    </message>
+    <message>
+        <source>Approximate estimate from ApiumSlicer.</source>
+        <translation>Ungefähre Schätzung von ApiumSlicer.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer could not fit all parts on one plate.</source>
+        <translation>ApiumSlicer konnte nicht alle Teile auf einer Platte unterbringen.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer rejected the model.</source>
+        <translation>ApiumSlicer hat das Modell abgelehnt.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer rejected the print settings.</source>
+        <translation>ApiumSlicer hat die Druckeinstellungen abgelehnt.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer returned an invalid estimate.</source>
+        <translation>ApiumSlicer hat ein ungültiges Ergebnis geliefert.</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer could not complete the estimate.</source>
+        <translation>ApiumSlicer konnte die Schätzung nicht abschließen.</translation>
+    </message>
+    <message>
+        <source>Calculating…</source>
+        <translation>Wird berechnet…</translation>
+    </message>
+    <message>
+        <source>Sliced with ApiumSlicer using Apium P400 T0 and the selected print settings.</source>
+        <translation>Mit ApiumSlicer für den Apium P400 T0 anhand der gewählten Druckeinstellungen berechnet.</translation>
+    </message>
+    <message>
+        <source>Showing a geometry estimate because ApiumSlicer results are unavailable.</source>
+        <translation>Da kein ApiumSlicer-Ergebnis vorliegt, wird eine Schätzung anhand der Geometrie angezeigt.</translation>
+    </message>
+    <message>
+        <source>%1 mm</source>
+        <translation>%1 mm</translation>
+    </message>
+    <message>
+        <source>%1 m</source>
+        <translation>%1 m</translation>
+    </message>
+    <message>
         <source>Decrease shells</source>
         <translation>Schalen verringern</translation>
     </message>
@@ -841,16 +941,20 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <translation>Schalen erhöhen</translation>
     </message>
     <message>
-        <source>%1/kg</source>
-        <translation>%1/kg</translation>
+        <source>%1 / kg</source>
+        <translation>%1 / kg</translation>
     </message>
     <message>
-        <source>%1/h</source>
-        <translation>%1/h</translation>
+        <source>%1 / h</source>
+        <translation>%1 / h</translation>
     </message>
     <message>
         <source>Calculate</source>
         <translation>Berechnen</translation>
+    </message>
+    <message>
+        <source>Copy print estimate</source>
+        <translation>Druckschätzung kopieren</translation>
     </message>
     <message>
         <source>The displayed range is limited. Actual print times can fall outside it.</source>
@@ -947,6 +1051,14 @@ Lizenziert unter der GNU GPL Version 3.</translation>
     <message>
         <source>Fast</source>
         <translation>Schnell</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>Benutzerdefiniert</translation>
+    </message>
+    <message>
+        <source>Custom speed</source>
+        <translation>Benutzerdefinierte Geschwindigkeit</translation>
     </message>
     <message>
         <source>%1 (%2 mm/s)</source>

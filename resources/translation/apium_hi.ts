@@ -603,6 +603,106 @@
 <context>
     <name>apium::CostEstimatorPanel</name>
     <message>
+        <source>Processing the mesh…</source>
+        <translation>मेश प्रोसेस हो रहा है…</translation>
+    </message>
+    <message>
+        <source>Generating perimeters…</source>
+        <translation>परिमाप बनाए जा रहे हैं…</translation>
+    </message>
+    <message>
+        <source>Generating infill…</source>
+        <translation>इन्फ़िल बनाया जा रहा है…</translation>
+    </message>
+    <message>
+        <source>Checking support areas…</source>
+        <translation>सपोर्ट क्षेत्रों की जाँच हो रही है…</translation>
+    </message>
+    <message>
+        <source>Exporting G-code…</source>
+        <translation>G-code एक्सपोर्ट हो रहा है…</translation>
+    </message>
+    <message>
+        <source>Elapsed time %1</source>
+        <translation>बीता समय %1</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>रद्द करें</translation>
+    </message>
+    <message>
+        <source>Checking print job…</source>
+        <translation>प्रिंट जॉब की जाँच हो रही है…</translation>
+    </message>
+    <message>
+        <source>Loading model…</source>
+        <translation>मॉडल लोड हो रहा है…</translation>
+    </message>
+    <message>
+        <source>Arranging parts…</source>
+        <translation>पुर्ज़े व्यवस्थित हो रहे हैं…</translation>
+    </message>
+    <message>
+        <source>Calculating toolpaths…</source>
+        <translation>टूलपाथ की गणना हो रही है…</translation>
+    </message>
+    <message>
+        <source>Simulating print time and material…</source>
+        <translation>प्रिंट समय और सामग्री का सिमुलेशन हो रहा है…</translation>
+    </message>
+    <message>
+        <source>Preparing estimate…</source>
+        <translation>अनुमान तैयार हो रहा है…</translation>
+    </message>
+    <message>
+        <source>Calculation complete</source>
+        <translation>गणना पूरी हुई</translation>
+    </message>
+    <message>
+        <source>Approximate estimate from ApiumSlicer.</source>
+        <translation>ApiumSlicer का अनुमानित परिणाम।</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer could not fit all parts on one plate.</source>
+        <translation>ApiumSlicer सभी पुर्ज़ों को एक प्लेट पर नहीं रख सका।</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer rejected the model.</source>
+        <translation>ApiumSlicer ने मॉडल अस्वीकार कर दिया।</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer rejected the print settings.</source>
+        <translation>ApiumSlicer ने प्रिंट सेटिंग अस्वीकार कर दीं।</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer returned an invalid estimate.</source>
+        <translation>ApiumSlicer का अनुमान अमान्य है।</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer could not complete the estimate.</source>
+        <translation>ApiumSlicer अनुमान पूरा नहीं कर सका।</translation>
+    </message>
+    <message>
+        <source>Calculating…</source>
+        <translation>गणना हो रही है…</translation>
+    </message>
+    <message>
+        <source>Sliced with ApiumSlicer using Apium P400 T0 and the selected print settings.</source>
+        <translation>चुनी गई प्रिंट सेटिंग के साथ Apium P400 T0 के लिए ApiumSlicer से स्लाइस किया गया।</translation>
+    </message>
+    <message>
+        <source>Showing a geometry estimate because ApiumSlicer results are unavailable.</source>
+        <translation>ApiumSlicer के नतीजे उपलब्ध नहीं हैं, इसलिए ज्यामिति पर आधारित अनुमान दिखाया जा रहा है।</translation>
+    </message>
+    <message>
+        <source>%1 mm</source>
+        <translation>%1 मिमी</translation>
+    </message>
+    <message>
+        <source>%1 m</source>
+        <translation>%1 मी</translation>
+    </message>
+    <message>
         <source>Decrease shells</source>
         <translation>शेल की संख्या घटाएँ</translation>
     </message>
@@ -611,16 +711,20 @@
         <translation>शेल की संख्या बढ़ाएँ</translation>
     </message>
     <message>
-        <source>%1/kg</source>
-        <translation>%1/किग्रा</translation>
+        <source>%1 / kg</source>
+        <translation>%1 / किग्रा</translation>
     </message>
     <message>
-        <source>%1/h</source>
-        <translation>%1/घंटा</translation>
+        <source>%1 / h</source>
+        <translation>%1 / घंटा</translation>
     </message>
     <message>
         <source>Calculate</source>
         <translation>गणना करें</translation>
+    </message>
+    <message>
+        <source>Copy print estimate</source>
+        <translation>प्रिंट अनुमान कॉपी करें</translation>
     </message>
     <message>
         <source>The displayed range is limited. Actual print times can fall outside it.</source>
@@ -717,6 +821,14 @@
     <message>
         <source>Fast</source>
         <translation>तेज़</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>कस्टम</translation>
+    </message>
+    <message>
+        <source>Custom speed</source>
+        <translation>कस्टम गति</translation>
     </message>
     <message>
         <source>%1 (%2 mm/s)</source>

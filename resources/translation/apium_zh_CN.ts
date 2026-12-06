@@ -753,6 +753,106 @@ Licensed under GNU GPL version 3.</source>
 <context>
     <name>apium::CostEstimatorPanel</name>
     <message>
+        <source>Processing the mesh…</source>
+        <translation>正在处理网格…</translation>
+    </message>
+    <message>
+        <source>Generating perimeters…</source>
+        <translation>正在生成轮廓…</translation>
+    </message>
+    <message>
+        <source>Generating infill…</source>
+        <translation>正在生成填充…</translation>
+    </message>
+    <message>
+        <source>Checking support areas…</source>
+        <translation>正在检查支撑区域…</translation>
+    </message>
+    <message>
+        <source>Exporting G-code…</source>
+        <translation>正在导出 G-code…</translation>
+    </message>
+    <message>
+        <source>Elapsed time %1</source>
+        <translation>已用时间 %1</translation>
+    </message>
+    <message>
+        <source>Cancel</source>
+        <translation>取消</translation>
+    </message>
+    <message>
+        <source>Checking print job…</source>
+        <translation>正在检查打印任务…</translation>
+    </message>
+    <message>
+        <source>Loading model…</source>
+        <translation>正在加载模型…</translation>
+    </message>
+    <message>
+        <source>Arranging parts…</source>
+        <translation>正在排列零件…</translation>
+    </message>
+    <message>
+        <source>Calculating toolpaths…</source>
+        <translation>正在计算打印路径…</translation>
+    </message>
+    <message>
+        <source>Simulating print time and material…</source>
+        <translation>正在模拟打印时间和材料用量…</translation>
+    </message>
+    <message>
+        <source>Preparing estimate…</source>
+        <translation>正在准备估算结果…</translation>
+    </message>
+    <message>
+        <source>Calculation complete</source>
+        <translation>计算完成</translation>
+    </message>
+    <message>
+        <source>Approximate estimate from ApiumSlicer.</source>
+        <translation>ApiumSlicer 提供的近似估算。</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer could not fit all parts on one plate.</source>
+        <translation>ApiumSlicer 无法将所有零件放在同一打印板上。</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer rejected the model.</source>
+        <translation>ApiumSlicer 拒绝了该模型。</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer rejected the print settings.</source>
+        <translation>ApiumSlicer 拒绝了这些打印设置。</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer returned an invalid estimate.</source>
+        <translation>ApiumSlicer 返回了无效的估算结果。</translation>
+    </message>
+    <message>
+        <source>ApiumSlicer could not complete the estimate.</source>
+        <translation>ApiumSlicer 无法完成估算。</translation>
+    </message>
+    <message>
+        <source>Calculating…</source>
+        <translation>正在计算…</translation>
+    </message>
+    <message>
+        <source>Sliced with ApiumSlicer using Apium P400 T0 and the selected print settings.</source>
+        <translation>已在 ApiumSlicer 中使用 Apium P400 T0 和所选打印设置完成切片。</translation>
+    </message>
+    <message>
+        <source>Showing a geometry estimate because ApiumSlicer results are unavailable.</source>
+        <translation>ApiumSlicer 的结果不可用，现显示基于几何形状的估算。</translation>
+    </message>
+    <message>
+        <source>%1 mm</source>
+        <translation>%1 毫米</translation>
+    </message>
+    <message>
+        <source>%1 m</source>
+        <translation>%1 米</translation>
+    </message>
+    <message>
         <source>Decrease shells</source>
         <translation>减少壳层数</translation>
     </message>
@@ -761,16 +861,20 @@ Licensed under GNU GPL version 3.</source>
         <translation>增加壳层数</translation>
     </message>
     <message>
-        <source>%1/kg</source>
-        <translation>%1/千克</translation>
+        <source>%1 / kg</source>
+        <translation>%1 / 千克</translation>
     </message>
     <message>
-        <source>%1/h</source>
-        <translation>%1/小时</translation>
+        <source>%1 / h</source>
+        <translation>%1 / 小时</translation>
     </message>
     <message>
         <source>Calculate</source>
         <translation>计算</translation>
+    </message>
+    <message>
+        <source>Copy print estimate</source>
+        <translation>复制打印估算</translation>
     </message>
     <message>
         <source>The displayed range is limited. Actual print times can fall outside it.</source>
@@ -867,6 +971,14 @@ Licensed under GNU GPL version 3.</source>
     <message>
         <source>Fast</source>
         <translation>快速</translation>
+    </message>
+    <message>
+        <source>Custom</source>
+        <translation>自定义</translation>
+    </message>
+    <message>
+        <source>Custom speed</source>
+        <translation>自定义速度</translation>
     </message>
     <message>
         <source>%1 (%2 mm/s)</source>
