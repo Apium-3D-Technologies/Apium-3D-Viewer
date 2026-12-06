@@ -102,6 +102,8 @@
 !/scripts/cost-estimator/*.json
 !/scripts/cmake-tool.py
 !/scripts/package-viewer.py
+!/scripts/publish-release.sh
+!/scripts/release-checksums.py
 !/scripts/run-model-smoke.py
 !/scripts/render-showcase.py
 !/scripts/showcase.cpp

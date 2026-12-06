@@ -9,26 +9,45 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-build-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   validate:
+    if: github.event_name != 'push' || !github.event.deleted
     runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check release tag and version
-        if: github.event_name == 'push'
+      - name: Check release version and commit
+        id: version
         env:
-          RELEASE_TAG: ${{ github.ref_name }}
+          RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || '' }}
         shell: bash
         run: |
           python3 - <<'PY'
           import os
           import pathlib
           import re
+          import subprocess
+
           tag = os.environ['RELEASE_TAG']
           version_file = pathlib.Path('version.inc').read_text(encoding='utf-8')
           match = re.search(r'^set\(A3DV_VERSION "([0-9]+\.[0-9]+\.[0-9]+)"\)$', version_file, re.M)
-          if not re.fullmatch(r'v[0-9]+\.[0-9]+\.[0-9]+', tag) or not match or tag != 'v' + match.group(1):
-              raise SystemExit(f'Expected a vX.Y.Z tag matching version.inc; got {tag!r}')
+          if not match:
+              raise SystemExit('Expected an X.Y.Z version in version.inc')
+          version = match[1]
+          if tag:
+              if tag != f'v{version}':
+                  raise SystemExit(f'Expected tag v{version}; got {tag!r}')
+              subject = subprocess.check_output(['git', 'log', '-1', '--format=%s'], text=True).rstrip('\n')
+              title = f'Apium-3D-Viewer {version}'
+              if subject != title:
+                  raise SystemExit(f'Expected commit subject {title!r}; got {subject!r}')
+          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
+              print(f'version={version}', file=output)
           PY
 
   build:
@@ -37,17 +56,18 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: windows, arch: amd64, runner: windows-2022, triplet: x64-windows, host_triplet: x64-windows }
-          - { os: windows, arch: arm64, runner: windows-11-vs2026-arm, triplet: arm64-windows, host_triplet: arm64-windows }
-          - { os: macos, arch: amd64, runner: macos-15-intel, triplet: x64-osx-dynamic, host_triplet: x64-osx-dynamic, osx_arch: x86_64 }
-          - { os: macos, arch: arm64, runner: macos-26, triplet: arm64-osx-dynamic, host_triplet: arm64-osx-dynamic, osx_arch: arm64 }
-          - { os: linux, arch: amd64, runner: ubuntu-24.04, triplet: x64-linux-dynamic, host_triplet: x64-linux }
-          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm, triplet: arm64-linux-dynamic, host_triplet: arm64-linux }
+          - { os: windows, arch: amd64, format: msi, runner: windows-2022, triplet: x64-windows, host_triplet: x64-windows }
+          - { os: windows, arch: arm64, format: msi, runner: windows-11-vs2026-arm, triplet: arm64-windows, host_triplet: arm64-windows }
+          - { os: macos, arch: amd64, format: dmg, runner: macos-15-intel, triplet: x64-osx-dynamic, host_triplet: x64-osx-dynamic, osx_arch: x86_64 }
+          - { os: macos, arch: arm64, format: dmg, runner: macos-26, triplet: arm64-osx-dynamic, host_triplet: arm64-osx-dynamic, osx_arch: arm64 }
+          - { os: linux, arch: amd64, format: snap, runner: ubuntu-24.04, triplet: x64-linux-dynamic, host_triplet: x64-linux }
+          - { os: linux, arch: arm64, format: snap, runner: ubuntu-24.04-arm, triplet: arm64-linux-dynamic, host_triplet: arm64-linux }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     env:
       VCPKG_MAX_CONCURRENCY: '2'
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/out/vcpkg-binary-cache
+      PACKAGE_NAME: apium_3d_viewer_${{ needs.validate.outputs.version }}_${{ matrix.os }}_${{ matrix.arch }}.${{ matrix.format }}
     steps:
       - uses: actions/checkout@v4
       - name: Restore prebuilt vcpkg ports
@@ -91,7 +111,7 @@ jobs:
       - name: Configure on Windows
         if: matrix.os == 'windows'
         shell: cmd
-        run: call scripts\msvc.cmd python scripts\cmake-tool.py cmake --preset windows-release -DBUILD_TESTING=OFF -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} -DVCPKG_INSTALL_OPTIONS=${{ matrix.arch == 'arm64' && '--allow-unsupported' || '' }}
+        run: call scripts\msvc.cmd python scripts\cmake-tool.py cmake --preset windows-release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DATADIR=share -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} -DVCPKG_INSTALL_OPTIONS=${{ matrix.arch == 'arm64' && '--allow-unsupported' || '' }}
       - name: Configure on macOS or Linux
         if: matrix.os != 'windows'
         shell: bash
@@ -99,7 +119,8 @@ jobs:
           OSX_ARCH: ${{ matrix.osx_arch }}
         run: |
           set -euo pipefail
-          options=(-DBUILD_TESTING=OFF -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }})
+          options=(-DBUILD_TESTING=OFF -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DATADIR=share
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }})
           if [ "${{ matrix.arch }}" = arm64 ] && [ "${{ matrix.os }}" = linux ]; then options+=(-DVCPKG_INSTALL_OPTIONS=--allow-unsupported); fi
           if [ -n "$OSX_ARCH" ]; then options+=(-DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH"); fi
           python3 scripts/cmake-tool.py cmake --preset ${{ matrix.os }}-release "${options[@]}"
@@ -121,17 +142,61 @@ jobs:
         if: matrix.os != 'windows'
         shell: bash
         run: python3 scripts/cmake-tool.py cmake --build --preset ${{ matrix.os }}-release --target apium-3d-viewer
-      - name: Install on Windows
+      - name: Install WiX on Windows
         if: matrix.os == 'windows'
-        shell: cmd
-        run: call scripts\msvc.cmd python scripts\cmake-tool.py cmake --install out\build\windows-release --prefix "%GITHUB_WORKSPACE%\dist\apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}"
-      - name: Install on macOS or Linux
-        if: matrix.os != 'windows'
-        shell: bash
-        run: python3 scripts/cmake-tool.py cmake --install out/build/${{ matrix.os }}-release --prefix "$GITHUB_WORKSPACE/dist/apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}"
-      - name: Upload compiled application
+        shell: pwsh
+        run: |
+          $wixDir = Join-Path $env:RUNNER_TEMP 'wix'
+          $env:DOTNET_ROLL_FORWARD = 'Major'
+          dotnet tool install wix --tool-path $wixDir --version 4.0.6
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & (Join-Path $wixDir 'wix.exe') extension add --global WixToolset.UI.wixext/4.0.6
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $wixDir >> $env:GITHUB_PATH
+          'DOTNET_ROLL_FORWARD=Major' >> $env:GITHUB_ENV
+      - name: Install Snapcraft on Linux
+        if: matrix.os == 'linux'
+        run: sudo snap install snapcraft --classic --channel=8.x/stable
+      - name: Bundle the application
+        run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} scripts/package-viewer.py --from-build ${{ matrix.format }}
+      - name: Upload the package
         uses: actions/upload-artifact@v4
         with:
-          name: apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}
-          path: dist/apium-3d-viewer-${{ matrix.os }}-${{ matrix.arch }}/
+          name: ${{ env.PACKAGE_NAME }}
+          path: dist/${{ env.PACKAGE_NAME }}
+          compression-level: 0
           if-no-files-found: error
+
+  publish:
+    if: github.event_name == 'push'
+    needs: [validate, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      attestations: read
+      contents: write
+    env:
+      RELEASE_TAG: ${{ github.ref_name }}
+      RELEASE_VERSION: ${{ needs.validate.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: apium_3d_viewer_${{ env.RELEASE_VERSION }}_*
+          path: release-assets
+          merge-multiple: true
+      - name: Generate the release checksum manifest
+        run: python3 scripts/release-checksums.py "$RELEASE_VERSION" release-assets
+      - name: Require immutable releases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASE_SETTINGS_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]] || ! gh api "repos/$GITHUB_REPOSITORY/immutable-releases" --jq '.enabled' | grep -qx true; then
+            echo '::error::Enable immutable releases and set RELEASE_SETTINGS_TOKEN with repository Administration read access.'
+            exit 1
+          fi
+      - name: Publish and verify the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/publish-release.sh release-assets

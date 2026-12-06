@@ -6,12 +6,12 @@ individual formats with `task bundle -- FORMAT`, for example `task bundle -- dmg
 
 | Build host | Format argument | Output |
 | --- | --- | --- |
-| Windows x64 | `exe` | Portable executable |
-| Windows x64 | `msi` | Windows Installer package |
-| macOS Apple Silicon | `app` | Application bundle |
-| macOS Apple Silicon | `dmg` | Disk image with the app and an Applications shortcut |
+| Windows amd64 or arm64 | `exe` | Portable executable |
+| Windows amd64 or arm64 | `msi` | Windows Installer package |
+| macOS Intel or Apple Silicon | `app` | Application bundle |
+| macOS Intel or Apple Silicon | `dmg` | Disk image with the app and an Applications shortcut |
 | Linux x86-64 | `appimage` | Executable AppImage |
-| Linux x86-64 | `snap` | Classic Snap package |
+| Linux amd64 or arm64 | `snap` | Classic Snap package |
 
 The desktop packages use the release presets and bundle Qt and the viewer's
 third-party libraries. The packages use the `bin`, `lib`, and `share` install
@@ -20,6 +20,41 @@ viewer.
 CMake downloads the pinned release archive for the target platform and verifies
 its SHA-256 checksum. To configure offline, pass the matching archive with
 `-DAPIUM_CADMPEG_ARCHIVE=/path/to/archive`.
+
+## GitHub releases
+
+In **Settings → General → Releases**, enable **Release immutability**. Add the
+Actions repository secret `RELEASE_SETTINGS_TOKEN` with a fine-grained GitHub
+token scoped to this repository and **Administration: read**. GitHub requires
+that permission to read the immutability setting. The workflow publishes with
+its own `GITHUB_TOKEN` after confirming the setting is enabled.
+[GitHub immutability setup](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)
+
+Update `A3DV_VERSION` and `A3DV_NUMERIC_VERSION` in `version.inc`. Commit that
+change with the exact subject `Apium-3D-Viewer <version>`, then push the matching
+tag. For example, to release `1.0.2` after updating the file:
+
+```sh
+git add version.inc
+git commit -S -m "Apium-3D-Viewer 1.0.2"
+git tag -s v1.0.2 -m "Apium-3D-Viewer 1.0.2"
+git push origin HEAD
+git push origin v1.0.2
+```
+
+The release contains six packages named
+`apium_3d_viewer_<version>_<platform>_<architecture>.<extension>`. It also
+contains `checkson.json`, which maps each package filename to its SHA-256
+digest. GitHub's signed release attestation covers all seven uploaded files.
+Verify the release or an individual download with GitHub CLI:
+
+```sh
+gh release verify v1.0.2 -R Apium-3D-Technologies/Apium-3D-Viewer
+gh release verify-asset v1.0.2 apium_3d_viewer_1.0.2_windows_arm64.msi -R Apium-3D-Technologies/Apium-3D-Viewer
+```
+
+The GitHub attestation verifies the published downloads. Authenticode, Apple
+notarization, and Snap Store assertions use separate signing credentials.
 
 ## Windows
 
@@ -56,8 +91,8 @@ file types declared in its app bundle. Extensions that resolve to the same
 system content type share one default handler.
 
 Follow the [macOS build guide](../doc/How%20to%20Build%20-%20macOS.md). The
-release preset targets macOS 13 and later on Apple Silicon. Local builds use
-ad hoc signing. Set `APIUM_MACOS_SIGN_IDENTITY` to your Developer ID Application
+release preset targets macOS 13 and later. Packages use ad hoc signing by
+default. Set `APIUM_MACOS_SIGN_IDENTITY` to your Developer ID Application
 identity before running `task bundle` to sign both the app and the disk image.
 
 For public distribution, submit the signed DMG with

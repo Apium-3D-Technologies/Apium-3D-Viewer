@@ -31,14 +31,14 @@ Preview CAD and mesh files on Windows, macOS, and Linux. Check dimensions and re
 | _`.sat`, `.sab`, `.f3d`_ | Limited support only |
 
 
-## Build
-Pushing a tag in the form `vX.Y.Z` that matches `A3DV_VERSION` in
-`version.inc` starts the [release build workflow](.github/workflows/release-build.yml).
-It compiles native amd64 and arm64 builds for Windows, macOS, and Linux and
-uploads each installed application as a GitHub Actions artifact. The workflow
-can also be started manually from the Actions tab for a build check.
-It reuses prebuilt vcpkg ports from the GitHub Actions cache for subsequent
-builds on the same operating system and architecture.
+## Build and release
+
+Pushing a `vX.Y.Z` tag on the `Apium-3D-Viewer X.Y.Z` release commit builds
+Windows MSI, macOS DMG, and Linux Snap packages for amd64 and arm64. After all
+six builds succeed, GitHub publishes the packages and `checkson.json` as an
+immutable release. A manual run from the Actions tab builds the same packages
+and stores them as workflow artifacts. See the [release setup and verification guide](packaging/README.md#github-releases).
+
 The Windows arm64 viewer includes the upstream x64 `cadmpeg` helper, which
 Windows 11 runs through x64 emulation.
 

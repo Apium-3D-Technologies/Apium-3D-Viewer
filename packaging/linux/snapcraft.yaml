@@ -10,7 +10,7 @@ confinement: classic
 license: GPL-3.0-only
 icon: packaging/linux/apium-3d-viewer.png
 platforms:
-  amd64:
+  @A3DV_ARCH@:
 apps:
   apium-3d-viewer:
     command: usr/bin/apium-3d-viewer
@@ -23,7 +23,7 @@ parts:
     build-attributes: [enable-patchelf]
     build-packages:
       [ninja-build, gcc, g++, git, curl, zip, unzip, tar, pkg-config, autoconf, patchelf,
-       autoconf-archive, automake, libtool, python3, libgl1-mesa-dev, libegl1-mesa-dev, libx11-dev,
+       autoconf-archive, automake, libtool, libltdl-dev, python3, libgl1-mesa-dev, libegl1-mesa-dev, libx11-dev, libsm-dev,
        libx11-xcb-dev, libxkbcommon-dev, libxkbcommon-x11-dev, libxcb1-dev,
        libxcb-cursor-dev, libxcb-glx0-dev, libxcb-icccm4-dev, libxcb-image0-dev,
        libxcb-keysyms1-dev, libxcb-randr0-dev, libxcb-render0-dev, libxcb-render-util0-dev,
@@ -36,10 +36,19 @@ parts:
        libxcb-keysyms1, libxcb-randr0, libxcb-render-util0, libxcb-shape0, libxcb-xfixes0,
        libxcb-xkb1, libxkbcommon0, libxkbcommon-x11-0]
     override-build: |
-      python3 scripts/cmake-tool.py cmake -P scripts/setup.cmake
-      python3 scripts/cmake-tool.py cmake --preset linux-release -DBUILD_TESTING=OFF \
-        -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DATADIR=share
-      python3 scripts/cmake-tool.py cmake --build --preset linux-release
-      python3 scripts/cmake-tool.py cmake --install out/build/linux-release --prefix "$CRAFT_PART_INSTALL/usr"
+      if [ -d release-payload ]; then
+        cp -a release-payload/. "$CRAFT_PART_INSTALL/"
+      else
+        set --
+        if [ "@A3DV_ARCH@" = arm64 ]; then
+          set -- -DVCPKG_TARGET_TRIPLET=arm64-linux-dynamic -DVCPKG_HOST_TRIPLET=arm64-linux \
+            -DVCPKG_INSTALL_OPTIONS=--allow-unsupported
+        fi
+        python3 scripts/cmake-tool.py cmake -P scripts/setup.cmake
+        python3 scripts/cmake-tool.py cmake --preset linux-release -DBUILD_TESTING=OFF \
+          -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DATADIR=share "$@"
+        python3 scripts/cmake-tool.py cmake --build --preset linux-release --target apium-3d-viewer
+        python3 scripts/cmake-tool.py cmake --install out/build/linux-release --prefix "$CRAFT_PART_INSTALL/usr"
+      fi
       sed -i 's|^Icon=.*|Icon=${SNAP}/usr/share/icons/hicolor/scalable/apps/apium-3d-viewer.svg|' \
         "$CRAFT_PART_INSTALL/usr/share/applications/apium-3d-viewer.desktop"
