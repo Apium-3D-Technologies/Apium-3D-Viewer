@@ -4,6 +4,10 @@
 <context>
     <name>apium::ViewerWindow</name>
     <message>
+        <source>The installer registered all supported model types. Choose your defaults in Windows Default apps.</source>
+        <translation>安装程序已注册所有受支持的模型类型。请在 Windows 默认应用设置中选择默认应用。</translation>
+    </message>
+    <message>
         <source>Model Statistics</source>
         <translation>模型统计</translation>
     </message>

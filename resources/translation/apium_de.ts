@@ -4,6 +4,10 @@
 <context>
     <name>apium::ViewerWindow</name>
     <message>
+        <source>The installer registered all supported model types. Choose your defaults in Windows Default apps.</source>
+        <translation>Das Installationsprogramm hat alle unterstützten Modelltypen registriert. Wählen Sie Ihre Standard-Apps in den Windows-Einstellungen.</translation>
+    </message>
+    <message>
         <source>Manage file associations</source>
         <translation>Dateizuordnungen verwalten</translation>
     </message>

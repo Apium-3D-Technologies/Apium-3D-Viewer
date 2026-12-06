@@ -64,6 +64,21 @@ bool validExtension(const QString &extension)
 
 }
 
+bool installerFileAssociationsRegistered()
+{
+    wchar_t path[256]{};
+    DWORD size = sizeof(path);
+    return RegGetValueW(HKEY_LOCAL_MACHINE, L"Software\\RegisteredApplications", L"Apium 3D Viewer",
+                        RRF_RT_REG_SZ, nullptr, path, &size) == ERROR_SUCCESS
+        && QString::fromWCharArray(path) == QString::fromWCharArray(capabilities);
+}
+
+bool isViewerFileAssociation(const QString &handler)
+{
+    return handler.compare(QString::fromWCharArray(progId), Qt::CaseInsensitive) == 0
+        || handler.compare(QLatin1StringView("Apium3DViewer.InstalledModel"), Qt::CaseInsensitive) == 0;
+}
+
 bool fileAssociationRegistered(const QString &extension)
 {
     if (!validExtension(extension))

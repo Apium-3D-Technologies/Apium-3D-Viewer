@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<CPackWiXPatch>
+  <CPackWiXFragment Id="CM_CP_bin.apium_3d_viewer.exe">
+    <RegistryValue Root="HKLM" Key="Software\Classes\@APPLICATION_PROG_ID@" Type="string" Value="Apium 3D model"/>
+    <RegistryValue Root="HKLM" Key="Software\Classes\@APPLICATION_PROG_ID@\DefaultIcon" Type="string" Value="&quot;[#CM_FP_bin.apium_3d_viewer.exe]&quot;,0"/>
+    <RegistryValue Root="HKLM" Key="Software\Classes\@APPLICATION_PROG_ID@\shell\open\command" Type="string" Value="&quot;[#CM_FP_bin.apium_3d_viewer.exe]&quot; &quot;%1&quot;"/>
+    <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities" Name="ApplicationName" Type="string" Value="@A3DV_APP_NAME@"/>
+    <RegistryValue Root="HKLM" Key="Software\Apium\Apium3DViewer\Capabilities" Name="ApplicationDescription" Type="string" Value="Inspect 3D models."/>
+    <RegistryValue Root="HKLM" Key="Software\RegisteredApplications" Name="@A3DV_APP_NAME@" Type="string" Value="Software\Apium\Apium3DViewer\Capabilities"/>
+@APPLICATION_FILE_ASSOCIATIONS@  </CPackWiXFragment>
+</CPackWiXPatch>

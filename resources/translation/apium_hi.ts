@@ -3,6 +3,10 @@
 <TS version="2.1" language="hi" sourcelanguage="en">
     <context>
         <name>apium::ViewerWindow</name>
+    <message>
+        <source>The installer registered all supported model types. Choose your defaults in Windows Default apps.</source>
+        <translation>इंस्टॉलर ने सभी समर्थित मॉडल प्रकार पंजीकृत कर दिए हैं। Windows की सेटिंग में अपने डिफ़ॉल्ट ऐप चुनें।</translation>
+    </message>
         <message>
             <source>Could not start the graphics renderer.</source>
             <translation>ग्राफ़िक्स रेंडरर शुरू नहीं हो सका।</translation>

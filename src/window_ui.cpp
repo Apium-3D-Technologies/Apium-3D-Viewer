@@ -2438,9 +2438,12 @@ void ViewerWindow::showFileAssociations()
     title->setFont(heading);
     layout->addWidget(title);
 #ifdef Q_OS_WIN
-    auto *explanation = new QLabel(tr("Choose which model types appear under Open with. "
-        "Windows controls the default app for each type separately."));
+    const bool installerRegistered = installerFileAssociationsRegistered();
+    auto *explanation = new QLabel(installerRegistered
+        ? tr("The installer registered all supported model types. Choose your defaults in Windows Default apps.")
+        : tr("Choose which model types appear under Open with. Windows controls the default app for each type separately."));
 #else
+    constexpr bool installerRegistered = false;
     auto *explanation = new QLabel(tr("Choose which model types open in Apium 3D Viewer. "
         "Turning a type off restores its previous app when available."));
 #endif
@@ -2456,6 +2459,8 @@ void ViewerWindow::showFileAssociations()
     bulkActions->addWidget(disableAll);
     bulkActions->addStretch();
     layout->addLayout(bulkActions);
+    enableAll->setVisible(!installerRegistered);
+    disableAll->setVisible(!installerRegistered);
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     auto *list = new QWidget;
@@ -2476,7 +2481,7 @@ void ViewerWindow::showFileAssociations()
             row.toggle->setChecked(fileAssociationRegistered(row.extension));
             const auto current = currentFileAssociation(row.extension);
 #ifdef Q_OS_WIN
-            const bool viewerDefault = current == QStringLiteral("Apium3DViewer.Model");
+            const bool viewerDefault = isViewerFileAssociation(current);
 #else
             const bool viewerDefault = row.toggle->isChecked();
 #endif
@@ -2516,6 +2521,7 @@ void ViewerWindow::showFileAssociations()
         toggle->setObjectName(QStringLiteral("fileAssociationSwitch") + extension);
         toggle->setAccessibleName(tr("Open %1 with Apium 3D Viewer").arg(extension));
         toggle->setChecked(fileAssociationRegistered(extension));
+        toggle->setVisible(!installerRegistered);
         rowLayout->addWidget(toggle);
         associationRows.push_back({extension, toggle, detail});
         connect(toggle, &QCheckBox::toggled, &dialog,
@@ -2543,7 +2549,7 @@ void ViewerWindow::showFileAssociations()
             if (!batchChange)
                 refreshRows();
 #ifdef Q_OS_WIN
-            if (!batchChange && !enabled && currentFileAssociation(extension) == QStringLiteral("Apium3DViewer.Model")) {
+            if (!batchChange && !enabled && isViewerFileAssociation(currentFileAssociation(extension))) {
                 QMessageBox notice(this);
                 notice.setWindowTitle(tr("Restore the previous default"));
                 notice.setText(tr("Windows still uses Apium 3D Viewer for %1. "
@@ -2587,8 +2593,20 @@ void ViewerWindow::showFileAssociations()
     auto *buttons = new QDialogButtonBox(QDialogButtonBox::Close);
 #ifdef Q_OS_WIN
     auto *windowsSettings = buttons->addButton(tr("Windows Default apps"), QDialogButtonBox::ActionRole);
-    connect(windowsSettings, &QPushButton::clicked, &dialog, [] {
-        QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:defaultapps")));
+    connect(windowsSettings, &QPushButton::clicked, &dialog, [installerRegistered, &associationRows] {
+        const auto registeredForUser = std::ranges::any_of(associationRows, [](const auto &row) {
+            return row.toggle->isChecked();
+        });
+        auto url = QStringLiteral("ms-settings:defaultapps");
+        if (installerRegistered)
+            url += QStringLiteral("?registeredAppMachine=Apium%203D%20Viewer");
+        else if (registeredForUser)
+            url += QStringLiteral("?registeredAppUser=Apium%203D%20Viewer");
+        QDesktopServices::openUrl(QUrl(url));
+    });
+    connect(qApp, &QGuiApplication::applicationStateChanged, &dialog, [&](Qt::ApplicationState state) {
+        if (state == Qt::ApplicationActive)
+            refreshRows();
     });
 #endif
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
