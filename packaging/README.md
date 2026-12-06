@@ -56,6 +56,18 @@ gh release verify-asset v1.0.2 apium_3d_viewer_1.0.2_windows_arm64.msi -R Apium-
 The GitHub attestation verifies the published downloads. Authenticode, Apple
 notarization, and Snap Store assertions use separate signing credentials.
 
+### Reusing dependency builds
+
+When dependency configuration changes on `main`, the release workflow builds
+the vcpkg dependencies and stores their binary archives in the Actions cache.
+Release tags can restore this shared cache for the same runner and dependency
+configuration. vcpkg rebuilds packages whose binary compatibility hashes have
+changed or whose archives are missing.
+
+If the cache has expired, run **Release builds** on `main` from the Actions tab
+with **cache_only** selected. Once that run has saved the cache, subsequent tag
+builds can restore it. A cache miss falls back to building the dependencies.
+
 ## Windows
 
 Follow the [Windows build guide](../doc/How%20to%20Build%20-%20Windows.md).
