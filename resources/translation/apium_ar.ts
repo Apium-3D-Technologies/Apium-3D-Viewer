@@ -7,6 +7,10 @@
         <source>The installer registered all supported model types. Choose your defaults in Windows Default apps.</source>
         <translation>سجّل برنامج التثبيت جميع أنواع النماذج المدعومة. اختر تطبيقاتك الافتراضية من إعدادات Windows.</translation>
     </message>
+    <message>
+        <source>The system did not apply the change.</source>
+        <translation>لم يطبّق النظام التغيير.</translation>
+    </message>
         <message>
             <source>Could not start the graphics renderer.</source>
             <translation>تعذّر تشغيل محرّك عرض الرسومات.</translation>

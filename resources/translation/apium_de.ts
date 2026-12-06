@@ -8,6 +8,10 @@
         <translation>Das Installationsprogramm hat alle unterstützten Modelltypen registriert. Wählen Sie Ihre Standard-Apps in den Windows-Einstellungen.</translation>
     </message>
     <message>
+        <source>The system did not apply the change.</source>
+        <translation>Das System hat die Änderung nicht übernommen.</translation>
+    </message>
+    <message>
         <source>Manage file associations</source>
         <translation>Dateizuordnungen verwalten</translation>
     </message>

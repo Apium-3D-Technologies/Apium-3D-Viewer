@@ -8,6 +8,10 @@
         <translation>Le programme d’installation a enregistré tous les types de modèles pris en charge. Choisissez vos applications par défaut dans les paramètres de Windows.</translation>
     </message>
     <message>
+        <source>The system did not apply the change.</source>
+        <translation>Le système n’a pas appliqué la modification.</translation>
+    </message>
+    <message>
         <source>Model Statistics</source>
         <translation>Statistiques du modèle</translation>
     </message>

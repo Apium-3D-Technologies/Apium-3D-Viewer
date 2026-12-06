@@ -36,6 +36,7 @@
 !/src/**/
 !/src/**/*.cpp
 !/src/**/*.hpp
+!/src/file_associations_mac.mm
 
 # resources
 !/resources/

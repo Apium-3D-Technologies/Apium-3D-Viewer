@@ -8,6 +8,10 @@
         <translation>El instalador ha registrado todos los tipos de modelo compatibles. Elija sus aplicaciones predeterminadas en la configuración de Windows.</translation>
     </message>
     <message>
+        <source>The system did not apply the change.</source>
+        <translation>El sistema no aplicó el cambio.</translation>
+    </message>
+    <message>
         <source>Model Statistics</source>
         <translation>Estadísticas del modelo</translation>
     </message>

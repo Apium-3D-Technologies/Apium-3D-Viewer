@@ -43,6 +43,7 @@
 #include <QSignalBlocker>
 #include <QSlider>
 #include <QStyle>
+#include <QTimer>
 #include <QToolButton>
 #include <QUrl>
 #include <QTreeWidget>
@@ -2473,7 +2474,12 @@ void ViewerWindow::showFileAssociations()
         QLabel *detail;
     };
     std::vector<AssociationRow> associationRows;
+    QStringList pendingChanges;
+    QString activeExtension;
+#ifdef Q_OS_WIN
     bool batchChange = false;
+#endif
+    bool enableChanges = false;
     QStringList batchErrors;
     const auto refreshRows = [this, &associationRows] {
         for (const auto &row : associationRows) {
@@ -2498,9 +2504,91 @@ void ViewerWindow::showFileAssociations()
             row.detail->setText(description);
         }
     };
+    std::function<void()> startNextChange;
+    const auto changeFinished = [&](const QString &error) {
+        if (!error.isEmpty())
+            batchErrors.push_back(tr("Could not update %1: %2").arg(activeExtension, error));
+#ifdef Q_OS_WIN
+        if (error.isEmpty() && !batchChange && !enableChanges
+            && isViewerFileAssociation(currentFileAssociation(activeExtension))) {
+            QMessageBox notice(&dialog);
+            notice.setWindowTitle(tr("Restore the previous default"));
+            notice.setText(tr("Windows still uses Apium 3D Viewer for %1. "
+                "To restore the previous app, choose it in Windows Default apps.").arg(activeExtension));
+            const auto previous = settings_.value(QStringLiteral("fileAssociations/previous/")
+                                                  + fileAssociationGroup(activeExtension)).toString();
+            if (!previous.isEmpty())
+                notice.setInformativeText(tr("Previous default: %1").arg(previous));
+            auto *open = notice.addButton(tr("Open Windows settings"), QMessageBox::AcceptRole);
+            notice.addButton(QMessageBox::Close);
+            notice.exec();
+            if (notice.clickedButton() == open)
+                QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:defaultapps")));
+        }
+#endif
+        startNextChange();
+    };
+    startNextChange = [&] {
+        while (!pendingChanges.isEmpty()) {
+            activeExtension = pendingChanges.takeFirst();
+            if (fileAssociationRegistered(activeExtension) == enableChanges)
+                continue;
+            const auto previousKey = QStringLiteral("fileAssociations/previous/") + fileAssociationGroup(activeExtension);
+            if (enableChanges)
+                settings_.setValue(previousKey, currentFileAssociation(activeExtension));
+            const auto previous = settings_.value(previousKey).toString();
+            const auto completed = [guard = QPointer(&dialog), changeFinished](const QString &error) {
+                if (guard)
+                    QTimer::singleShot(0, guard.data(), [changeFinished, error] { changeFinished(error); });
+            };
+#ifdef Q_OS_MACOS
+            setFileAssociationRegistered(activeExtension, enableChanges, previous, completed);
+#else
+            QString error;
+            if (!setFileAssociationRegistered(activeExtension, enableChanges, previous, &error) && error.isEmpty())
+                error = tr("The system did not apply the change.");
+            completed(error);
+#endif
+            return;
+        }
+        activeExtension.clear();
+        refreshRows();
+        list->setEnabled(true);
+        enableAll->setEnabled(true);
+        disableAll->setEnabled(true);
+        if (!batchErrors.isEmpty())
+            QMessageBox::warning(&dialog, tr("File associations"), batchErrors.join(u'\n'));
+    };
+    const auto requestChanges = [&](const QStringList &extensions, bool enabled) {
+        if (installerRegistered || !activeExtension.isEmpty() || !pendingChanges.isEmpty())
+            return;
+        QStringList groups;
+        for (const auto &extension : extensions) {
+            const auto group = fileAssociationGroup(extension);
+            if (group.isEmpty() || groups.contains(group) || fileAssociationRegistered(extension) == enabled)
+                continue;
+            groups.push_back(group);
+            pendingChanges.push_back(extension);
+        }
+        if (pendingChanges.isEmpty()) {
+            refreshRows();
+            return;
+        }
+#ifdef Q_OS_WIN
+        batchChange = extensions.size() > 1;
+#endif
+        enableChanges = enabled;
+        batchErrors.clear();
+        list->setEnabled(false);
+        enableAll->setEnabled(false);
+        disableAll->setEnabled(false);
+        startNextChange();
+    };
     const auto patterns = modelFilePatterns().split(u' ', Qt::SkipEmptyParts);
+    QStringList extensions;
     for (const auto &pattern : patterns) {
         const auto extension = pattern.mid(1);
+        extensions.push_back(extension);
         auto *row = new QFrame;
         row->setProperty("associationRow", true);
         auto *rowLayout = new QHBoxLayout(row);
@@ -2520,72 +2608,16 @@ void ViewerWindow::showFileAssociations()
         auto *toggle = new SettingsSwitch;
         toggle->setObjectName(QStringLiteral("fileAssociationSwitch") + extension);
         toggle->setAccessibleName(tr("Open %1 with Apium 3D Viewer").arg(extension));
-        toggle->setChecked(fileAssociationRegistered(extension));
         toggle->setVisible(!installerRegistered);
         rowLayout->addWidget(toggle);
         associationRows.push_back({extension, toggle, detail});
-        connect(toggle, &QCheckBox::toggled, &dialog,
-                [this, toggle, extension, &refreshRows, &batchChange, &batchErrors](bool enabled) {
-            const auto previousKey = QStringLiteral("fileAssociations/previous/") + fileAssociationGroup(extension);
-            if (enabled) {
-                const auto previous = currentFileAssociation(extension);
-                if (!fileAssociationRegistered(extension))
-                    settings_.setValue(previousKey, previous);
-            }
-            QString error;
-            if (!setFileAssociationRegistered(extension, enabled,
-                                              settings_.value(previousKey).toString(), &error)) {
-                const QSignalBlocker block(toggle);
-                toggle->setChecked(!enabled);
-                if (batchChange)
-                    batchErrors.push_back(tr("Could not update %1: %2").arg(extension, error));
-                else {
-                    QMessageBox::warning(this, tr("File associations"),
-                                         tr("Could not update %1: %2").arg(extension, error));
-                    refreshRows();
-                }
-                return;
-            }
-            if (!batchChange)
-                refreshRows();
-#ifdef Q_OS_WIN
-            if (!batchChange && !enabled && isViewerFileAssociation(currentFileAssociation(extension))) {
-                QMessageBox notice(this);
-                notice.setWindowTitle(tr("Restore the previous default"));
-                notice.setText(tr("Windows still uses Apium 3D Viewer for %1. "
-                    "To restore the previous app, choose it in Windows Default apps.").arg(extension));
-                const auto previous = settings_.value(previousKey).toString();
-                if (!previous.isEmpty())
-                    notice.setInformativeText(tr("Previous default: %1").arg(previous));
-                auto *open = notice.addButton(tr("Open Windows settings"), QMessageBox::AcceptRole);
-                notice.addButton(QMessageBox::Close);
-                notice.exec();
-                if (notice.clickedButton() == open)
-                    QDesktopServices::openUrl(QUrl(QStringLiteral("ms-settings:defaultapps")));
-            }
-#endif
+        connect(toggle, &QCheckBox::toggled, &dialog, [&requestChanges, extension](bool enabled) {
+            requestChanges({extension}, enabled);
         });
         rows->addWidget(row);
     }
-    const auto applyAll = [this, &associationRows, &batchChange, &batchErrors, &refreshRows](bool enabled) {
-        batchChange = true;
-        batchErrors.clear();
-        QStringList processedGroups;
-        for (const auto &row : associationRows) {
-            const auto group = fileAssociationGroup(row.extension);
-            if (processedGroups.contains(group))
-                continue;
-            processedGroups.push_back(group);
-            if (fileAssociationRegistered(row.extension) != enabled)
-                row.toggle->setChecked(enabled);
-        }
-        batchChange = false;
-        refreshRows();
-        if (!batchErrors.isEmpty())
-            QMessageBox::warning(this, tr("File associations"), batchErrors.join(u'\n'));
-    };
-    connect(enableAll, &QPushButton::clicked, &dialog, [applyAll] { applyAll(true); });
-    connect(disableAll, &QPushButton::clicked, &dialog, [applyAll] { applyAll(false); });
+    connect(enableAll, &QPushButton::clicked, &dialog, [&] { requestChanges(extensions, true); });
+    connect(disableAll, &QPushButton::clicked, &dialog, [&] { requestChanges(extensions, false); });
     refreshRows();
     rows->addStretch();
     scroll->setWidget(list);
@@ -2605,7 +2637,7 @@ void ViewerWindow::showFileAssociations()
         QDesktopServices::openUrl(QUrl(url));
     });
     connect(qApp, &QGuiApplication::applicationStateChanged, &dialog, [&](Qt::ApplicationState state) {
-        if (state == Qt::ApplicationActive)
+        if (state == Qt::ApplicationActive && activeExtension.isEmpty())
             refreshRows();
     });
 #endif
