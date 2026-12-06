@@ -1,3 +1,3 @@
 set(A3DV_APP_NAME "Apium 3D Viewer")
-set(A3DV_VERSION "1.0.1")
-set(A3DV_NUMERIC_VERSION "1.0.1")
+set(A3DV_VERSION "1.1.0")
+set(A3DV_NUMERIC_VERSION "1.1.0")
