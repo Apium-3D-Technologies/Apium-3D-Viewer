@@ -55,35 +55,23 @@ bool fileAssociationRegistered(const QString &extension)
     return currentFileAssociation(extension) == QLatin1StringView(viewerBundleId);
 }
 
-void setFileAssociationRegistered(const QString &extension, bool enabled, const QString &previous,
-                                  const std::function<void(QString)> &completed)
+FileAssociationRequest setFileAssociationRegistered(const QString &extension, bool enabled,
+                                                    const QString &previous,
+                                                    const std::function<void(QString)> &completed)
 {
     const auto type = contentType(extension);
-    if (!type) {
-        completed(QStringLiteral("The file type is unavailable"));
-        return;
-    }
+    if (!type)
+        return FileAssociationRequest::UnsupportedType;
 
     const auto workspace = NSWorkspace.sharedWorkspace;
-    NSURL *target = nil;
-    if (enabled) {
-        target = NSBundle.mainBundle.bundleURL;
-    } else {
-        if (!previous.isEmpty() && previous != QLatin1StringView(viewerBundleId))
-            target = [workspace URLForApplicationWithBundleIdentifier:previous.toNSString()];
-        if (!target) {
-            for (NSURL *candidate in [workspace URLsForApplicationsToOpenContentType:type]) {
-                const auto identifier = bundleId(candidate);
-                if (!identifier.isEmpty() && identifier != QLatin1StringView(viewerBundleId)) {
-                    target = candidate;
-                    break;
-                }
-            }
-        }
-    }
-    if (!target) {
-        completed(QStringLiteral("No previous default application is available"));
-        return;
+    NSURL *target = NSBundle.mainBundle.bundleURL;
+    if (!enabled) {
+        // NSWorkspace requires an installed application URL and has no clearing operation.
+        if (previous.isEmpty() || previous == QLatin1StringView(viewerBundleId))
+            return FileAssociationRequest::PreviousAppUnavailable;
+        target = [workspace URLForApplicationWithBundleIdentifier:previous.toNSString()];
+        if (!target)
+            return FileAssociationRequest::PreviousAppUnavailable;
     }
 
     const auto finish = completed;
@@ -91,6 +79,7 @@ void setFileAssociationRegistered(const QString &extension, bool enabled, const 
         const auto message = error ? QString::fromNSString(error.localizedDescription) : QString{};
         dispatch_async(dispatch_get_main_queue(), ^{ finish(message); });
     }];
+    return FileAssociationRequest::Submitted;
 }
 
 }

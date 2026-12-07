@@ -104,9 +104,17 @@ that copy out of Applications to keep Finder and Spotlight on the installed
 bundle you intend to use.
 
 The viewer uses `NSWorkspace` to set and restore per-user defaults for the
-file types declared in its app bundle. The viewer asks for confirmation, and
-macOS may request consent for an individual file type. Extensions that resolve
-to the same system content type share one default handler.
+file types declared in its app bundle. macOS handles any confirmation prompts
+for individual file types. Extensions that resolve to the same system content
+type share one default handler.
+
+**Disable all** restores available previous apps. When a previous app is
+unavailable, the dialog lists the affected extensions. NSWorkspace requires an
+installed app for each change. To remove Apium as a handler without selecting
+another app, quit the viewer, remove all copies of its app bundle in Finder,
+and eject any mounted Apium disk images. Finder can still open the files with
+another installed app that supports the type.
+[Apple's uninstallation guide](https://support.apple.com/en-us/102610)
 
 Follow the [macOS build guide](../doc/How%20to%20Build%20-%20macOS.md). The
 release preset targets macOS 13 and later. Packages use ad hoc signing by

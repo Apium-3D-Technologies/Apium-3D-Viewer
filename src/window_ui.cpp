@@ -11,6 +11,7 @@
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDebug>
 #include <QDesktopServices>
 #include <QDir>
 #include <QDir>
@@ -2462,6 +2463,14 @@ void ViewerWindow::showFileAssociations()
     layout->addLayout(bulkActions);
     enableAll->setVisible(!installerRegistered);
     disableAll->setVisible(!installerRegistered);
+#ifdef Q_OS_MACOS
+    auto *restoreStatus = new QLabel;
+    restoreStatus->setProperty("secondary", true);
+    restoreStatus->setWordWrap(true);
+    restoreStatus->hide();
+    layout->addWidget(restoreStatus);
+    QStringList unavailableRestorations;
+#endif
     auto *scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     auto *list = new QWidget;
@@ -2542,7 +2551,15 @@ void ViewerWindow::showFileAssociations()
                     QTimer::singleShot(0, guard.data(), [changeFinished, error] { changeFinished(error); });
             };
 #ifdef Q_OS_MACOS
-            setFileAssociationRegistered(activeExtension, enableChanges, previous, completed);
+            const auto request = setFileAssociationRegistered(activeExtension, enableChanges, previous, completed);
+            if (request == FileAssociationRequest::PreviousAppUnavailable) {
+                unavailableRestorations.push_back(fileAssociationGroup(activeExtension));
+                continue;
+            }
+            if (request == FileAssociationRequest::UnsupportedType) {
+                batchErrors.push_back(tr("The file type %1 is unavailable.").arg(activeExtension));
+                continue;
+            }
 #else
             QString error;
             if (!setFileAssociationRegistered(activeExtension, enableChanges, previous, &error) && error.isEmpty())
@@ -2556,8 +2573,29 @@ void ViewerWindow::showFileAssociations()
         list->setEnabled(true);
         enableAll->setEnabled(true);
         disableAll->setEnabled(true);
-        if (!batchErrors.isEmpty())
+#ifdef Q_OS_MACOS
+        if (!unavailableRestorations.isEmpty()) {
+            QStringList blockedExtensions;
+            for (const auto &row : associationRows) {
+                if (row.toggle->isChecked()
+                    && unavailableRestorations.contains(fileAssociationGroup(row.extension)))
+                    blockedExtensions.push_back(row.extension);
+            }
+            if (!blockedExtensions.isEmpty()) {
+                restoreStatus->setText(tr("No previous app is available for %1. macOS requires an app when changing "
+                    "the default. To stop macOS from using the viewer without choosing another app, remove its "
+                    "installed copies.").arg(blockedExtensions.join(QStringLiteral(", "))));
+                restoreStatus->show();
+            }
+        }
+#endif
+        if (!batchErrors.isEmpty()) {
+#ifdef Q_OS_MACOS
+            qWarning().noquote() << batchErrors.join(u'\n');
+#else
             QMessageBox::warning(&dialog, tr("File associations"), batchErrors.join(u'\n'));
+#endif
+        }
     };
     const auto requestChanges = [&](const QStringList &extensions, bool enabled) {
         if (installerRegistered || !activeExtension.isEmpty() || !pendingChanges.isEmpty())
@@ -2574,7 +2612,7 @@ void ViewerWindow::showFileAssociations()
             refreshRows();
             return;
         }
-#ifndef Q_OS_WIN
+#ifdef Q_OS_LINUX
         const auto prompt = enabled ? tr("Set Apium 3D Viewer as the default app for the selected file types?")
                                     : tr("Restore the previous default apps for the selected file types?");
         if (QMessageBox::question(&dialog, tr("File associations"), prompt,
@@ -2589,6 +2627,10 @@ void ViewerWindow::showFileAssociations()
 #endif
         enableChanges = enabled;
         batchErrors.clear();
+#ifdef Q_OS_MACOS
+        unavailableRestorations.clear();
+        restoreStatus->hide();
+#endif
         list->setEnabled(false);
         enableAll->setEnabled(false);
         disableAll->setEnabled(false);
