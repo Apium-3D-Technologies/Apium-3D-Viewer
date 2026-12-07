@@ -43,9 +43,9 @@ def require_tool(name, setting=None):
     return str(Path(tool).absolute())
 
 
-def release_version(key):
+def version_setting(key, pattern=r"[0-9A-Za-z.+-]+"):
     match = re.search(
-        rf'^set\({key} "([0-9A-Za-z.+-]+)"\)$',
+        rf'^set\({key} "({pattern})"\)$',
         (ROOT / "version.inc").read_text(encoding="utf-8"),
         re.MULTILINE,
     )
@@ -87,16 +87,16 @@ def portable_exe(preset, staging, filename, makensis, version):
         f"/DOUTPUT={staging / filename}",
         f"/DPAYLOAD={payload}",
         f"/DICON_FILE={ROOT / 'resources/icons/logo.ico'}",
-        f"/DNUMERIC_VERSION={release_version('A3DV_NUMERIC_VERSION')}",
+        f"/DNUMERIC_VERSION={version_setting('A3DV_NUMERIC_VERSION')}",
         f"/DVERSION={version}",
         PACKAGING / "windows/portable.nsi",
     )
 
 
-def macos_bundle(preset, staging, formats, stem):
+def macos_bundle(preset, staging, formats, stem, app_name):
     image_root = staging / "image"
     install(preset, image_root)
-    bundle = image_root / f"{APP}.app"
+    bundle = image_root / f"{app_name}.app"
     identity = os.environ.get("APIUM_MACOS_SIGN_IDENTITY") or "-"
     signing_flags = ["--force", "--sign", identity]
     if identity != "-":
@@ -110,12 +110,12 @@ def macos_bundle(preset, staging, formats, stem):
     if "dmg" in formats:
         (image_root / "Applications").symlink_to("/Applications")
         image = staging / f"{stem}.dmg"
-        run("hdiutil", "create", "-volname", "Apium 3D Viewer",
+        run("hdiutil", "create", "-volname", app_name,
             "-format", "UDZO", "-srcfolder", image_root, image)
         if identity != "-":
             run("codesign", "--sign", identity, "--timestamp", image)
     if "app" in formats:
-        bundle.rename(staging / f"{stem}.app")
+        bundle.rename(staging / bundle.name)
 
 
 def appimage(preset, staging, filename, appimagetool):
@@ -206,10 +206,14 @@ def main():
     if "snap" in formats:
         tools["snap"] = require_tool("snapcraft")
 
-    version = release_version("A3DV_VERSION")
+    version = version_setting("A3DV_VERSION")
     preset = f"{os_name}-release"
     stem = f"apium_3d_viewer_{version}_{os_name}_{arch}"
     filenames = {item: f"{stem}.{item if item != 'appimage' else 'AppImage'}" for item in formats}
+    if os_name == "macos":
+        app_name = version_setting("A3DV_APP_NAME", r"[0-9A-Za-z .+-]+")
+        if "app" in formats:
+            filenames["app"] = f"{app_name}.app"
     if not args.from_build and any(item != "snap" for item in formats):
         build(preset, os_name, arch)
 
@@ -217,7 +221,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix=".packaging-", dir=DIST) as temp:
         staging = Path(temp)
         if os_name == "macos":
-            macos_bundle(preset, staging, formats, stem)
+            macos_bundle(preset, staging, formats, stem, app_name)
         if "exe" in formats:
             portable_exe(preset, staging, filenames["exe"], tools["exe"], version)
         if "msi" in formats:

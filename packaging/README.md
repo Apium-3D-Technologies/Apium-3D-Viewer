@@ -98,6 +98,11 @@ a path with spaces and launching the MSI-installed viewer from both shortcuts.
 
 ## macOS
 
+The DMG contains `Apium 3D Viewer.app`. Drag it to Applications and eject the
+disk image. If an earlier `apium-3d-viewer.app` is still in Applications, move
+that copy out of Applications to keep Finder and Spotlight on the installed
+bundle you intend to use.
+
 The viewer uses `NSWorkspace` to set and restore per-user defaults for the
 file types declared in its app bundle. The viewer asks for confirmation, and
 macOS may request consent for an individual file type. Extensions that resolve

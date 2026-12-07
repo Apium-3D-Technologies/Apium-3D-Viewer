@@ -3,7 +3,7 @@ version: '3'
 vars:
   PRESET: '{{if eq OS "windows"}}windows{{else if eq OS "darwin"}}macos{{else}}linux{{end}}'
   EXE_SUFFIX: '{{if eq OS "windows"}}.exe{{end}}'
-  EXE: '{{if eq OS "windows"}}apium-3d-viewer.exe{{else if eq OS "darwin"}}apium-3d-viewer.app/Contents/MacOS/apium-3d-viewer{{else}}apium-3d-viewer{{end}}'
+  EXE: '{{if eq OS "windows"}}apium-3d-viewer.exe{{else if eq OS "darwin"}}Apium 3D Viewer.app/Contents/MacOS/Apium 3D Viewer{{else}}apium-3d-viewer{{end}}'
   PYTHON: '{{if eq OS "windows"}}python{{else}}python3{{end}}'
   CMAKE_TOOL: '{{.PYTHON}} scripts/cmake-tool.py'
   CMAKE: '{{if eq OS "windows"}}cmd.exe /d /c "scripts\msvc.cmd" {{end}}{{.CMAKE_TOOL}} cmake'

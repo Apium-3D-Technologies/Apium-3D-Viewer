@@ -98,10 +98,11 @@ if(APPLE)
     target_sources(apium-3d-viewer PRIVATE resources/icons/logo.icns)
     set_source_files_properties(resources/icons/logo.icns PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     set_target_properties(apium-3d-viewer PROPERTIES
+        OUTPUT_NAME "${A3DV_APP_NAME}"
         MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/packaging/macos/Info.plist.in"
         MACOSX_BUNDLE_ICON_FILE logo.icns
         MACOSX_BUNDLE_GUI_IDENTIFIER org.apium.Viewer
-        MACOSX_BUNDLE_BUNDLE_NAME "Apium 3D Viewer"
+        MACOSX_BUNDLE_BUNDLE_NAME "${A3DV_APP_NAME}"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
         BUILD_RPATH "@executable_path/../Frameworks")

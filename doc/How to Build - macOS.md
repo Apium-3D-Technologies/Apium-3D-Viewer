@@ -62,5 +62,5 @@ task build
 
 ```sh
 python3 scripts/cmake-tool.py ctest --preset macos-release
-open out/build/macos-release/apium-3d-viewer.app
+open "out/build/macos-release/Apium 3D Viewer.app"
 ```
