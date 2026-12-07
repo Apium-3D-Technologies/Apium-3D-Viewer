@@ -49,6 +49,7 @@ add_library(apium_viewer STATIC
 target_link_libraries(apium_viewer PUBLIC apium_model Qt6::Widgets PRIVATE Qt6::GuiPrivate Qt6::Svg)
 if(WIN32)
     target_sources(apium_viewer PRIVATE src/file_associations.cpp)
+    target_include_directories(apium_viewer PRIVATE "${PROJECT_BINARY_DIR}")
     target_link_libraries(apium_viewer PRIVATE Advapi32 Ole32 Shell32 Uuid Version)
 elseif(APPLE)
     target_sources(apium_viewer PRIVATE src/file_associations_mac.mm)

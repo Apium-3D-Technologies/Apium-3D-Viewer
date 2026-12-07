@@ -1,8 +1,8 @@
 #include "file_associations.hpp"
+#include "windows_model_types.hpp"
 
 #include <QCoreApplication>
 #include <QDir>
-#include <QFileInfo>
 
 #include <qt_windows.h>
 #include <shlobj.h>
@@ -11,8 +11,16 @@
 namespace apium {
 namespace {
 
-constexpr auto progId = L"Apium3DViewer.Model";
+constexpr auto userModelProgId = L"Apium3DViewer.Model";
 constexpr auto capabilities = L"Software\\Apium\\Apium3DViewer\\Capabilities";
+
+const WindowsModelType *modelType(const QString &extension)
+{
+    for (const auto &type : windowsModelTypes)
+        if (extension.compare(QString::fromWCharArray(type.extension), Qt::CaseInsensitive) == 0)
+            return &type;
+    return nullptr;
+}
 
 QString extensionKey(const QString &extension)
 {
@@ -52,16 +60,6 @@ bool removeValue(const QString &key, const wchar_t *name, QString *error)
     return result == ERROR_SUCCESS;
 }
 
-bool validExtension(const QString &extension)
-{
-    if (extension.size() < 2 || extension.front() != u'.')
-        return false;
-    for (const auto character : extension.mid(1))
-        if (!character.isLetterOrNumber())
-            return false;
-    return true;
-}
-
 }
 
 bool installerFileAssociationsRegistered()
@@ -75,58 +73,72 @@ bool installerFileAssociationsRegistered()
 
 bool isViewerFileAssociation(const QString &handler)
 {
-    return handler.compare(QString::fromWCharArray(progId), Qt::CaseInsensitive) == 0
-        || handler.compare(QLatin1StringView("Apium3DViewer.InstalledModel"), Qt::CaseInsensitive) == 0;
+    for (const auto prefix : {userModelProgId, installedModelProgId}) {
+        const auto base = QString::fromWCharArray(prefix);
+        if (handler.startsWith(base, Qt::CaseInsensitive)
+            && (handler.size() == base.size() || modelType(handler.mid(base.size()))))
+            return true;
+    }
+    return false;
 }
 
 bool fileAssociationRegistered(const QString &extension)
 {
-    if (!validExtension(extension))
+    const auto *type = modelType(extension);
+    if (!type)
         return false;
+    const auto id = QString::fromWCharArray(userModelProgId) + QString::fromWCharArray(type->extension);
     HKEY handle = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, reinterpret_cast<LPCWSTR>(extensionKey(extension).utf16()),
                       0, KEY_QUERY_VALUE, &handle) != ERROR_SUCCESS)
         return false;
-    const auto result = RegQueryValueExW(handle, progId, nullptr, nullptr, nullptr, nullptr);
+    const bool registered = RegQueryValueExW(handle, reinterpret_cast<LPCWSTR>(id.utf16()),
+                                             nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS
+        || RegQueryValueExW(handle, userModelProgId, nullptr, nullptr, nullptr, nullptr) == ERROR_SUCCESS;
     RegCloseKey(handle);
-    return result == ERROR_SUCCESS;
+    return registered;
 }
 
 QString fileAssociationGroup(const QString &extension)
 {
-    return validExtension(extension) ? extension : QString{};
+    const auto *type = modelType(extension);
+    return type ? QString::fromWCharArray(type->extension) : QString{};
 }
 
 bool setFileAssociationRegistered(const QString &extension, bool enabled,
                                   const QString &, QString *error)
 {
-    if (!validExtension(extension)) {
+    const auto *type = modelType(extension);
+    if (!type) {
         if (error)
             *error = QStringLiteral("Invalid file extension");
         return false;
     }
+    const auto id = QString::fromWCharArray(userModelProgId) + QString::fromWCharArray(type->extension);
+    const auto *idName = reinterpret_cast<LPCWSTR>(id.utf16());
     const auto extKey = extensionKey(extension);
     const auto capabilityKey = QString::fromWCharArray(capabilities) + QStringLiteral("\\FileAssociations");
     if (enabled) {
         const auto executable = QDir::toNativeSeparators(QCoreApplication::applicationFilePath());
-        if (!writeValue(QStringLiteral("Software\\Classes\\Apium3DViewer.Model"), nullptr,
-                        QStringLiteral("Apium 3D model"), error)
-            || !writeValue(QStringLiteral("Software\\Classes\\Apium3DViewer.Model\\shell\\open\\command"),
+        const auto classKey = QStringLiteral("Software\\Classes\\") + id;
+        if (!writeValue(classKey, nullptr, QString::fromWCharArray(type->description), error)
+            || !writeValue(classKey + QStringLiteral("\\shell\\open\\command"),
                            nullptr, QStringLiteral("\"%1\" \"%2\"").arg(executable, QStringLiteral("%1")), error)
-            || !writeValue(QStringLiteral("Software\\Classes\\Apium3DViewer.Model\\DefaultIcon"), nullptr,
-                           executable + QStringLiteral(",0"), error)
+            || !writeValue(classKey + QStringLiteral("\\DefaultIcon"), nullptr,
+                           QStringLiteral("\"%1\",0").arg(executable), error)
             || !writeValue(QString::fromWCharArray(capabilities), L"ApplicationName",
                            QStringLiteral("Apium 3D Viewer"), error)
             || !writeValue(QString::fromWCharArray(capabilities), L"ApplicationDescription",
                            QStringLiteral("Inspect 3D models."), error)
             || !writeValue(QStringLiteral("Software\\RegisteredApplications"), L"Apium 3D Viewer",
                            QString::fromWCharArray(capabilities), error)
-            || !writeValue(extKey, progId, QString(), error)
-            || !writeValue(capabilityKey, reinterpret_cast<LPCWSTR>(extension.utf16()),
-                           QString::fromWCharArray(progId), error))
+            || !writeValue(extKey, idName, QString(), error)
+            || !writeValue(capabilityKey, type->extension, id, error)
+            || !removeValue(extKey, userModelProgId, error))
             return false;
-    } else if (!removeValue(extKey, progId, error)
-               || !removeValue(capabilityKey, reinterpret_cast<LPCWSTR>(extension.utf16()), error)) {
+    } else if (!removeValue(extKey, idName, error)
+               || !removeValue(extKey, userModelProgId, error)
+               || !removeValue(capabilityKey, type->extension, error)) {
         return false;
     }
     SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, nullptr, nullptr);
@@ -135,7 +147,7 @@ bool setFileAssociationRegistered(const QString &extension, bool enabled,
 
 QString currentFileAssociation(const QString &extension)
 {
-    if (!validExtension(extension))
+    if (!modelType(extension))
         return {};
     const auto initialized = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     IApplicationAssociationRegistration *registration = nullptr;
