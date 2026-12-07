@@ -1,0 +1,107 @@
+diff --git a/crates/cadmpeg-asm/src/sat.rs b/crates/cadmpeg-asm/src/sat.rs
+--- a/crates/cadmpeg-asm/src/sat.rs
++++ b/crates/cadmpeg-asm/src/sat.rs
+@@ -25,6 +25,8 @@
+ use crate::stream_error::{StreamError, StreamFailure, StreamFormat};
+ use cadmpeg_core::decode::DecodeContext;
+ use cadmpeg_ir::scalar::{NonNegativeReal, PositiveReal};
++
++const EXTENDED_ACIS_SAVE_FORMATS: std::ops::Range<u32> = 1100..10_000;
+
+ /// The stream branch, from the terminator line ([`asm.md` §7]).
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -1640,7 +1642,13 @@
+ /// curve cache and fit tolerance, two null supports, two null pcurves, two
+ /// optional interval endpoints, three discontinuity arrays, the extension
+ /// integer, the unextended-range pair, and two extension enums.
+-fn exact_int_cur_tail(cur: &mut Cur<'_, '_, '_>, out: &mut Vec<Token>) -> Option<()> {
++/// Extended ACIS `exactcur` can store two `-1` fields before the interval
++/// and a `nullbs` field before the unextended range.
++fn exact_int_cur_tail(
++    cur: &mut Cur<'_, '_, '_>,
++    out: &mut Vec<Token>,
++    legacy_name: bool,
++) -> Option<()> {
+     if let Some(stamp) = match cur.peek() {
+         Some(Prim::Integer(value)) => Some(*value),
+         _ => None,
+@@ -1664,6 +1672,18 @@
+         cur.word_is("nullbs")?;
+         push_token!(cur, out, Token::Ident("nullbs".to_string()));
+     }
++    let extended_tail = legacy_name
++        && EXTENDED_ACIS_SAVE_FORMATS.contains(&cur.save_format)
++        && matches!(
++            cur.prims.get(cur.pos..),
++            Some([Prim::Integer(-1), Prim::Integer(-1), ..])
++        );
++    if extended_tail {
++        for _ in 0..2 {
++            let value = cur.long()?;
++            push_token!(cur, out, Token::Long(value));
++        }
++    }
+     cur.opt_bound(out)?;
+     cur.opt_bound(out)?;
+     for _ in 0..3 {
+@@ -1671,6 +1691,10 @@
+     }
+     let extension = cur.long()?;
+     push_token!(cur, out, Token::Long(extension));
++    if extended_tail {
++        cur.word_is("nullbs")?;
++        push_token!(cur, out, Token::Ident("nullbs".to_string()));
++    }
+     cur.opt_bound(out)?;
+     cur.opt_bound(out)?;
+     // Two extension enums close the modern tail; the legacy tail omits them.
+@@ -1984,7 +2008,7 @@
+                 .long()
+                 .map(|index| push_token!(cur, out, Token::Long(index))),
+             "exp_par_cur" | "exppc" => exp_par_cur_tail(cur, out),
+-            "exact_int_cur" | "exactcur" => exact_int_cur_tail(cur, out),
++            "exact_int_cur" | "exactcur" => exact_int_cur_tail(cur, out, name == "exactcur"),
+             "exact_spl_sur" | "exactsur" => {
+                 let mark = (cur.pos, out.len());
+                 exact_spl_sur_tail(cur, out).or_else(|| {
+@@ -2163,7 +2187,7 @@
+             return Ok(tokens);
+         }
+     }
+-    if (1100..10_000).contains(&save_format) {
++    if EXTENDED_ACIS_SAVE_FORMATS.contains(&save_format) {
+         if let Some(tokens) = legacy::type_extended_record(ctx, head, prims, scale, save_format)? {
+             return Ok(tokens);
+         }
+diff --git a/crates/cadmpeg-asm/src/sat/legacy/tests.rs b/crates/cadmpeg-asm/src/sat/legacy/tests.rs
+--- a/crates/cadmpeg-asm/src/sat/legacy/tests.rs
++++ b/crates/cadmpeg-asm/src/sat/legacy/tests.rs
+@@ -330,6 +330,28 @@
+         })
+         .unwrap();
+     }
++}
++
++#[test]
++fn extended_acis_exactcur_keeps_its_solved_curve() {
++    let source = b"1400 0 1 0\n1 T 4 ACIS 1 D\n2 0.01 0.001\n\
++intcurve-curve $-1 -1 -1 $-1 forward { exactcur full nubs 1 open 2 \
++0 1 1 1 0 0 0 10 0 0 0 null_surface null_surface nullbs nullbs \
++-1 -1 I I 0 1 0.5 0 -1 nullbs F 1 F 0 } I I #\nEnd-of-ACIS-data\n";
++    crate::test_support::with_service_context(source, |ctx| {
++        let parsed = crate::sat::parse(ctx, source).unwrap();
++        let table = crate::nurbs::toks::SubtypeTable::from_records(&parsed.records);
++        let decoded = crate::nurbs::proc_curve::procedural_curve_resolving_refs(
++            ctx,
++            &parsed.records[0].tokens,
++            &table,
++        )
++        .unwrap()
++        .unwrap();
++        assert_eq!(decoded.curve.degree(), 1);
++        assert_eq!(decoded.curve.control_points()[1].get().x, 20.0);
++    })
++    .unwrap();
+ }
+
+ #[test]

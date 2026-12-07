@@ -17,9 +17,15 @@ The desktop packages use the release presets and bundle Qt and the viewer's
 third-party libraries. The packages use the `bin`, `lib`, and `share` install
 directories. All packages include the native cadmpeg executable alongside the
 viewer.
-CMake downloads the pinned release archive for the target platform and verifies
-its SHA-256 checksum. To configure offline, pass the matching archive with
-`-DAPIUM_CADMPEG_ARCHIVE=/path/to/archive`.
+CMake verifies the pinned cadmpeg source tarball, applies the
+[tracked ACIS patch](../cmake/cadmpeg/exactcur.patch), and builds the converter
+with the upstream Rust toolchain and lockfile. Install [Rustup](https://rustup.rs/)
+before configuring. When targeting a different architecture, install its Rust
+standard library for the toolchain pinned in the cadmpeg source.
+
+To configure with a local copy of the source tarball, pass
+`-DAPIUM_CADMPEG_ARCHIVE=/path/to/cadmpeg-source.tar.gz`. An offline build also
+needs the Rust toolchain and the locked Cargo dependencies in the local cache.
 
 ## GitHub releases
 

@@ -9,6 +9,7 @@ Command Line Tools**. [Xcode downloads](https://developer.apple.com/xcode/resour
 
 Use Git from the Xcode toolchain and install the other build tools with
 [Homebrew](https://brew.sh/).
+Install [Rustup](https://rustup.rs/) to build the bundled cadmpeg converter.
 
 ```sh
 brew install ninja pkgconf autoconf autoconf-archive automake libtool \
@@ -22,6 +23,7 @@ git --version
 ninja --version
 python3 --version
 task --version
+cargo --version
 ```
 
 The project downloads its own CMake on first use.

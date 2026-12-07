@@ -5,6 +5,7 @@
 - [Git](https://git-scm.com/downloads/win)
 - [Ninja](https://github.com/ninja-build/ninja/releases)
 - [Python 3](https://www.python.org/downloads/windows/) available as `python` on `PATH`
+- [Rustup](https://rustup.rs/) with `cargo` on `PATH` for the bundled cadmpeg converter
 - [Go Task](https://taskfile.dev/docs/installation) and `curl.exe` on `PATH`
 
 `task setup`, `task build`, and `task dev` load the x64 toolchain automatically.

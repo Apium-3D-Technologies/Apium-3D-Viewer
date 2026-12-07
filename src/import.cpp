@@ -877,11 +877,17 @@ Error convertToStep(const QString &path, const QString &output, const Cancel &ca
     for (const auto &stage : {decode, report.value(QStringLiteral("export")).toObject()}) {
         for (const auto &entry : stage.value(QStringLiteral("losses")).toArray()) {
             const auto loss = entry.toObject();
-            const auto code = loss.value(QStringLiteral("code")).toObject().value(QStringLiteral("kind")).toString();
+            const auto code = loss.value(QStringLiteral("code")).toObject();
+            const auto kind = code.value(QStringLiteral("kind")).toString();
             const auto severity = loss.value(QStringLiteral("severity")).toString();
+            // ACIS base extensions can be unprojected even when the shared geometry was transferred.
+            const bool unprojectedAcisExtensions = severity == QStringLiteral("warning")
+                && code.value(QStringLiteral("namespace")).toString() == QStringLiteral("sat")
+                && code.value(QStringLiteral("code")).toString() == QStringLiteral("source.record-extensions-unprojected");
             if (severity == QStringLiteral("error") || severity == QStringLiteral("blocking")
-                || code == QStringLiteral("topology_not_transferred") || code == QStringLiteral("geometry_not_transferred")
-                || code == QStringLiteral("curveless_edge_omitted")) {
+                || kind == QStringLiteral("topology_not_transferred")
+                || (kind == QStringLiteral("geometry_not_transferred") && !unprojectedAcisExtensions)
+                || kind == QStringLiteral("curveless_edge_omitted")) {
                 qWarning().noquote() << "cadmpeg discarded CAD geometry:" << loss.value(QStringLiteral("message")).toString();
                 return Error::ConversionFailed;
             }

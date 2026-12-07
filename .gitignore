@@ -23,6 +23,7 @@
 !/cmake/
 !/cmake/**/
 !/cmake/**/*.cmake
+!/cmake/cadmpeg/*.patch
 
 # documentation
 !/doc/
@@ -58,6 +59,7 @@
 !/tests/
 !/tests/**/
 !/tests/**/*.cpp
+!/tests/fixtures/acis-exactcur.sat
 !/tests/3dmodels/README.md
 !/tests/3dmodels/*.3mf
 !/tests/3dmodels/*.brep

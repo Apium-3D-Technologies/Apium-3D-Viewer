@@ -4,6 +4,7 @@
 
 This guide uses Ubuntu 24.04 x64. Install [Go Task](https://taskfile.dev/docs/installation)
 and the build tools below. The project downloads its own CMake on first use.
+Install [Rustup](https://rustup.rs/) to build the bundled cadmpeg converter.
 
 Install the compiler, build tools, and development libraries for Qt's X11,
 Wayland, OpenGL, and Vulkan support. [Qt for Linux requirements](https://doc.qt.io/qt-6/linux-requirements.html)

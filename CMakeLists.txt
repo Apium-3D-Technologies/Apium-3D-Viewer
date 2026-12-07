@@ -62,6 +62,7 @@ target_link_libraries(apium-3d-viewer PRIVATE apium_viewer Qt6::Svg)
 include(cmake/cadmpeg.cmake)
 set(cadmpeg_stamp "${CMAKE_CURRENT_BINARY_DIR}/cadmpeg-$<CONFIG>.stamp")
 add_custom_target(apium-cadmpeg
+    DEPENDS "${cadmpeg_program}"
     BYPRODUCTS "${cadmpeg_stamp}"
     COMMAND "${CMAKE_COMMAND}"
         "-Dsource=${cadmpeg_program}"
@@ -158,6 +159,11 @@ if(BUILD_TESTING)
     target_include_directories(apium-model-tests PRIVATE ${OpenCASCADE_INCLUDE_DIR})
     target_link_libraries(apium-model-tests PRIVATE apium_model lib3mf::lib3mf TKPrim)
     add_test(NAME model COMMAND apium-model-tests)
+    add_dependencies(apium-model-tests apium-cadmpeg)
+    add_test(NAME model-cadmpeg-exactcur COMMAND "${CMAKE_COMMAND}" -E env
+        "APIUM_CADMPEG_EXECUTABLE=$<TARGET_FILE_DIR:apium-3d-viewer>/cadmpeg${CMAKE_EXECUTABLE_SUFFIX}"
+        "$<TARGET_FILE:apium-model-tests>" --load-performance
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/acis-exactcur.sat")
     add_executable(apium-cost-estimator-tests tests/cost_estimator_test.cpp)
     target_link_libraries(apium-cost-estimator-tests PRIVATE apium_model)
     add_test(NAME cost-estimator COMMAND apium-cost-estimator-tests)
@@ -195,8 +201,8 @@ else()
     install(PROGRAMS "${cadmpeg_program}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
 endif()
 set(cadmpeg_license_destination "${viewer_install_data}/licenses/cadmpeg")
-install(FILES "${cadmpeg_SOURCE_DIR}/LICENSE" DESTINATION "${cadmpeg_license_destination}")
-install(FILES "${cadmpeg_SOURCE_DIR}/NOTICE" DESTINATION "${cadmpeg_license_destination}" OPTIONAL)
+install(FILES "${cadmpeg_source_dir}/LICENSE" DESTINATION "${cadmpeg_license_destination}")
+install(FILES "${cadmpeg_source_dir}/NOTICE" DESTINATION "${cadmpeg_license_destination}" OPTIONAL)
 install(FILES LICENSE doc/NOTICE.md DESTINATION "${viewer_install_data}")
 install(FILES resources/fonts/OFL-NotoSansDevanagariUI.txt DESTINATION "${viewer_install_data}/licenses")
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
