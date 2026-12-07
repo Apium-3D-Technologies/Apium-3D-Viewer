@@ -16,12 +16,14 @@
       <key>CFBundleTypeName</key><string>Wavefront OBJ</string>
       <key>CFBundleTypeRole</key><string>Viewer</string>
       <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.geometry-definition-format</string></array>
       <key>CFBundleTypeExtensions</key><array><string>obj</string></array>
     </dict>
     <dict>
       <key>CFBundleTypeName</key><string>STL mesh</string>
       <key>CFBundleTypeRole</key><string>Viewer</string>
       <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.standard-tesselated-geometry-format</string></array>
       <key>CFBundleTypeExtensions</key><array><string>stl</string></array>
     </dict>
     <dict>
@@ -70,6 +72,7 @@
       <key>CFBundleTypeName</key><string>PLY mesh</string>
       <key>CFBundleTypeRole</key><string>Viewer</string>
       <key>LSHandlerRank</key><string>Alternate</string>
+      <key>LSItemContentTypes</key><array><string>public.polygon-file-format</string></array>
       <key>CFBundleTypeExtensions</key><array><string>ply</string></array>
     </dict>
     <dict>

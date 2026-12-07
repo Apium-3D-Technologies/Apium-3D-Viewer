@@ -13,7 +13,19 @@ UTType *contentType(const QString &extension)
 {
     if (!extension.startsWith(u'.'))
         return nil;
-    return [UTType typeWithFilenameExtension:extension.mid(1).toNSString() conformingToType:UTTypeData];
+    NSString *suffix = extension.mid(1).toLower().toNSString();
+    NSArray<NSDictionary *> *documentTypes = [NSBundle.mainBundle objectForInfoDictionaryKey:@"CFBundleDocumentTypes"];
+    for (NSDictionary *documentType in documentTypes) {
+        if ([documentType[@"CFBundleTypeExtensions"] containsObject:suffix]) {
+            NSString *identifier = [documentType[@"LSItemContentTypes"] firstObject];
+            if (identifier) {
+                if (auto *type = [UTType typeWithIdentifier:identifier])
+                    return type;
+            }
+            break;
+        }
+    }
+    return [UTType typeWithFilenameExtension:suffix conformingToType:UTTypeData];
 }
 
 QString bundleId(NSURL *url)
