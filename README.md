@@ -7,15 +7,15 @@ Preview CAD and mesh files on Windows, macOS, and Linux. Check dimensions and re
 
 
 ## Features
-- Switch between Solid, Mesh, and X-ray views and show or hide individual parts.
-- Inspect cross-sections with a movable plane aligned to an axis or a selected face.
-- Compare two models with linked or independent cameras.
-- Measure lengths, distances, angles, and diameters with feature snapping on CAD and meshes.
-- Check bounding dimensions, surface area, volume, and mesh diagnostics.
-- Export to common mesh formats or STEP for CAD models.
-- Open files in supported slicers.
-- Support for SpaceMouse navigation (including legacy versions).
-- [Translation](https://github.com/Apium-3D-Technologies/Apium-3D-Viewer/tree/main/resources/translation): 🇬🇧 English, 🇩🇪 German, 🇨🇳 Simplified Chinese, 🇮🇳 Hindi, 🇪🇸 Spanish, 🇫🇷 French, 🇸🇦 Arabic.
+- Switch between Solid, Mesh, and X-ray views and show or hide individual parts
+- Inspect cross-sections with a movable plane aligned to an axis or a selected face
+- Compare two models with linked or independent cameras
+- Measure lengths, distances, angles, and diameters with feature snapping on CAD and meshes
+- Check bounding dimensions, surface area, volume, and mesh diagnostics
+- Convert CAD or meshes to other mesh file formats (`.stl`, `.obj`, `.3mf`, `.glb`, `.gltf`, `.fbx`)
+- Directly open files in supported slicers
+- Support for SpaceMouse navigation (including legacy versions)
+- [Translation](https://github.com/Apium-3D-Technologies/Apium-3D-Viewer/tree/main/resources/translation): 🇬🇧 English, 🇩🇪 German, 🇨🇳 Simplified Chinese, 🇮🇳 Hindi, 🇪🇸 Spanish, 🇫🇷 French, 🇸🇦 Arabic
 
 
 ## Supported File Formats
