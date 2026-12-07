@@ -1602,7 +1602,7 @@ void ViewerWindow::styleUi()
         QScrollBar::handle:vertical { background: %2; min-height: 18px; border-radius: 2px; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
         QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
-        QScrollArea#settingsOverlay QScrollBar:vertical { margin: 14px 1px; }
+        QScrollArea#settingsOverlay QScrollBar:vertical { margin: 20px 1px; }
         QScrollArea#settingsOverlay QScrollBar::handle:vertical { background: %8; }
     )").arg(colors_.panel.name(), colors_.border.name(), colors_.text.name(), colors_.secondary.name(),
            colors_.selection.name(), colors_.scene.name(), colors_.active.name(), ui::accent.name()));
