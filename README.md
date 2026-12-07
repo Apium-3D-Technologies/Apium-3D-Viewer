@@ -49,6 +49,6 @@ To build from source follow the guide for your operating system:
 
 
 ## License
-`Apium-3D-Viewer` is licensed under the GNU General Public License, version 3 [(GPL-3.0)](LICENSE).
+`Apium-3D-Viewer` is licensed under the GNU General Public License, version 3 [(GPL-3.0-only)](LICENSE).
 
 For  third-party notices and dependencies refer to the [NOTICE.md](doc/NOTICE.md).
