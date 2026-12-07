@@ -1602,6 +1602,8 @@ void ViewerWindow::styleUi()
         QScrollBar::handle:vertical { background: %2; min-height: 18px; border-radius: 2px; }
         QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
         QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: transparent; }
+        QScrollArea#settingsOverlay QScrollBar:vertical { margin: 14px 1px; }
+        QScrollArea#settingsOverlay QScrollBar::handle:vertical { background: %8; }
     )").arg(colors_.panel.name(), colors_.border.name(), colors_.text.name(), colors_.secondary.name(),
            colors_.selection.name(), colors_.scene.name(), colors_.active.name(), ui::accent.name()));
     constexpr std::array shapes{ui::Icon::Settings, ui::Icon::Section, ui::Icon::Compare, ui::Icon::Stats,
@@ -1890,8 +1892,8 @@ void ViewerWindow::layoutOverlays()
         settingsBackdrop_->setGeometry(stage_->rect());
         auto *page = settingsOverlay_->widget();
         const int frame = 2 * settingsOverlay_->frameWidth();
-        const int inset = std::max(panelTop, std::clamp(size.height() / 15, 16, 40));
-        const int maxHeight = size.height() - 2 * inset;
+        const int toolbarBottom = toolbar_->geometry().bottom() + 1;
+        const int availableHeight = size.height() - toolbarBottom;
         const int width = std::min(std::clamp(size.width() * 4 / 5, 600, 1120), size.width() - 4 * margin);
         const int columns = width >= 720 ? 2 : 1;
         if (settingsColumns_ != columns) {
@@ -1922,8 +1924,9 @@ void ViewerWindow::layoutOverlays()
             ? page->layout()->totalHeightForWidth(width - frame) : page->sizeHint().height();
         const int preferredHeight = std::max(page->minimumSizeHint().height(), contentHeight) + frame;
         settingsOverlay_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-        const int height = std::min(preferredHeight, maxHeight);
-        settingsOverlay_->setGeometry((size.width() - width) / 2, (size.height() - height) / 2, width, height);
+        const int height = std::min(preferredHeight, availableHeight - 2 * margin);
+        const int y = toolbarBottom + (availableHeight - height) / 2;
+        settingsOverlay_->setGeometry((size.width() - width) / 2, y, width, height);
     }
     const int noticeWidth = std::clamp(notice_->sizeHint().width(), 1,
                                        std::max(1, size.width() - 4 * margin - 2 * cubeSize));

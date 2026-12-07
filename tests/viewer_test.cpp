@@ -408,10 +408,14 @@ void checkLayout(ViewerWindow &window)
     const auto &toolbar = control<QWidget>(window, "toolbar");
     check(unit.x() > stage.width() / 2 && unit.y() <= 12, "unit is top-right");
     check(unit.height() == displayTools.height() && unit.y() == displayTools.y(), "unit and display controls match");
-    if (settingsOverlay.isVisible())
+    if (settingsOverlay.isVisible()) {
+        const int topGap = settingsOverlay.y() - toolbar.geometry().bottom() - 1;
+        const int bottomGap = stage.rect().bottom() - settingsOverlay.geometry().bottom();
         check(stage.rect().contains(settingsOverlay.geometry())
-                  && (settingsOverlay.geometry().center() - stage.rect().center()).manhattanLength() <= 2,
-              "settings popup is centered in the whole scene");
+                  && std::abs(settingsOverlay.geometry().center().x() - stage.rect().center().x()) <= 1
+                  && topGap > 0 && std::abs(topGap - bottomGap) <= 1,
+              "settings is centered between the toolbar and the bottom edge");
+    }
     check(cube.x() > stage.width() / 2 && cube.y() > stage.height() / 2, "cube is bottom-right");
     if (divider.isVisible() && stage.width() >= 960)
         check(divider.width() == 1 && divider.y() == toolbar.geometry().bottom() + 10,
