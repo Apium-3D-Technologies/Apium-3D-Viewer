@@ -212,6 +212,10 @@
         <translation>لون السطح الافتراضي</translation>
     </message>
     <message>
+        <source>Show original model colors</source>
+        <translation>إظهار ألوان النموذج الأصلية</translation>
+    </message>
+    <message>
         <source>Hue</source>
         <translation>تدرّج اللون</translation>
     </message>

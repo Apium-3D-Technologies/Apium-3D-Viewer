@@ -54,6 +54,7 @@ public:
     void setLinked(bool enabled);
     void setColors(const ui::Colors &colors);
     void setDefaultSurfaceColor(QColor color);
+    void setShowOriginalModelColors(bool show);
     void setVisibility(int side, std::shared_ptr<const InstanceMask> visibility);
     void orient(int side, QVector3D towardViewer, bool animated = false);
     void orientActive(QVector3D towardViewer);
@@ -142,6 +143,7 @@ private:
     bool legacySpaceMouse_ = false;
     ui::Colors colors_ = ui::dark;
     QColor defaultSurfaceColor_ = ui::accent;
+    bool showOriginalModelColors_ = false;
     Display display_ = Display::Solid;
     int active_ = 0;
     bool split_ = false;

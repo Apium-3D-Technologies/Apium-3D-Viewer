@@ -538,9 +538,10 @@ ui::MeasurementInk Viewport::measurementInk(int side, const std::vector<MeasureS
     const auto light = (-0.62f * axes.right + 0.68f * axes.up + 0.39f * axes.towardViewer).normalized();
     const auto halfway = (light + axes.towardViewer).normalized();
     const auto scene = rgbVector(colors_.scene);
+    const auto fallback = rgbVector(defaultSurfaceColor_);
     QVector3D sample;
     for (const auto &source : sources) {
-        const auto color = source.color + source.fallbackWeight * rgbVector(defaultSurfaceColor_);
+        const auto color = showOriginalModelColors_ ? source.color + source.fallbackWeight * fallback : fallback;
         auto normal = source.normal;
         if (QVector3D::dotProduct(normal, axes.towardViewer) < 0)
             normal = -normal;
@@ -607,6 +608,7 @@ void Viewport::setLinked(bool enabled)
 }
 void Viewport::setColors(const ui::Colors &colors) { colors_ = colors; update(); }
 void Viewport::setDefaultSurfaceColor(QColor color) { defaultSurfaceColor_ = color; update(); }
+void Viewport::setShowOriginalModelColors(bool show) { showOriginalModelColors_ = show; update(); }
 void Viewport::setVisibility(int side, std::shared_ptr<const InstanceMask> visibility)
 {
     if (views_[side].visibility == visibility)
@@ -1165,7 +1167,7 @@ void Viewport::render(QRhiCommandBuffer *commands)
             vector(result.tint, tint, opacity);
             result.options[0] = lit ? 1.0f : 0.0f;
             result.options[1] = view.radius * 1e-6f;
-            vector(result.surface, rgbVector(defaultSurfaceColor_), 0);
+            vector(result.surface, rgbVector(defaultSurfaceColor_), showOriginalModelColors_ ? 1.f : 0.f);
             return result;
         };
         for (std::size_t n = 0; n < view.scene->instances.size(); ++n) {

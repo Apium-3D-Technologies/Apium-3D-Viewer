@@ -290,6 +290,10 @@ Lizenziert unter der GNU GPL Version 3.</translation>
         <translation>Standard-Oberflächenfarbe</translation>
     </message>
     <message>
+        <source>Show original model colors</source>
+        <translation>Originale Modellfarben anzeigen</translation>
+    </message>
+    <message>
         <source>Hue</source>
         <translation>Farbton</translation>
     </message>

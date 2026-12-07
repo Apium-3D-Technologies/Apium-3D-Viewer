@@ -181,7 +181,7 @@ private:
     std::array<QLabel *, 4> settingsCardTitles_{};
     int settingsColumns_ = 0;
     QLabel *noInstalledSlicers_ = nullptr;
-    std::array<QLabel *, 12> settingLabels_{};
+    std::array<QLabel *, 13> settingLabels_{};
     std::array<QLabel *, 2> spaceMouseValues_{};
     QComboBox *theme_ = nullptr, *locale_ = nullptr, *defaultDisplayControl_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;
     QComboBox *decimals_ = nullptr;

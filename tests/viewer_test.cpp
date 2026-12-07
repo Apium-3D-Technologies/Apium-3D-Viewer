@@ -325,8 +325,8 @@ QStringList fixtures(QTemporaryDir &dir)
     write(stl, "solid plate\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 2 0 0\nvertex 2 3 0\n"
           "endloop\nendfacet\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 2 3 0\nvertex 0 3 0\n"
           "endloop\nendfacet\nendsolid plate\n");
-    write(dir.filePath(QStringLiteral("plate.mtl")), "newmtl red\nKd 0.83137 0.01569 0.04314\n");
-    write(obj, "mtllib plate.mtl\nusemtl red\nv 0 0 0\nv 2 0 0\nv 2 3 0\nv 0 3 0\nf 1 2 3 4\n");
+    write(dir.filePath(QStringLiteral("plate.mtl")), "newmtl green\nKd 0.1 0.7 0.2\n");
+    write(obj, "mtllib plate.mtl\nusemtl green\nv 0 0 0\nv 2 0 0\nv 2 3 0\nv 0 3 0\nf 1 2 3 4\n");
     STEPControl_Writer writer;
     check(writer.Transfer(BRepPrimAPI_MakeBox(2, 3, 4).Shape(), STEPControl_AsIs) == IFSelect_RetDone,
           "transfer test STEP");
@@ -1090,10 +1090,14 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     const MeasureSource darkSurface{0, {}, {0,0,1}, {0,0,0}};
     const MeasureSource lightSurface{0, {}, {0,0,1}, {1,1,1}};
     const MeasureSource redSurface{1, {}, {0,0,1}, {0.83f,0.016f,0.043f}};
+    check(viewport.measurementInk(1, {lightSurface}).stroke == Qt::white,
+          "measurement contrast uses the red surface when original colors are off");
+    viewport.setShowOriginalModelColors(true);
     check(viewport.measurementInk(0, {darkSurface}).stroke == Qt::white
           && viewport.measurementInk(1, {lightSurface}).stroke == Qt::black
           && viewport.measurementInk(0, {redSurface}).stroke == Qt::white,
           "measurement contrast follows each surface independently");
+    viewport.setShowOriginalModelColors(false);
     checkLayout(window);
     auto &clearB = control<QToolButton>(window, "clearMeasurementB");
     const auto edgeHover = viewport.project(1, {1,-0.01f,0});
@@ -1544,8 +1548,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(viewport.orientation(viewport.activeSide()) == beforeSettings,
           "camera shortcuts do not move the view behind Settings");
     auto &settings = control<QWidget>(window, "settingsPanel");
-    check(settings.findChildren<QCheckBox *>().size() == qsizetype(slicers.size()) + 2,
-          "settings offers only installed slicers alongside the camera and legacy switches");
+    check(settings.findChildren<QCheckBox *>().size() == qsizetype(slicers.size()) + 3,
+          "settings offers only installed slicers alongside the color, camera, and legacy switches");
     const auto combos = settings.findChildren<QComboBox *>();
     check(combos.size() == 7, "settings controls include currency");
     auto *language = &control<QComboBox>(window, "languageSetting");
@@ -1915,7 +1919,8 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
         viewport.orient(1, {0,0,1});
         waitFor([&] { return viewport.renderScale() == 1; }, "Compare reaches native resolution");
         initial = surfaces();
-        check(initial.first != ui::dark.scene && initial.second.red() > initial.second.blue(), "both surfaces are rendered");
+        const auto red = [](QColor color) { return color.red() > color.green() + 40 && color.red() > color.blue() + 40; };
+        check(red(initial.first) && red(initial.second), "both models appear in Apium red by default");
         tree.setCurrentItem(tree.topLevelItem(0));
         check(surfaces() == initial, "selecting a part in Compare preserves surface colors");
 
@@ -1923,7 +1928,6 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
         const auto gray = [](QColor color) {
             return std::abs(color.red() - color.green()) <= 1 && std::abs(color.red() - color.blue()) <= 1;
         };
-        const auto red = [](QColor color) { return color.red() > color.green() + 40 && color.red() > color.blue() + 40; };
         waitFor([&] {
             const auto [first, second] = surfaces();
             return gray(first) && gray(second) && first != initial.first && second != initial.second;
@@ -1955,6 +1959,11 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
     check(control<QWidget>(window, "settingsPanel").isVisible(), "Settings opens immediately");
     auto &settings = control<QWidget>(window, "settingsPanel");
     auto &surfaceColor = control<QToolButton>(window, "defaultSurfaceColorSetting");
+    auto &originalModelColors = control<QCheckBox>(window, "showOriginalModelColorsSetting");
+    const auto &resolution = control<QComboBox>(window, "resolutionSetting");
+    check(resolution.parentWidget() == originalModelColors.parentWidget()
+              && resolution.geometry().bottom() < originalModelColors.y(),
+          "the original colors setting is below resolution");
     auto &rotationSpeed = control<QSlider>(window, "spaceMouseRotationSetting");
     auto &zoomSpeed = control<QSlider>(window, "spaceMouseZoomSetting");
     auto &legacyMode = control<QCheckBox>(window, "legacySpaceMouseSetting");
@@ -1968,6 +1977,7 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
     zoomSpeed.setValue(65);
     legacyMode.setChecked(true);
     check(surfaceColor.text() == ui::accent.name().toUpper(), "the default surface color matches the Apium accent");
+    check(!originalModelColors.isChecked(), "original model colors are disabled by default");
     const auto editSurfaceColor = [&](QString value, QDialogButtonBox::StandardButton action) {
         bool edited = false;
         QTimer::singleShot(0, &window, [&] {
@@ -1997,11 +2007,23 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
     check(surfaceColor.text() == QStringLiteral("#4586BD")
             && QSettings().value(QStringLiteral("defaultSurfaceColor")).toString() == QStringLiteral("#4586bd"),
           "the selected surface color saves immediately and cancel discards the preview");
-    control<QToolButton>(window, "settingsClose").click();
+    const auto uniformSurfaces = native ? surfaces() : std::pair<QColor, QColor>{};
+    originalModelColors.setChecked(true);
+    check(QSettings().value(QStringLiteral("showOriginalModelColors")).toBool(),
+          "enabling original model colors saves immediately");
     if (native) {
         const auto [uncolored, imported] = surfaces();
-        check(uncolored.blue() > uncolored.red() && uncolored != initial.first
-                  && imported == initial.second, "default surface color applies only where no color was imported");
+        check(uncolored.blue() > uncolored.red() && uncolored == uniformSurfaces.first
+                  && uniformSurfaces.second.blue() > uniformSurfaces.second.green()
+                  && imported.green() > imported.blue() && imported.green() > imported.red(),
+              "enabling original colors recolors only the model that has color data");
+    }
+    originalModelColors.setChecked(false);
+    if (native)
+        check(surfaces() == uniformSurfaces, "disabling original colors restores the configured surface color");
+    originalModelColors.setChecked(true);
+    control<QToolButton>(window, "settingsClose").click();
+    if (native) {
 
         const auto hasWire = [&](QColor color) {
             const auto frame = viewport.grabFramebuffer();
@@ -2779,6 +2801,8 @@ int main(int argc, char **argv)
         if (surfaceTest) {
             check(control<QToolButton>(restarted, "defaultSurfaceColorSetting").text() == QStringLiteral("#4586BD"),
                   "a new viewer restores the saved surface color");
+            check(control<QCheckBox>(restarted, "showOriginalModelColorsSetting").isChecked(),
+                  "a new viewer restores the original model colors setting");
             check(control<QSlider>(restarted, "spaceMouseRotationSetting").value() == 125
                     && control<QSlider>(restarted, "spaceMouseZoomSetting").value() == 65
                     && control<QCheckBox>(restarted, "legacySpaceMouseSetting").isChecked(),

@@ -212,6 +212,10 @@
         <translation>डिफ़ॉल्ट सतह का रंग</translation>
     </message>
     <message>
+        <source>Show original model colors</source>
+        <translation>मॉडल के मूल रंग दिखाएँ</translation>
+    </message>
+    <message>
         <source>Hue</source>
         <translation>रंगत</translation>
     </message>

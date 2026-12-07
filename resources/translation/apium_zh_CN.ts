@@ -218,6 +218,10 @@ Licensed under GNU GPL version 3.</source>
         <translation>默认表面颜色</translation>
     </message>
     <message>
+        <source>Show original model colors</source>
+        <translation>显示模型的原始颜色</translation>
+    </message>
+    <message>
         <source>Hue</source>
         <translation>色相</translation>
     </message>

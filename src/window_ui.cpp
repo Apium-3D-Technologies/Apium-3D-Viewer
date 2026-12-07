@@ -609,10 +609,19 @@ void ViewerWindow::buildOverlays()
     surfaceColorSetting_->setIcon(colorSwatch(defaultSurfaceColor_));
     surfaceColorSetting_->setText(defaultSurfaceColor_.name().toUpper());
     connect(surfaceColorSetting_, &QToolButton::clicked, this, &ViewerWindow::chooseSurfaceColor);
-    const std::array<QWidget *, 12> settingControls{
-        locale_, currency_, theme_, defaultDisplayControl_, surfaceColorSetting_, assumedUnit_, resolutionControl_, decimals_, linked_,
-        spaceMouseRotation_, spaceMouseZoom_, legacySpaceMouse_};
-    constexpr std::array cardFor{0, 0, 0, 0, 0, 2, 0, 2, 2, 1, 1, 1};
+    auto *originalModelColors = new SettingsSwitch;
+    originalModelColors->setObjectName(QStringLiteral("showOriginalModelColorsSetting"));
+    originalModelColors->setChecked(settings_.value(QStringLiteral("showOriginalModelColors"), false).toBool());
+    view_->setShowOriginalModelColors(originalModelColors->isChecked());
+    connect(originalModelColors, &QCheckBox::toggled, this, [this](bool show) {
+        settings_.setValue(QStringLiteral("showOriginalModelColors"), show);
+        view_->setShowOriginalModelColors(show);
+        refreshDimensions();
+    });
+    const std::array<QWidget *, 13> settingControls{
+        locale_, currency_, theme_, defaultDisplayControl_, surfaceColorSetting_, assumedUnit_,
+        resolutionControl_, originalModelColors, decimals_, linked_, spaceMouseRotation_, spaceMouseZoom_, legacySpaceMouse_};
+    constexpr std::array cardFor{0, 0, 0, 0, 0, 2, 0, 0, 2, 2, 1, 1, 1};
     std::array<int, 2> nextRow{1, 1};
     for (std::size_t i = 0; i < settingControls.size(); ++i) {
         auto *control = settingControls[i];
@@ -659,7 +668,7 @@ void ViewerWindow::buildOverlays()
             slider->setPageStep(25);
             spaceMouseValues_[slider == spaceMouseRotation_ ? 0 : 1] = value;
         } else {
-            form->addWidget(control, row, 1, card == 1 ? Qt::AlignTrailing : Qt::Alignment{});
+            form->addWidget(control, row, 1, card == 1 || control == originalModelColors ? Qt::AlignTrailing : Qt::Alignment{});
         }
     }
     surfaceColorSetting_->setMinimumHeight(settingRowHeight);
@@ -1383,8 +1392,9 @@ void ViewerWindow::translateUi()
     fileAssociationsLabel_->setText(tr("File associations"));
     caption(fileAssociationsButton_, tr("Manage file associations"));
     fileAssociationsButton_->setText(tr("Manage"));
-    const auto settings = std::array{tr("Language"), tr("Currency"), tr("Theme"), tr("Default Display"), tr("Default surface color"), tr("Default unit"),
-                                     tr("Resolution"), tr("Decimal places"), tr("Link cameras"),
+    const auto settings = std::array{tr("Language"), tr("Currency"), tr("Theme"), tr("Default Display"),
+                                     tr("Default surface color"), tr("Default unit"), tr("Resolution"),
+                                     tr("Show original model colors"), tr("Decimal places"), tr("Link cameras"),
                                      tr("Rotation speed"), tr("Zoom speed"), tr("Legacy mode")};
     for (std::size_t i = 0; i < settings.size(); ++i) {
         settingLabels_[i]->setText(settings[i]);

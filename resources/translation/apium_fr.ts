@@ -218,6 +218,10 @@ Distribué sous licence GNU GPL version 3.</translation>
         <translation>Couleur de surface par défaut</translation>
     </message>
     <message>
+        <source>Show original model colors</source>
+        <translation>Afficher les couleurs d’origine du modèle</translation>
+    </message>
+    <message>
         <source>Hue</source>
         <translation>Teinte</translation>
     </message>

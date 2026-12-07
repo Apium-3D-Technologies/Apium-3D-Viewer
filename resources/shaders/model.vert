@@ -21,5 +21,5 @@ void main() {
     if (scene.options.x < 0.5)
         gl_Position.z -= 0.00001 * gl_Position.w;
     worldPosition = (scene.world * vec4(position, 1.0)).xyz;
-    modelColor = mix(scene.surface.rgb, color.rgb, color.a);
+    modelColor = mix(scene.surface.rgb, color.rgb, color.a * scene.surface.w);
 }
