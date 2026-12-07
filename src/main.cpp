@@ -2,7 +2,6 @@
 #include <QApplication>
 #include <QByteArrayView>
 #include <QCommandLineParser>
-#include <QCursor>
 #include <QFileOpenEvent>
 #include <QFontDatabase>
 #include <QIcon>
@@ -51,7 +50,6 @@ int main(int argc, char **argv)
         qputenv("QT_QPA_PLATFORMTHEME", "xdgdesktopportal");
 #endif
     Application app(argc, argv);
-    QApplication::setOverrideCursor(Qt::ArrowCursor);
     const int devanagariFont = QFontDatabase::addApplicationFont(QStringLiteral(":/fonts/NotoSansDevanagariUI-Regular.ttf"));
     for (const auto &family : QFontDatabase::applicationFontFamilies(devanagariFont))
         QFontDatabase::addApplicationFallbackFontFamily(QChar::Script_Devanagari, family);
@@ -90,6 +88,5 @@ int main(int argc, char **argv)
         QTimer::singleShot(0, &window, [&window] { window.offerFileAssociationsOnFirstRun(); });
     const int code = app.exec();
     app.window = nullptr;
-    QApplication::restoreOverrideCursor();
     return code;
 }
