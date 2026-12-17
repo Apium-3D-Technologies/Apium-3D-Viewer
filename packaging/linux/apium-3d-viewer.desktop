@@ -6,4 +6,4 @@ Exec=apium-3d-viewer %f
 Icon=apium-3d-viewer
 Terminal=false
 Categories=Graphics;3DGraphics;Viewer;
-MimeType=model/obj;model/stl;model/3mf;model/step;application/x-fbx;model/gltf-binary;model/gltf+json;model/iges;model/x-brep;model/x-ply;model/x-off;model/vnd.collada+xml;model/x-acis;model/x-fusion-archive;
+MimeType=model/obj;model/stl;model/3mf;model/step;application/x-fbx;model/gltf-binary;model/gltf+json;model/iges;model/x-brep;model/x-ply;model/x-off;model/vnd.collada+xml;model/step+zip;image/vnd.dxf;application/x-3ds;model/x-acis;model/x-fusion-archive;

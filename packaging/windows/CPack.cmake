@@ -33,7 +33,11 @@ set(model_types
     "gltf|glTF model"
     "ply|PLY mesh"
     "off|OFF mesh"
-    "dae|COLLADA model")
+    "dae|COLLADA model"
+    "stpz|Compressed STEP model"
+    "stepz|Compressed STEP model"
+    "dxf|DXF surface model"
+    "3ds|3D Studio mesh")
 set(viewer_command "&quot;[#CM_FP_bin.apium_3d_viewer.exe]&quot; &quot;%1&quot;")
 set(viewer_icon "&quot;[#CM_FP_bin.apium_3d_viewer.exe]&quot;,0")
 set(APPLICATION_FILE_ASSOCIATIONS "")

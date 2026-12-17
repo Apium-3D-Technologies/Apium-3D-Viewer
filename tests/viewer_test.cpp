@@ -2091,7 +2091,7 @@ int main(int argc, char **argv)
                 int switches = 0;
                 for (auto *toggle : dialog->findChildren<QCheckBox *>())
                     switches += toggle->objectName().startsWith(QStringLiteral("fileAssociationSwitch"));
-                check(switches == 17, "all supported extensions have a switch");
+                check(switches == modelFilePatterns().split(u' ').size(), "all supported extensions have a switch");
                 dialog->reject();
             };
             QTimer::singleShot(0, &window, closeAndCheck);

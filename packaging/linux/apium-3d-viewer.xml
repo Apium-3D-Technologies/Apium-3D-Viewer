@@ -46,6 +46,22 @@
     <comment>OFF mesh</comment>
     <glob pattern="*.off"/>
   </mime-type>
+  <mime-type type="model/step+zip">
+    <comment>Compressed STEP model</comment>
+    <sub-class-of type="application/zip"/>
+    <glob pattern="*.stpz"/>
+    <glob pattern="*.stepz"/>
+    <glob pattern="*.step.zip"/>
+    <glob pattern="*.stp.zip"/>
+  </mime-type>
+  <mime-type type="image/vnd.dxf">
+    <comment>DXF surface model</comment>
+    <glob pattern="*.dxf"/>
+  </mime-type>
+  <mime-type type="application/x-3ds">
+    <comment>3D Studio mesh</comment>
+    <glob pattern="*.3ds"/>
+  </mime-type>
   <mime-type type="model/vnd.collada+xml">
     <comment>COLLADA model</comment>
     <sub-class-of type="application/xml"/>

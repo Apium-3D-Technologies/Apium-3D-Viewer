@@ -88,6 +88,30 @@
       <key>CFBundleTypeExtensions</key><array><string>dae</string></array>
     </dict>
     <dict>
+      <key>CFBundleTypeName</key><string>Compressed STEP model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>stpz</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Compressed STEP model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>stepz</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>DXF surface model</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>dxf</string></array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>3D Studio mesh</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key><array><string>3ds</string></array>
+    </dict>
+    <dict>
       <key>CFBundleTypeName</key><string>ACIS model</string>
       <key>CFBundleTypeRole</key><string>Viewer</string>
       <key>LSHandlerRank</key><string>Alternate</string>
