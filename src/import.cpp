@@ -267,6 +267,10 @@ void appendPoly(Mesh &mesh, const Poly_Triangulation &poly, const gp_Trsf &locat
                 bool reverse, std::uint32_t color, std::optional<Index> face = {})
 {
     const auto base = Index(mesh.vertices.size());
+    if (!face) {
+        mesh.vertices.reserve(poly.NbNodes());
+        mesh.triangles.reserve(std::size_t(poly.NbTriangles()) * 3);
+    }
     for (int i = 1; i <= poly.NbNodes(); ++i)
         vertex(mesh, point(poly.Node(i).Transformed(location)), color);
     for (int i = 1; i <= poly.NbTriangles(); ++i) {
@@ -826,6 +830,123 @@ void read3mf(const QString &path, Scene &scene, const Cancel &cancel, const Load
         scene.parts = parts;
 }
 
+// Common scanner output: tightly packed float XYZ and triangle indices.
+// All other layouts (including colours, normals and polygons) stay with Assimp.
+bool readBinaryPly(const QString &path, Scene &scene, const Cancel &cancel, const LoadProgress &progress)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+    const auto line = [&] {
+        QByteArray value;
+        do {
+            value = file.readLine(1024).trimmed();
+        } while (value.startsWith("comment ") || value.startsWith("obj_info "));
+        return value;
+    };
+    const auto count = [&](QByteArray prefix) {
+        const auto value = line();
+        return value.startsWith(prefix) ? value.mid(prefix.size()).toUInt() : 0u;
+    };
+    if (line() != "ply" || line() != "format binary_little_endian 1.0")
+        return false;
+    const auto vertices = count("element vertex ");
+    if (!vertices || line() != "property float x" || line() != "property float y" || line() != "property float z")
+        return false;
+    const auto faces = count("element face ");
+    if (!faces || line() != "property list uchar int vertex_indices" || line() != "end_header")
+        return false;
+    if (file.size() - file.pos() != 12LL * vertices + 13LL * faces)
+        return false;
+    if (vertices > INT_MAX / sizeof(Vertex) || faces > INT_MAX / (6 * sizeof(Index)))
+        throw std::runtime_error("Oversized PLY");
+    const auto data = file.map(file.pos(), file.size() - file.pos());
+    if (!data)
+        return false;
+    Mesh mesh;
+    mesh.vertices.reserve(vertices);
+    mesh.triangles.reserve(3 * faces);
+    const auto scalar = [](const uchar *p) { return std::bit_cast<float>(qFromLittleEndian<quint32>(p)); };
+    for (unsigned i = 0; i < vertices; ++i) {
+        if (i % 8192 == 0) {
+            if (*cancel)
+                return true;
+            reportProgress(progress, 0.35 * i / vertices);
+        }
+        const auto p = data + 12 * i;
+        vertex(mesh, {scalar(p), scalar(p + 4), scalar(p + 8)});
+    }
+    std::vector<bool> used(vertices);
+    for (unsigned i = 0; i < faces; ++i) {
+        if (i % 8192 == 0) {
+            if (*cancel)
+                return true;
+            reportProgress(progress, 0.35 + 0.65 * i / faces);
+        }
+        const auto p = data + 12 * vertices + 13 * i;
+        if (*p != 3)
+            return false;
+        const auto a = qFromLittleEndian<Index>(p + 1), b = qFromLittleEndian<Index>(p + 5),
+                   c = qFromLittleEndian<Index>(p + 9);
+        triangle(mesh, a,b,c);
+        used[a] = used[b] = used[c] = true;
+    }
+    if (std::ranges::find(used, false) != used.end())
+        return false;
+    scene.meshes.push_back(std::move(mesh));
+    scene.instances.push_back({0, {}});
+    return true;
+}
+
+class AssetProgress final : public Assimp::ProgressHandler {
+public:
+    explicit AssetProgress(Cancel cancel, LoadProgress progress)
+        : cancel_(std::move(cancel)), progress_(std::move(progress)) {}
+    bool Update(float value) override
+    {
+        if (value >= 0)
+            reportProgress(progress_, value);
+        return !*cancel_;
+    }
+
+private:
+    Cancel cancel_;
+    LoadProgress progress_;
+};
+
+class GltfIO final : public Assimp::IOSystem {
+public:
+    explicit GltfIO(QString entry) : entry_(std::move(entry)), directory_(entry_.left(entry_.lastIndexOf('/') + 1)) {}
+
+    bool Exists(const char *path) const override { return files_.Exists(localPath(path).constData()); }
+    char getOsSeparator() const override { return files_.getOsSeparator(); }
+    Assimp::IOStream *Open(const char *path, const char *mode) override
+    {
+        return files_.Open(localPath(path).constData(), mode);
+    }
+    void Close(Assimp::IOStream *stream) override { files_.Close(stream); }
+
+private:
+    // Assimp passes relative buffer URIs through as paths. Decode only the URI
+    // suffix, leaving the user's actual filename and directory spelling intact.
+    QByteArray localPath(const char *path) const
+    {
+        const auto requested = QDir::fromNativeSeparators(QString::fromUtf8(path));
+        if (requested != entry_ && requested.startsWith(directory_))
+            return (directory_ + QUrl::fromPercentEncoding(requested.mid(directory_.size()).toUtf8())).toUtf8();
+        return requested.toUtf8();
+    }
+
+    QString entry_, directory_;
+    Assimp::DefaultIOSystem files_;
+};
+
+QMatrix4x4 matrix(const aiMatrix4x4 &m)
+{
+    return {m.a1, m.a2, m.a3, m.a4, m.b1, m.b2, m.b3, m.b4,
+            m.c1, m.c2, m.c3, m.c4, m.d1, m.d2, m.d3, m.d4};
+}
+
 template<class T>
 T metadata(const aiScene &asset, const char *name, T fallback)
 {
@@ -882,6 +1003,8 @@ QMatrix4x4 assetTransform(const aiScene &asset, Scene &scene, ModelFormat format
 
 void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFormat format, const LoadProgress &progress)
 {
+    if (format == ModelFormat::Ply && readBinaryPly(path, scene, cancel, progress))
+        return;
     const auto fullPath = QFileInfo(path).absoluteFilePath();
     Assimp::Importer importer;
     importer.SetProgressHandler(new AssetProgress(cancel, progressRange(progress, 0, 0.6)));

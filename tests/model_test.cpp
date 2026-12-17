@@ -531,6 +531,17 @@ void importerTests()
         "v 1 1 1\nv 2 1 1\nv 1 2 1\nv 1 1 2\nf 5 6 7\nf 5 8 6\nf 5 7 8\nf 6 8 7\n");
     check(hollow.scene && close(statistics(*hollow.scene).volume.value_or(0), 36 - 1.0 / 6),
           "a nested shell remains a cavity");
+    QByteArray ply("ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\n"
+                   "property float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n");
+    for (float value : {0,0,0, 2,0,0, 0,3,0})
+        appendLittleEndian(ply, std::bit_cast<quint32>(value));
+    ply.append(char(3));
+    for (quint32 index : {0,1,2})
+        appendLittleEndian(ply, index);
+    const auto binaryPly = read(files.filePath(QStringLiteral("binary.ply")), ply);
+    check(binaryPly.scene && close(statistics(*binaryPly.scene).area, 3), "binary PLY triangles");
+    ply[ply.size() - 4] = 3;
+    check(!read(files.filePath(QStringLiteral("invalid.ply")), ply).scene, "binary PLY rejects invalid indices");
     const auto obj = read(files.filePath(QStringLiteral("Müster 部品.obj")),
         "v 0 0 0\nv 2 0 0\nv 2 2 0\nv 1 1 0\nv 0 2 0\nf 1 2 3 4 5\n");
     check(obj.scene && obj.scene->triangles == 3, "concave Unicode OBJ");
