@@ -277,7 +277,7 @@ struct WindowsRegistration {
     QVersionNumber version;
 };
 
-std::vector<WindowsRegistration> windowsRegistrations()
+std::vector<WindowsRegistration> windowsRegistrations(const std::atomic_bool *cancel)
 {
     const auto uninstallKey = u"\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"_s;
     std::vector<WindowsRegistration> entries;
@@ -286,6 +286,8 @@ std::vector<WindowsRegistration> windowsRegistrations()
                                      std::pair{u"HKEY_LOCAL_MACHINE"_s, QSettings::Registry32Format}}) {
         QSettings registry(hive + uninstallKey, view);
         for (const auto &key : registry.childGroups()) {
+            if (cancel && *cancel)
+                return {};
             registry.beginGroup(key);
             const auto name = registry.value(u"DisplayName"_s).toString().trimmed();
             const auto location = registry.value(u"InstallLocation"_s).toString().trimmed();
@@ -300,14 +302,17 @@ std::vector<WindowsRegistration> windowsRegistrations()
     return entries;
 }
 
-QFileInfoList windowsShortcuts(const QStringList &menus)
+QFileInfoList windowsShortcuts(const QStringList &menus, const std::atomic_bool *cancel)
 {
     QFileInfoList shortcuts;
     using Flag = QDirListing::IteratorFlag;
     for (const auto &menu : menus) {
         // Qt treats Windows shortcuts as links, so the file-only filter would skip them.
-        for (const auto &entry : QDirListing(menu, {u"*.lnk"_s}, Flag::Recursive))
+        for (const auto &entry : QDirListing(menu, {u"*.lnk"_s}, Flag::Recursive)) {
+            if (cancel && *cancel)
+                return {};
             shortcuts.append(entry.fileInfo());
+        }
     }
     return shortcuts;
 }
@@ -456,7 +461,7 @@ QStringList linuxDataDirectories()
     return directories;
 }
 
-std::vector<LinuxDesktopEntry> linuxDesktopEntries(const QStringList &dataDirectories)
+std::vector<LinuxDesktopEntry> linuxDesktopEntries(const QStringList &dataDirectories, const std::atomic_bool *cancel)
 {
     std::vector<LinuxDesktopEntry> entries;
     QSet<QString> seen;
@@ -464,6 +469,8 @@ std::vector<LinuxDesktopEntry> linuxDesktopEntries(const QStringList &dataDirect
     for (const auto &directory : dataDirectories) {
         const QDir applications(QDir(directory).filePath(u"applications"_s));
         for (const auto &file : QDirListing(applications.path(), {u"*.desktop"_s}, Flag::Recursive)) {
+            if (cancel && *cancel)
+                return {};
             if (file.isDir())
                 continue;
             const auto path = file.filePath();
@@ -522,8 +529,7 @@ QIcon linuxIcon(const QString &name, const QStringList &dataDirectories)
     return {};
 }
 
-std::optional<SlicerApplication> linuxAppFromDesktop(const Slicer &slicer, const LinuxDesktopEntry &desktop,
-                                                     const QStringList &dataDirectories, bool loadIcon = true)
+std::optional<SlicerApplication> linuxAppFromDesktop(const Slicer &slicer, const LinuxDesktopEntry &desktop)
 {
     QSettings entry(desktop.path, QSettings::IniFormat);
     entry.beginGroup(u"Desktop Entry"_s);
@@ -553,7 +559,9 @@ std::optional<SlicerApplication> linuxAppFromDesktop(const Slicer &slicer, const
     }
     const auto path = entry.value(u"Path"_s).toString();
     const auto workingDirectory = QDir::isAbsolutePath(path) && QFileInfo(path).isDir() ? path : QString{};
-    return SlicerApplication{slicer.id, slicer.name, executable, args, loadIcon ? linuxIcon(iconName, dataDirectories) : QIcon{}, workingDirectory};
+    SlicerApplication app{slicer.id, slicer.name, executable, args, {}, workingDirectory};
+    app.iconName = iconName;
+    return app;
 }
 
 std::optional<QVersionNumber> linuxPackageVersion(QStringView filename, const QStringList &names)
@@ -623,14 +631,14 @@ std::pair<QString, QString> linuxPortableProgram(const Slicer &slicer, const QSt
 }
 
 std::optional<SlicerApplication> findLinuxApplication(const Slicer &slicer, const std::vector<LinuxDesktopEntry> &entries,
-                                                      const QStringList &dataDirectories, const std::vector<QFileInfoList> &programs)
+                                                      const std::vector<QFileInfoList> &programs)
 {
     if (slicer.desktops.isEmpty())
         return std::nullopt;
     for (const auto &id : slicer.desktops) {
         for (const auto &entry : entries) {
             if (entry.id == id) {
-                if (auto app = linuxAppFromDesktop(slicer, entry, dataDirectories))
+                if (auto app = linuxAppFromDesktop(slicer, entry))
                     return app;
             }
         }
@@ -641,7 +649,7 @@ std::optional<SlicerApplication> findLinuxApplication(const Slicer &slicer, cons
     names << slicer.desktops;
     for (const auto &entry : entries) {
         if (productVersion(entry.name, names)) {
-            if (auto app = linuxAppFromDesktop(slicer, entry, dataDirectories))
+            if (auto app = linuxAppFromDesktop(slicer, entry))
                 return app;
         }
     }
@@ -651,34 +659,35 @@ std::optional<SlicerApplication> findLinuxApplication(const Slicer &slicer, cons
         const auto executable = QStandardPaths::findExecutable(name);
         if (executable.isEmpty())
             continue;
-        auto icon = linuxIcon(slicer.name, dataDirectories);
-        if (icon.isNull())
-            icon = linuxIcon(name, dataDirectories);
-        return SlicerApplication{slicer.id, slicer.name, executable, {}, icon};
+        SlicerApplication app{slicer.id, slicer.name, executable, {}, {}};
+        app.iconName = name;
+        return app;
     }
     names << slicer.executables;
     if (slicer.development)
         names.removeAll(u"apium-slicer"_s);
     const auto [executable, workingDirectory] = linuxPortableProgram(slicer, names, programs);
     if (!executable.isEmpty())
-        return SlicerApplication{slicer.id, slicer.name, executable, {}, linuxIcon(slicer.name, dataDirectories), workingDirectory};
+        return SlicerApplication{slicer.id, slicer.name, executable, {}, {}, workingDirectory};
     return std::nullopt;
 }
 #endif
 }
 
-static std::vector<SlicerApplication> discoverSlicers(bool apiumOnly)
+static std::vector<SlicerApplication> discoverSlicers(bool apiumOnly, const std::atomic_bool *cancel = nullptr)
 {
+    if (cancel && *cancel)
+        return {};
     std::vector<SlicerApplication> result;
 #if defined(Q_OS_MACOS)
     const auto directories = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
 #elif defined(Q_OS_WIN)
     const auto menus = QStandardPaths::standardLocations(QStandardPaths::ApplicationsLocation);
-    const auto shortcuts = windowsShortcuts(menus);
-    const auto registrations = windowsRegistrations();
+    const auto shortcuts = windowsShortcuts(menus, cancel);
+    const auto registrations = windowsRegistrations(cancel);
 #elif defined(Q_OS_LINUX)
     const auto dataDirectories = linuxDataDirectories();
-    const auto desktopEntries = linuxDesktopEntries(dataDirectories);
+    const auto desktopEntries = linuxDesktopEntries(dataDirectories, cancel);
     const QDir home = QDir::home();
     const QStringList portableDirectories{home.filePath(u"Applications"_s), home.filePath(u"AppImages"_s),
         home.filePath(u".local/bin"_s), home.filePath(u".local/opt"_s), u"/opt"_s, u"/usr/local/bin"_s, u"/usr/share"_s};
@@ -689,6 +698,8 @@ static std::vector<SlicerApplication> discoverSlicers(bool apiumOnly)
     }
 #endif
     for (const auto &slicer : slicers) {
+        if (cancel && *cancel)
+            return {};
         if (apiumOnly)
             break;
         if (!result.empty() && result.back().id == slicer.id)
@@ -697,19 +708,18 @@ static std::vector<SlicerApplication> discoverSlicers(bool apiumOnly)
 #if defined(Q_OS_MACOS)
         const auto bundle = findBundle(slicer, directories);
         if (!bundle.isEmpty())
-            app = SlicerApplication{slicer.id, slicer.name, u"/usr/bin/open"_s, {u"-a"_s, bundle}, nativeIcon(bundle)};
+            app = SlicerApplication{slicer.id, slicer.name, u"/usr/bin/open"_s, {u"-a"_s, bundle}, {}};
 #elif defined(Q_OS_WIN)
         const auto executable = findWindowsExecutable(slicer, menus, shortcuts, registrations);
         if (!executable.isEmpty())
-            app = SlicerApplication{slicer.id, slicer.name, executable, {}, nativeIcon(executable)};
+            app = SlicerApplication{slicer.id, slicer.name, executable, {}, {}};
 #elif defined(Q_OS_LINUX)
-        app = findLinuxApplication(slicer, desktopEntries, dataDirectories, portablePrograms);
+        app = findLinuxApplication(slicer, desktopEntries, portablePrograms);
 #endif
         if (!app)
             continue;
         app->development = slicer.development;
-        if (app->icon.isNull())
-            app->icon = slicer.fallbackIcon.isEmpty() ? nativeIcon(app->executable) : QIcon(slicer.fallbackIcon);
+        app->fallbackIcon = slicer.fallbackIcon;
         result.push_back(std::move(*app));
     }
     if (apiumOnly) {
@@ -761,7 +771,7 @@ static std::vector<SlicerApplication> discoverSlicers(bool apiumOnly)
         for (const auto &entry : desktopEntries) {
             for (const auto *variant : {&slicers[0], &slicers[1]}) {
                 if (variant->desktops.contains(entry.id) || productVersion(entry.name, {variant->name}))
-                    if (auto app = linuxAppFromDesktop(*variant, entry, dataDirectories, false))
+                    if (auto app = linuxAppFromDesktop(*variant, entry))
                         result.push_back(std::move(*app));
             }
         }
@@ -784,7 +794,34 @@ static std::vector<SlicerApplication> discoverSlicers(bool apiumOnly)
     return result;
 }
 
-std::vector<SlicerApplication> installedSlicers() { return discoverSlicers(false); }
+void SlicerApplication::loadIcon()
+{
+#if defined(Q_OS_LINUX)
+    const auto directories = linuxDataDirectories();
+    icon = linuxIcon(iconName.isEmpty() ? name : iconName, directories);
+    if (icon.isNull())
+        icon = linuxIcon(name, directories);
+#elif defined(Q_OS_MACOS)
+    icon = nativeIcon(arguments.value(1));
+#else
+    icon = nativeIcon(executable);
+#endif
+    if (icon.isNull())
+        icon = fallbackIcon.isEmpty() ? nativeIcon(executable) : QIcon(fallbackIcon);
+}
+
+std::vector<SlicerApplication> slicerCandidates(const std::atomic_bool *cancel)
+{
+    return discoverSlicers(false, cancel);
+}
+
+std::vector<SlicerApplication> installedSlicers()
+{
+    auto apps = slicerCandidates();
+    for (auto &app : apps)
+        app.loadIcon();
+    return apps;
+}
 
 std::vector<SlicerApplication> installedApiumSlicers() { return discoverSlicers(true); }
 
