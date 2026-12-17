@@ -60,6 +60,7 @@
 !/tests/**/
 !/tests/**/*.cpp
 !/tests/test_release.py
+!/tests/test_ci_cache.py
 !/tests/fixtures/acis-exactcur.sat
 !/tests/3dmodels/README.md
 !/tests/3dmodels/*.3mf
@@ -101,6 +102,7 @@
 !/scripts/
 !/scripts/*.cmake
 !/scripts/build-deps.py
+!/scripts/ci-cache.py
 !/scripts/cost-estimator/
 !/scripts/cost-estimator/*.py
 !/scripts/cost-estimator/*.json
