@@ -1,3 +1,16 @@
+# CI restores the patched executable and its license together. Local builds
+# always use the pinned sources unless a prebuilt directory is supplied.
+set(APIUM_CADMPEG_PREBUILT_DIR "" CACHE PATH "Directory containing a prebuilt cadmpeg and its license")
+if(APIUM_CADMPEG_PREBUILT_DIR)
+    set(cadmpeg_program "${APIUM_CADMPEG_PREBUILT_DIR}/cadmpeg${CMAKE_EXECUTABLE_SUFFIX}")
+    set(cadmpeg_source_dir "${APIUM_CADMPEG_PREBUILT_DIR}")
+    if(NOT EXISTS "${cadmpeg_program}" OR NOT EXISTS "${cadmpeg_source_dir}/LICENSE")
+        message(FATAL_ERROR "Incomplete cadmpeg package in ${APIUM_CADMPEG_PREBUILT_DIR}")
+    endif()
+    message(STATUS "Using prebuilt cadmpeg from ${APIUM_CADMPEG_PREBUILT_DIR}")
+    return()
+endif()
+
 include(FetchContent)
 find_package(Git REQUIRED)
 find_program(cadmpeg_cargo NAMES cargo REQUIRED)
