@@ -11,6 +11,9 @@ on:
       - 'vcpkg.json'
       - 'CMakePresets.json'
       - 'scripts/setup.cmake'
+      - 'scripts/ci-cache.py'
+      - 'cmake/cadmpeg.cmake'
+      - 'cmake/cadmpeg/**'
       - 'scripts/cmake-tool.py'
       - 'scripts/msvc.cmd'
       - 'cmake/triplets/**'
@@ -18,7 +21,11 @@ on:
   workflow_dispatch:
     inputs:
       cache_only:
-        description: Prepare the vcpkg cache without building release packages
+        description: Prepare vcpkg and cadmpeg in GHCR without building release packages
+        type: boolean
+        default: false
+      rebuild_dependencies:
+        description: Ignore cached binaries and rebuild dependencies from source
         type: boolean
         default: false
 
@@ -39,9 +46,9 @@ jobs:
       - name: Require the default branch for a cache-only run
         if: inputs.cache_only && github.ref != format('refs/heads/{0}', github.event.repository.default_branch)
         run: |
-          echo '::error::Run with cache_only on the default branch so release tags can read the cache.'
+          echo '::error::Run cache_only on the default branch to update the shared GHCR cache.'
           exit 1
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Check release version and commit
         id: version
         env:
@@ -73,6 +80,13 @@ jobs:
 
   build:
     needs: validate
+    permissions:
+      contents: read
+      packages: write
+    # A tag pushed while main is warming the same platform waits for its cache.
+    concurrency:
+      group: viewer-dependencies-${{ matrix.triplet }}
+      queue: max
     strategy:
       fail-fast: false
       matrix:
@@ -81,47 +95,60 @@ jobs:
           - { os: windows, arch: arm64, format: msi, runner: windows-11-vs2026-arm, triplet: arm64-windows, host_triplet: arm64-windows }
           - { os: macos, arch: amd64, format: dmg, runner: macos-15-intel, triplet: x64-osx-dynamic, host_triplet: x64-osx-dynamic, osx_arch: x86_64 }
           - { os: macos, arch: arm64, format: dmg, runner: macos-26, triplet: arm64-osx-dynamic, host_triplet: arm64-osx-dynamic, osx_arch: arm64 }
-          - { os: linux, arch: amd64, format: snap, runner: ubuntu-24.04, triplet: x64-linux-dynamic, host_triplet: x64-linux }
-          - { os: linux, arch: arm64, format: snap, runner: ubuntu-24.04-arm, triplet: arm64-linux-dynamic, host_triplet: arm64-linux }
+          - { os: linux, arch: amd64, format: snap, runner: ubuntu-24.04, triplet: x64-linux-dynamic, host_triplet: x64-linux-dynamic }
+          - { os: linux, arch: arm64, format: snap, runner: ubuntu-24.04-arm, triplet: arm64-linux-dynamic, host_triplet: arm64-linux-dynamic }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 360
     env:
-      VCPKG_MAX_CONCURRENCY: '2'
+      VCPKG_MAX_CONCURRENCY: ${{ matrix.os == 'linux' && '4' || '2' }}
+      CACHE_PLATFORM: ${{ matrix.runner }}-${{ matrix.triplet }}
+      BUILD_PRESET: ${{ matrix.os }}-release
+      CACHE_WRITER: ${{ github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || (github.event_name == 'push' && github.ref_type == 'tag') }}
       VCPKG_DEFAULT_BINARY_CACHE: ${{ github.workspace }}/out/vcpkg-binary-cache
       CACHE_PYTHON: ${{ matrix.os == 'windows' && 'python' || 'python3' }}
       CACHE_ONLY: ${{ (github.event_name == 'push' && github.ref_type == 'branch') || inputs.cache_only }}
       PACKAGE_NAME: apium_3d_viewer_${{ needs.validate.outputs.version }}_${{ matrix.os }}_${{ matrix.arch }}.${{ matrix.format }}
     steps:
-      - uses: actions/checkout@v4
-      - name: Restore prebuilt vcpkg ports
-        id: ports-cache
-        uses: actions/cache/restore@v4
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Identify the patched cadmpeg build
+        shell: bash
+        run: |
+          key="${{ hashFiles('cmake/cadmpeg.cmake', 'cmake/cadmpeg/**', 'CMakePresets.json') }}"
+          test -n "$key"
+          echo "CADMPEG_KEY=$key" >> "$GITHUB_ENV"
+      - name: Install ORAS
+        id: oras
+        continue-on-error: true
+        uses: oras-project/setup-oras@7aaaa39a92a58d993bf61fb110ec1fe52ce4b965 # v2.0.5
+        with:
+          version: '1.5.0'
+      - name: Test cache handling and local OCI transfers
+        if: matrix.os == 'linux' && matrix.arch == 'amd64'
+        run: python3 -m unittest discover -s tests -p test_ci_cache.py -v
+      - name: Restore native dependencies from GHCR
+        id: ghcr
+        if: steps.oras.outcome == 'success' && !inputs.rebuild_dependencies
+        continue-on-error: true
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: ${{ env.CACHE_PYTHON }} scripts/ci-cache.py restore
+      - name: Seed a missing GHCR snapshot from the previous Actions cache
+        if: steps.ghcr.outputs.ports != 'true' && !inputs.rebuild_dependencies
+        continue-on-error: true
+        uses: actions/cache/restore@v5
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-3-${{ matrix.runner }}-${{ matrix.triplet }}-${{ matrix.host_triplet }}-${{ hashFiles('vcpkg.json', 'CMakePresets.json', 'scripts/setup.cmake', 'scripts/cmake-tool.py', 'scripts/msvc.cmd', 'cmake/triplets/**', 'cmake/*.patch') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            vcpkg-3-${{ matrix.runner }}-${{ matrix.triplet }}-${{ matrix.host_triplet }}-${{ hashFiles('vcpkg.json', 'CMakePresets.json', 'scripts/setup.cmake', 'scripts/cmake-tool.py', 'scripts/msvc.cmd', 'cmake/triplets/**', 'cmake/*.patch') }}-
+          key: vcpkg-3-${{ env.CACHE_PLATFORM }}-seed
+          restore-keys: vcpkg-3-${{ env.CACHE_PLATFORM }}-
       - name: Prepare vcpkg binary cache
         run: ${{ env.CACHE_PYTHON }} -c "import os, pathlib; pathlib.Path(os.environ['VCPKG_DEFAULT_BINARY_CACHE']).mkdir(parents=True, exist_ok=True)"
-      - name: Count restored vcpkg packages
-        id: restored-ports
-        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
-        shell: bash
-        run: &count_vcpkg_packages |
-          "$CACHE_PYTHON" - <<'PY'
-          import os
-          from pathlib import Path
-
-          cache = Path(os.environ['VCPKG_DEFAULT_BINARY_CACHE'])
-          count = sum(1 for path in cache.rglob('*.zip') if path.is_file())
-          with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
-              print(f'count={count}', file=output)
-          PY
       - name: Install Linux build dependencies
         if: matrix.os == 'linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential git ninja-build curl zip unzip tar \
+          sudo apt-get -o Acquire::Retries=3 update
+          sudo apt-get -o Acquire::Retries=3 install -y build-essential git ninja-build curl zip unzip tar \
             pkg-config autoconf autoconf-archive automake libtool libltdl-dev python3 patchelf \
             libgl1-mesa-dev libegl1-mesa-dev libglu1-mesa-dev libx11-dev libsm-dev \
             libx11-xcb-dev libxext-dev libxfixes-dev libxrender-dev libxrandr-dev \
@@ -162,34 +189,55 @@ jobs:
         shell: bash
         run: python3 scripts/cmake-tool.py cmake -P scripts/setup.cmake
       - name: Configure on Windows
+        id: configure-windows
         if: matrix.os == 'windows'
         shell: cmd
-        run: call scripts\msvc.cmd python scripts\cmake-tool.py cmake --preset windows-release -DBUILD_TESTING=OFF -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DATADIR=share -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} -DVCPKG_INSTALL_OPTIONS=${{ matrix.arch == 'arm64' && '--allow-unsupported' || '' }}
+        env:
+          # vcpkg includes its CMake and PowerShell versions in every Windows
+          # package ABI. Use the versions from the pinned vcpkg checkout.
+          VCPKG_FORCE_DOWNLOADED_BINARIES: '1'
+        run: call scripts\msvc.cmd python scripts\cmake-tool.py cmake --preset windows-release -DAPIUM_CADMPEG_PREBUILT_DIR=${{ steps.ghcr.outputs.prebuilt }} -DBUILD_TESTING=OFF -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DATADIR=share -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }} -DVCPKG_INSTALL_OPTIONS=${{ matrix.arch == 'arm64' && '--allow-unsupported' || '' }}
       - name: Configure on macOS or Linux
+        id: configure-unix
         if: matrix.os != 'windows'
         shell: bash
         env:
           OSX_ARCH: ${{ matrix.osx_arch }}
         run: |
           set -euo pipefail
-          options=(-DBUILD_TESTING=OFF -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DATADIR=share
+          options=(-DAPIUM_CADMPEG_PREBUILT_DIR=${{ steps.ghcr.outputs.prebuilt }} -DBUILD_TESTING=OFF -DCMAKE_INSTALL_BINDIR=bin -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_DATADIR=share
             -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_HOST_TRIPLET=${{ matrix.host_triplet }})
           if [ "${{ matrix.arch }}" = arm64 ] && [ "${{ matrix.os }}" = linux ]; then options+=(-DVCPKG_INSTALL_OPTIONS=--allow-unsupported); fi
           if [ -n "$OSX_ARCH" ]; then options+=(-DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH"); fi
           python3 scripts/cmake-tool.py cmake --preset ${{ matrix.os }}-release "${options[@]}"
-      - name: Count available vcpkg packages after configuring
-        id: current-ports
-        if: always() && !cancelled() && steps.restored-ports.outcome == 'success'
-        shell: bash
-        run: *count_vcpkg_packages
-      - name: Save prebuilt vcpkg ports
+      - name: Keep partial packages for a retry after a configure failure
         if: >-
-          always() && !cancelled() && steps.current-ports.outcome == 'success' &&
-          fromJSON(steps.current-ports.outputs.count) > fromJSON(steps.restored-ports.outputs.count)
-        uses: actions/cache/save@v4
+          failure() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+          (steps.configure-windows.outcome == 'failure' || steps.configure-unix.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v5
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: ${{ steps.ports-cache.outputs.cache-primary-key }}
+          key: vcpkg-3-${{ env.CACHE_PLATFORM }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Publish new vcpkg archives to GHCR
+        if: env.CACHE_WRITER == 'true'
+        continue-on-error: ${{ env.CACHE_ONLY != 'true' }}
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: ${{ env.CACHE_PYTHON }} scripts/ci-cache.py save-ports
+      - name: Build patched cadmpeg on Windows
+        if: steps.ghcr.outputs.prebuilt == '' && matrix.os == 'windows'
+        shell: cmd
+        run: call scripts\msvc.cmd python scripts\cmake-tool.py cmake --build --preset windows-release --target apium-cadmpeg
+      - name: Build patched cadmpeg on macOS or Linux
+        if: steps.ghcr.outputs.prebuilt == '' && matrix.os != 'windows'
+        run: python3 scripts/cmake-tool.py cmake --build --preset ${{ env.BUILD_PRESET }} --target apium-cadmpeg
+      - name: Publish patched cadmpeg and license to GHCR
+        if: env.CACHE_WRITER == 'true' && steps.ghcr.outputs.prebuilt == ''
+        continue-on-error: ${{ env.CACHE_ONLY != 'true' }}
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: ${{ env.CACHE_PYTHON }} scripts/ci-cache.py save-cadmpeg
       - name: Build on Windows
         if: env.CACHE_ONLY != 'true' && matrix.os == 'windows'
         shell: cmd
@@ -218,7 +266,7 @@ jobs:
         run: ${{ matrix.os == 'windows' && 'python' || 'python3' }} scripts/package-viewer.py --from-build ${{ matrix.format }}
       - name: Upload the package
         if: env.CACHE_ONLY != 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: ${{ env.PACKAGE_NAME }}
           path: dist/${{ env.PACKAGE_NAME }}
@@ -236,10 +284,10 @@ jobs:
       RELEASE_TAG: ${{ github.ref_name }}
       RELEASE_VERSION: ${{ needs.validate.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: apium_3d_viewer_${{ env.RELEASE_VERSION }}_*
           path: release-assets
