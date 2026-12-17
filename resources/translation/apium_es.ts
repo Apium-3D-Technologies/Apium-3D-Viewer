@@ -4,6 +4,38 @@
 <context>
     <name>apium::ViewerWindow</name>
     <message>
+        <source>Show textures</source>
+        <translation>Mostrar texturas</translation>
+    </message>
+    <message>
+        <source>Studio lighting</source>
+        <translation>Iluminación de estudio</translation>
+    </message>
+    <message>
+        <source>Anti-aliasing (4× MSAA)</source>
+        <translation>Suavizado de bordes (4× MSAA)</translation>
+    </message>
+    <message>
+        <source>%1 · Both models</source>
+        <translation>%1 · Ambos modelos</translation>
+    </message>
+    <message>
+        <source>Automatic (both models)</source>
+        <translation>Automático (ambos modelos)</translation>
+    </message>
+    <message>
+        <source>Statistics unavailable</source>
+        <translation>Estadísticas no disponibles</translation>
+    </message>
+    <message>
+        <source>Could not upload %1 to graphics memory.</source>
+        <translation>No se pudo cargar %1 en la memoria gráfica.</translation>
+    </message>
+    <message>
+        <source>Incomplete CAD mesh. Only STEP export is available.</source>
+        <translation>Malla CAD incompleta. Solo se puede exportar a STEP.</translation>
+    </message>
+    <message>
         <source>The installer registered all supported model types. Choose your defaults in Windows Default apps.</source>
         <translation>El instalador ha registrado todos los tipos de modelo compatibles. Elija sus aplicaciones predeterminadas en la configuración de Windows.</translation>
     </message>

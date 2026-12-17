@@ -4,6 +4,38 @@
     <context>
         <name>apium::ViewerWindow</name>
     <message>
+        <source>Show textures</source>
+        <translation>टेक्सचर दिखाएँ</translation>
+    </message>
+    <message>
+        <source>Studio lighting</source>
+        <translation>स्टूडियो लाइटिंग</translation>
+    </message>
+    <message>
+        <source>Anti-aliasing (4× MSAA)</source>
+        <translation>एंटी-एलियासिंग (4× MSAA)</translation>
+    </message>
+    <message>
+        <source>%1 · Both models</source>
+        <translation>%1 · दोनों मॉडल</translation>
+    </message>
+    <message>
+        <source>Automatic (both models)</source>
+        <translation>स्वचालित (दोनों मॉडल)</translation>
+    </message>
+    <message>
+        <source>Statistics unavailable</source>
+        <translation>आँकड़े उपलब्ध नहीं हैं</translation>
+    </message>
+    <message>
+        <source>Could not upload %1 to graphics memory.</source>
+        <translation>%1 को ग्राफ़िक्स मेमोरी में लोड नहीं किया जा सका।</translation>
+    </message>
+    <message>
+        <source>Incomplete CAD mesh. Only STEP export is available.</source>
+        <translation>CAD मेश अधूरा है। केवल STEP निर्यात उपलब्ध है।</translation>
+    </message>
+    <message>
         <source>The installer registered all supported model types. Choose your defaults in Windows Default apps.</source>
         <translation>इंस्टॉलर ने सभी समर्थित मॉडल प्रकार पंजीकृत कर दिए हैं। Windows की सेटिंग में अपने डिफ़ॉल्ट ऐप चुनें।</translation>
     </message>

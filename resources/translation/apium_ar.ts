@@ -4,6 +4,38 @@
     <context>
         <name>apium::ViewerWindow</name>
     <message>
+        <source>Show textures</source>
+        <translation>عرض الأنسجة</translation>
+    </message>
+    <message>
+        <source>Studio lighting</source>
+        <translation>إضاءة الاستوديو</translation>
+    </message>
+    <message>
+        <source>Anti-aliasing (4× MSAA)</source>
+        <translation>تنعيم الحواف (4× MSAA)</translation>
+    </message>
+    <message>
+        <source>%1 · Both models</source>
+        <translation>%1 · كلا النموذجين</translation>
+    </message>
+    <message>
+        <source>Automatic (both models)</source>
+        <translation>تلقائي (كلا النموذجين)</translation>
+    </message>
+    <message>
+        <source>Statistics unavailable</source>
+        <translation>الإحصائيات غير متاحة</translation>
+    </message>
+    <message>
+        <source>Could not upload %1 to graphics memory.</source>
+        <translation>تعذر تحميل %1 إلى ذاكرة الرسومات.</translation>
+    </message>
+    <message>
+        <source>Incomplete CAD mesh. Only STEP export is available.</source>
+        <translation>شبكة CAD غير مكتملة. يتوفر التصدير بصيغة STEP فقط.</translation>
+    </message>
+    <message>
         <source>The installer registered all supported model types. Choose your defaults in Windows Default apps.</source>
         <translation>سجّل برنامج التثبيت جميع أنواع النماذج المدعومة. اختر تطبيقاتك الافتراضية من إعدادات Windows.</translation>
     </message>

@@ -4,6 +4,38 @@
 <context>
     <name>apium::ViewerWindow</name>
     <message>
+        <source>Show textures</source>
+        <translation>显示纹理</translation>
+    </message>
+    <message>
+        <source>Studio lighting</source>
+        <translation>摄影棚照明</translation>
+    </message>
+    <message>
+        <source>Anti-aliasing (4× MSAA)</source>
+        <translation>抗锯齿 (4× MSAA)</translation>
+    </message>
+    <message>
+        <source>%1 · Both models</source>
+        <translation>%1 · 两个模型</translation>
+    </message>
+    <message>
+        <source>Automatic (both models)</source>
+        <translation>自动（两个模型）</translation>
+    </message>
+    <message>
+        <source>Statistics unavailable</source>
+        <translation>统计数据不可用</translation>
+    </message>
+    <message>
+        <source>Could not upload %1 to graphics memory.</source>
+        <translation>无法将 %1 加载到显存。</translation>
+    </message>
+    <message>
+        <source>Incomplete CAD mesh. Only STEP export is available.</source>
+        <translation>CAD 网格不完整。仅可导出为 STEP 格式。</translation>
+    </message>
+    <message>
         <source>The installer registered all supported model types. Choose your defaults in Windows Default apps.</source>
         <translation>安装程序已注册所有受支持的模型类型。请在 Windows 默认应用设置中选择默认应用。</translation>
     </message>
