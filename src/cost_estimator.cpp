@@ -184,6 +184,12 @@ std::optional<PrintGeometry> analyzePrintGeometry(const Scene &scene, const Inst
             }
             signedVolume += dotCross(point[0] - origin, point[1] - origin, point[2] - origin) / 6;
         }
+        if (!scene.isCad) {
+            if (const auto volume = meshSolidVolume(mesh, cancel))
+                signedVolume = std::copysign(*volume * std::abs(instance.transform.determinant()), signedVolume);
+            if (blocked(cancel))
+                return {};
+        }
         if (signedVolume == 0 || !std::isfinite(signedVolume))
             continue;
         bounds.add(bodyBounds.low);

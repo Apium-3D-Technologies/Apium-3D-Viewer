@@ -1095,7 +1095,7 @@ CadAssembly cadAssembly(const occ::handle<XCAFDoc_ShapeTool> &shapes,
 }
 
 template<class Geometry>
-TopoDS_Shape visibleShape(const Geometry &cad, const InstanceMask *visibility)
+TopoDS_Shape visibleShape(const Geometry &cad, const InstanceMask *visibility, const Cancel &cancel = {})
 {
     if (!visibility || (visibility->size() == cad.occurrences.size()
         && std::ranges::all_of(*visibility, [](auto shown) { return shown != 0; })))
@@ -1103,15 +1103,17 @@ TopoDS_Shape visibleShape(const Geometry &cad, const InstanceMask *visibility)
     TopoDS_Compound shape;
     BRep_Builder builder;
     builder.MakeCompound(shape);
-    for (std::size_t i = 0; i < cad.occurrences.size(); ++i)
+    for (std::size_t i = 0; i < cad.occurrences.size() && (!cancel || !*cancel); ++i)
         if (visibleInstance(visibility, i))
             builder.Add(shape, cad.occurrences[i]);
     return shape;
 }
 
-std::shared_ptr<CadStatisticsGeometry> statisticsGeometry(CadGeometry &cad)
+std::shared_ptr<CadStatisticsGeometry> statisticsGeometry(CadGeometry &cad, const Cancel &cancel)
 {
     const std::lock_guard guard(cad.statisticsMutex);
+    if (cancel && *cancel)
+        return {};
     if (!cad.statistics) {
         // Statistics must not hold up tessellation or mutate its triangulations.
         // Create this snapshot after publishing the first preview, off the UI thread.
@@ -1119,8 +1121,12 @@ std::shared_ptr<CadStatisticsGeometry> statisticsGeometry(CadGeometry &cad)
         BRepBuilderAPI_Copy copy(cad.shape, true, true);
         auto geometry = std::make_shared<CadStatisticsGeometry>();
         geometry->shape = TopoDS::Compound(copy.Shape());
-        for (const auto &occurrence : cad.occurrences)
+        geometry->occurrences.reserve(cad.occurrences.size());
+        for (const auto &occurrence : cad.occurrences) {
+            if (cancel && *cancel)
+                return {};
             geometry->occurrences.push_back(copy.ModifiedShape(occurrence));
+        }
         cad.statistics = std::move(geometry);
     }
     return cad.statistics;
@@ -1131,11 +1137,11 @@ Bnd_Box exactBounds(const TopoDS_Shape &shape, const Cancel &cancel)
     // The tight bounds of trimmed spline faces are expensive. Each face can be
     // bounded independently; retain analytic precision while sharing the work.
     std::vector<TopoDS_Shape> elements;
-    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More(); it.Next())
+    for (TopExp_Explorer it(shape, TopAbs_FACE); it.More() && (!cancel || !*cancel); it.Next())
         elements.push_back(it.Current());
-    for (TopExp_Explorer it(shape, TopAbs_EDGE, TopAbs_FACE); it.More(); it.Next())
+    for (TopExp_Explorer it(shape, TopAbs_EDGE, TopAbs_FACE); it.More() && (!cancel || !*cancel); it.Next())
         elements.push_back(it.Current());
-    for (TopExp_Explorer it(shape, TopAbs_VERTEX, TopAbs_EDGE); it.More(); it.Next())
+    for (TopExp_Explorer it(shape, TopAbs_VERTEX, TopAbs_EDGE); it.More() && (!cancel || !*cancel); it.Next())
         elements.push_back(it.Current());
     Bnd_Box box;
     const int threads = elements.size() < 32 ? 1 : std::clamp(QThread::idealThreadCount() / 4, 1, 4);
@@ -1322,7 +1328,8 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
                     try {
                         if (*cancel)
                             return;
-                        statisticsGeometry(*assembly.geometry);
+                        if (!statisticsGeometry(*assembly.geometry, cancel))
+                            return;
                         const auto fine = tessellate(assembly, shapes, colors, importMs, false, cancel);
                         if (!*cancel)
                             publish({fine && fine->triangles ? fine : initial});
@@ -1390,9 +1397,13 @@ bool writeCadStep(const Scene &scene, std::ostream &stream)
 Statistics statistics(const Scene &scene, const InstanceMask *visibility, const Cancel &cancel)
 {
     if (!scene.cad)
-        return meshStatistics(scene, visibility);
+        return meshStatistics(scene, visibility, cancel);
     try {
-        const auto geometry = statisticsGeometry(*scene.cad);
+        if (cancel && *cancel)
+            return {};
+        const auto geometry = statisticsGeometry(*scene.cad, cancel);
+        if (!geometry)
+            return {};
         const std::lock_guard guard(geometry->mutex);
         const bool all = !visibility || (visibility->size() == geometry->occurrences.size()
             && std::ranges::all_of(*visibility, [](auto shown) { return shown != 0; }));
@@ -1402,8 +1413,9 @@ Statistics statistics(const Scene &scene, const InstanceMask *visibility, const 
             return geometry->last->second;
         if (cancel && *cancel)
             return {};
-        const auto shape = visibleShape(*geometry, visibility);
-        GProp_GProps surface, volume;
+        const auto shape = visibleShape(*geometry, visibility, cancel);
+        double area = 0, volume = 0;
+        CadStatistics counts;
         // All three operations read an immutable analytic snapshot. Run them
         // independently, with low priority so imports and rendering take precedence.
         std::mutex failureMutex;
@@ -1420,19 +1432,34 @@ Statistics statistics(const Scene &scene, const InstanceMask *visibility, const 
         QThreadPool propertiesWorkers;
         propertiesWorkers.setMaxThreadCount(2);
         propertiesWorkers.setThreadPriority(QThread::LowPriority);
-        propertiesWorkers.start([&] { compute([&] { BRepGProp::SurfaceProperties(shape, surface); }); });
-        propertiesWorkers.start([&] { compute([&] { BRepGProp::VolumeProperties(shape, volume, true); }); });
+        // OCCT property calls have no cancellation callback. Limit each call
+        // to one face or solid, preserving inner shells of hollow solids.
+        propertiesWorkers.start([&] {
+            compute([&] {
+                for (TopExp_Explorer it(shape, TopAbs_FACE); it.More() && (!cancel || !*cancel); it.Next()) {
+                    GProp_GProps properties;
+                    BRepGProp::SurfaceProperties(it.Current(), properties);
+                    area += properties.Mass();
+                    ++counts.faces;
+                }
+            });
+        });
+        propertiesWorkers.start([&] {
+            compute([&] {
+                for (TopExp_Explorer it(shape, TopAbs_SOLID); it.More() && (!cancel || !*cancel); it.Next()) {
+                    GProp_GProps properties;
+                    BRepGProp::VolumeProperties(it.Current(), properties, true);
+                    volume += std::abs(properties.Mass());
+                    ++counts.solids;
+                }
+            });
+        });
         const auto box = exactBounds(shape, cancel);
         propertiesWorkers.waitForDone();
         if (failure)
             std::rethrow_exception(failure);
         if (cancel && *cancel)
             return {};
-        CadStatistics counts;
-        for (TopExp_Explorer solids(shape, TopAbs_SOLID); solids.More(); solids.Next())
-            ++counts.solids;
-        for (TopExp_Explorer faces(shape, TopAbs_FACE); faces.More(); faces.Next())
-            ++counts.faces;
         const bool hasFreeFaces = TopExp_Explorer(shape, TopAbs_FACE, TopAbs_SOLID).More();
         Bounds bounds;
         if (!box.IsVoid() && !box.IsOpen()) {
@@ -1442,9 +1469,9 @@ Statistics statistics(const Scene &scene, const InstanceMask *visibility, const 
             bounds.add(QVector3D(float(x1), float(y1), float(z1)));
         }
         Statistics result;
-        result.area = surface.Mass();
+        result.area = area;
         if (counts.solids && !hasFreeFaces)
-            result.volume = std::abs(volume.Mass());
+            result.volume = volume;
         result.bounds = bounds;
         result.cad = counts;
         if (all)
@@ -1453,7 +1480,7 @@ Statistics statistics(const Scene &scene, const InstanceMask *visibility, const 
             geometry->last = std::pair{*visibility, result};
         return result;
     } catch (...) {
-        return meshStatistics(scene, visibility);
+        return meshStatistics(scene, visibility, cancel);
     }
 }
 

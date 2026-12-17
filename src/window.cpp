@@ -679,7 +679,7 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
     }
     view_->setScene(side, doc.scene, !replacing);
     if (!replacing && doc.basePlane) {
-        doc.cutRange = planeRange(*doc.scene, *doc.basePlane).value_or(std::pair{0.0f, 0.0f});
+        doc.cutRange = planeRange(*doc.scene, *doc.basePlane, doc.visibility.get()).value_or(std::pair{0.0f, 0.0f});
         updateCut(side);
     }
     // Both tessellations share the same analytic CAD geometry and visibility.
@@ -807,7 +807,7 @@ void ViewerWindow::setCutPlane(int side, Plane plane)
     doc.flipped = false;
     doc.sectionPicking = false;
     doc.basePlane = plane;
-    doc.cutRange = planeRange(*doc.scene, plane).value_or(std::pair{0.0f, 0.0f});
+    doc.cutRange = planeRange(*doc.scene, plane, doc.visibility.get()).value_or(std::pair{0.0f, 0.0f});
     doc.cutPosition = 0.5f;
     updateCut(side);
 }

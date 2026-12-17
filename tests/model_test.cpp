@@ -93,6 +93,16 @@ void geometryTests()
     const auto scene = square();
     const auto stats = meshStatistics(scene);
     check(close(stats.area, 1), "square area");
+    const auto cancelRender = std::make_shared<std::atomic_bool>(false);
+    check(wireIndices(scene.meshes.front(), cancelRender).size() == 10,
+          "wireframe contains four sides and only one diagonal");
+    *cancelRender = true;
+    check(wireIndices(scene.meshes.front(), cancelRender).empty(), "cancel wireframe preparation");
+    QMatrix4x4 projection;
+    projection.translate(0.8f, 0, 0);
+    check(intersectsFrustum(scene.bounds, projection), "partial intersection keeps the instance");
+    projection.translate(2, 0, 0);
+    check(!intersectsFrustum(scene.bounds, projection), "cull a fully off-screen instance");
     check(!stats.volume, "open mesh must have no volume");
     check(stats.mesh.meshes == 1 && stats.mesh.triangles == 2 && stats.mesh.openMeshes == 1
           && stats.mesh.boundaryEdges == 4 && stats.mesh.meshesWithErrors == 0, "welded open mesh diagnostics");
@@ -111,6 +121,7 @@ void geometryTests()
           && diagnostics.meshesWithErrors == 1, "mesh diagnostics identify non-manifold and degenerate triangles");
     auto reversed = scene;
     std::swap(reversed.meshes[0].triangles[4], reversed.meshes[0].triangles[5]);
+    finalize(reversed);
     check(meshStatistics(reversed).mesh.windingErrors == 1, "mesh diagnostics identify wrong winding");
     const auto picked = pickFace(scene, {0.75f,0.25f,1}, {0,0,-1}, {});
     check(picked && picked->triangles.size() == 2 && picked->outline.size() == 8,

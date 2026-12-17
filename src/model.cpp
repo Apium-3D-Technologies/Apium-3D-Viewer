@@ -8,12 +8,22 @@
 #include <map>
 #include <mutex>
 #include <numeric>
+#include <numbers>
 #include <unordered_map>
 #include <unordered_set>
 
 namespace apium {
 
+struct MeshTopology {
+    std::uint64_t boundary = 0, nonManifold = 0, winding = 0, degenerate = 0;
+    bool hasErrors() const { return nonManifold || winding || degenerate; }
+    std::optional<double> volume;
+};
+
 struct MeshAnalysis {
+    std::once_flag weldOnce;
+    std::mutex statisticsMutex;
+    std::optional<MeshTopology> statistics;
     struct Node {
         Bounds bounds;
         Index first, end, right = 0;
@@ -159,10 +169,13 @@ QString inferUnit(const Scene &scene)
     return best >= 2 && best - runnerUp >= 1.5 ? result : QString{};
 }
 
-std::optional<std::pair<float, float>> planeRange(const Scene &scene, const Plane &plane)
+std::optional<std::pair<float, float>> planeRange(const Scene &scene, const Plane &plane, const InstanceMask *visibility)
 {
     float low = std::numeric_limits<float>::infinity(), high = -low;
-    for (const auto &instance : scene.instances) {
+    for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        if (!visibleInstance(visibility, i))
+            continue;
+        const auto &instance = scene.instances[i];
         const auto &mesh = scene.meshes[instance.mesh];
         for (const auto index : mesh.triangles) {
             const float distance = plane.distance(instance.transform.map(mesh.vertices[index].point()));
@@ -179,6 +192,7 @@ void finalize(Scene &scene)
 {
     for (auto &mesh : scene.meshes) {
         mesh.analysis = std::make_shared<MeshAnalysis>();
+        mesh.bounds = {};
         for (const auto &vertex : mesh.vertices)
             mesh.bounds.add(vertex.point());
     }
@@ -216,16 +230,40 @@ Edge edge(Index a, Index b)
     return (Edge(std::min(a, b)) << 32) | std::max(a, b);
 }
 
-std::vector<Index> weld(const Mesh &mesh)
+// Mesh data is immutable after finalize(). Publish the index only once complete,
+// even if a background statistics job is cancelled during the first build.
+struct AnalysisCancelled {};
+void checkCancel(const Cancel &cancel)
 {
-    std::map<std::array<float, 3>, Index> ids;
-    std::vector<Index> result;
-    result.reserve(mesh.vertices.size());
-    for (const auto &vertex : mesh.vertices) {
-        auto at = ids.try_emplace({vertex.x, vertex.y, vertex.z}, Index(ids.size())).first;
-        result.push_back(at->second);
-    }
-    return result;
+    if (cancel && cancel->load(std::memory_order_relaxed))
+        throw AnalysisCancelled{};
+}
+
+void weld(const Mesh &mesh, const Cancel &cancel = {})
+{
+    auto &analysis = *mesh.analysis;
+    std::call_once(analysis.weldOnce, [&] {
+        constexpr Index empty = std::numeric_limits<Index>::max();
+        const auto size = std::bit_ceil(mesh.vertices.size() * 2 + 1);
+        std::vector<Index> table(size, empty), ids;
+        ids.reserve(mesh.vertices.size());
+        const auto bits = [](float x) { return x == 0 ? 0u : std::bit_cast<unsigned>(x); };
+        for (Index i = 0; i < mesh.vertices.size(); ++i) {
+            if (i % 4096 == 0)
+                checkCancel(cancel);
+            const auto &v = mesh.vertices[i];
+            auto hash = bits(v.x) * 73856093u ^ bits(v.y) * 19349663u ^ bits(v.z) * 83492791u;
+            hash ^= hash >> 16;
+            hash *= 0x7feb352du;
+            auto at = (hash ^ (hash >> 15)) & (size - 1);
+            while (table[at] != empty && mesh.vertices[table[at]].point() != v.point())
+                at = (at + 1) & (size - 1);
+            if (table[at] == empty)
+                table[at] = i;
+            ids.push_back(table[at]);
+        }
+        analysis.welded = std::move(ids);
+    });
 }
 
 std::array<QVector3D, 3> triangle(const Mesh &mesh, std::size_t at)
@@ -319,7 +357,7 @@ void buildSpatialIndex(const Mesh &mesh, MeshAnalysis &analysis)
 
 void buildAdjacency(const Mesh &mesh, MeshAnalysis &analysis)
 {
-    analysis.welded = weld(mesh);
+    weld(mesh);
     analysis.edges.reserve(mesh.triangles.size());
     for (std::size_t j = 0; j < mesh.triangles.size(); j += 3)
         for (int k = 0; k < 3; ++k)
@@ -375,17 +413,230 @@ bool detail::printRayHits(const Mesh &mesh, const QMatrix4x4 &inverse,
     return index.nodes.empty() || search(search, 0);
 }
 
-Statistics meshStatistics(const Scene &scene, const InstanceMask *visibility)
+namespace {
+double determinant(QVector3D a, QVector3D b, QVector3D c)
 {
+    return a.x() * (double(b.y()) * c.z() - double(b.z()) * c.y())
+         + a.y() * (double(b.z()) * c.x() - double(b.x()) * c.z())
+         + a.z() * (double(b.x()) * c.y() - double(b.y()) * c.x());
+}
+
+struct Shell {
+    Bounds bounds;
+    double volume = 0;
+    Index first = 0;
+};
+
+// A closed shell subtends +/-4 pi at an interior point and zero outside.
+// Only nested bounding boxes need this test. Solid angles avoid edge/vertex ray ties.
+bool insideShell(const Mesh &mesh, const Shell &shell, const std::vector<Index> &next,
+                 QVector3D point, const Cancel &cancel)
+{
+    double angle = 0;
+    for (auto i = shell.first; i != 0; i = next[i - 1]) {
+        checkCancel(cancel);
+        auto [a, b, c] = triangle(mesh, 3 * (i - 1));
+        a -= point;
+        b -= point;
+        c -= point;
+        const double x = a.length(), y = b.length(), z = c.length();
+        angle += std::atan2(determinant(a, b, c), x*y*z + x*QVector3D::dotProduct(b, c)
+            + y*QVector3D::dotProduct(c, a) + z*QVector3D::dotProduct(a, b));
+    }
+    return std::abs(angle) > std::numbers::pi;
+}
+
+double shellVolume(const Mesh &mesh, std::vector<Index> &parents, const Cancel &cancel)
+{
+    std::vector<Shell> shells;
+    std::unordered_map<Index, Index> ids;
+    // Reuse the flattened component table for one-based linked triangle lists.
+    for (Index i = 0; i < parents.size(); ++i) {
+        if (i % 1024 == 0)
+            checkCancel(cancel);
+        const auto [it, added] = ids.try_emplace(parents[i], Index(shells.size()));
+        if (added)
+            shells.emplace_back();
+        auto &shell = shells[it->second];
+        parents[i] = std::exchange(shell.first, i + 1);
+        const auto [a, b, c] = triangle(mesh, 3 * i);
+        const auto origin = mesh.vertices[mesh.triangles[3 * it->first]].point();
+        shell.volume += determinant(a - origin, b - origin, c - origin) / 6;
+        shell.bounds.add(a);
+        shell.bounds.add(b);
+        shell.bounds.add(c);
+    }
+
+    std::ranges::sort(shells, [&](const Shell &a, const Shell &b) {
+        checkCancel(cancel);
+        return a.bounds.low.x() < b.bounds.low.x();
+    });
+    for (auto &shell : shells)
+        shell.volume = std::abs(shell.volume);
+    double sum = 0;
+    for (std::size_t i = 0; i < shells.size(); ++i) {
+        checkCancel(cancel);
+        const auto &outer = shells[i];
+        sum += outer.volume;
+        const auto &box = outer.bounds;
+        for (std::size_t j = i + 1; j < shells.size() && shells[j].bounds.low.x() < box.high.x(); ++j) {
+            checkCancel(cancel);
+            auto &inner = shells[j];
+            const auto &b = inner.bounds;
+            if (b.low.x() <= box.low.x() || b.low.y() <= box.low.y() || b.low.z() <= box.low.z()
+                || b.high.x() >= box.high.x() || b.high.y() >= box.high.y() || b.high.z() >= box.high.z())
+                continue;
+            const auto sample = mesh.vertices[mesh.triangles[3 * (inner.first - 1)]].point();
+            if (insideShell(mesh, outer, parents, sample, cancel))
+                inner.volume = -inner.volume;
+        }
+    }
+    return sum;
+}
+
+MeshTopology analyzeTopology(const Mesh &mesh, const Cancel &cancel)
+{
+    auto &cache = *mesh.analysis;
+    const std::lock_guard lock(cache.statisticsMutex);
+    checkCancel(cancel);
+    if (cache.statistics)
+        return *cache.statistics;
+    weld(mesh, cancel);
+    const auto &ids = cache.welded;
+    const auto &indices = mesh.triangles;
+    MeshTopology result;
+    std::vector<Index> parents(indices.size() / 3);
+    std::iota(parents.begin(), parents.end(), Index{});
+    const auto root = [&](Index i) {
+        while (parents[i] != i) {
+            parents[i] = parents[parents[i]];
+            i = parents[i];
+        }
+        return i;
+    };
+
+    // Store a reference to the first directed edge, not copies of its endpoints.
+    // Allocate for the worst case (all triangles disconnected).
+    enum class State : unsigned char { Empty, Single, Paired, Reversed, Multiple };
+    const auto capacity = std::bit_ceil(indices.size() + indices.size() / 4 + 1);
+    std::vector<Index> first(capacity);
+    std::vector<State> states(capacity);
+    const auto from = [&](Index i) { return ids[indices[i]]; };
+    const auto to = [&](Index i) { return from(i % 3 == 2 ? i - 2 : i + 1); };
+    for (Index i = 0; i < indices.size(); i += 3) {
+        if (i % 3072 == 0)
+            checkCancel(cancel);
+        const auto [p, q, r] = triangle(mesh, i);
+        if (QVector3D::crossProduct(q - p, r - p).isNull()) {
+            ++result.degenerate;
+            continue;
+        }
+        for (Index j = i; j < i + 3; ++j) {
+            const Index a = from(j), b = to(j);
+            const auto key = edge(a, b);
+            const auto hash = (key ^ (key >> 31)) * 0x9e3779b97f4a7c15ULL;
+            auto at = (hash ^ (hash >> 32)) & (capacity - 1);
+            while (states[at] != State::Empty && edge(from(first[at]), to(first[at])) != key)
+                at = (at + 1) & (capacity - 1);
+            auto &state = states[at];
+            if (state == State::Empty) {
+                first[at] = j;
+                state = State::Single;
+                ++result.boundary;
+            } else if (state == State::Single) {
+                --result.boundary;
+                const bool reversed = from(first[at]) == a;
+                result.winding += reversed;
+                state = reversed ? State::Reversed : State::Paired;
+                const auto x = root(first[at] / 3), y = root(i / 3);
+                parents[std::max(x, y)] = std::min(x, y);
+            } else if (state != State::Multiple) {
+                result.winding -= state == State::Reversed;
+                ++result.nonManifold;
+                state = State::Multiple;
+            }
+        }
+    }
+    if (!result.boundary && !result.hasErrors()) {
+        for (Index i = 0; i < parents.size(); ++i) {
+            if (i % 4096 == 0)
+                checkCancel(cancel);
+            parents[i] = root(i);
+        }
+        result.volume = shellVolume(mesh, parents, cancel);
+    }
+    cache.statistics = result;
+    return result;
+}
+}
+
+bool intersectsFrustum(const Bounds &bounds, const QMatrix4x4 &clip)
+{
+    if (!bounds.valid)
+        return false;
+    // The viewer uses orthographic projection. Project the box's half-extents
+    // onto the clip axes, before the backend-specific depth/Y correction.
+    const auto center = clip.map(bounds.center());
+    const auto extent = (bounds.high - bounds.low) * 0.5f;
+    for (int row = 0; row < 3; ++row) {
+        const float reach = std::abs(clip(row, 0)) * extent.x() + std::abs(clip(row, 1)) * extent.y()
+            + std::abs(clip(row, 2)) * extent.z();
+        if (std::abs(center[row]) > 1.00001f + reach)
+            return false;
+    }
+    return true;
+}
+
+std::vector<Index> wireIndices(const Mesh &mesh, const Cancel &cancel)
+try {
+    checkCancel(cancel);
+    weld(mesh, cancel);
+    const auto &ids = mesh.analysis->welded;
+    const auto &indices = mesh.triangles;
+    const auto capacity = std::bit_ceil(indices.size() + indices.size() / 4 + 1);
+    std::vector<Edge> table(capacity);
+    std::vector<Index> lines;
+    lines.reserve(indices.size());
+    for (std::size_t i = 0; i < indices.size(); ++i) {
+        if (i % 4096 == 0)
+            checkCancel(cancel);
+        const auto a = ids[indices[i]], b = ids[indices[i % 3 == 2 ? i - 2 : i + 1]];
+        if (a == b)
+            continue;
+        const auto key = edge(a, b);
+        const auto hash = (key ^ (key >> 31)) * 0x9e3779b97f4a7c15ULL;
+        auto at = (hash ^ (hash >> 32)) & (capacity - 1);
+        while (table[at] && table[at] != key)
+            at = (at + 1) & (capacity - 1);
+        if (!table[at]) {
+            table[at] = key;
+            lines.push_back(a);
+            lines.push_back(b);
+        }
+    }
+    return lines;
+} catch (const AnalysisCancelled &) {
+    return {};
+}
+
+std::optional<double> meshSolidVolume(const Mesh &mesh, const Cancel &cancel)
+{
+    try {
+        return analyzeTopology(mesh, cancel).volume;
+    } catch (const AnalysisCancelled &) {
+        return {};
+    }
+}
+
+Statistics meshStatistics(const Scene &scene, const InstanceMask *visibility, const Cancel &cancel)
+try {
+    checkCancel(cancel);
     Statistics result;
     bool closed = true;
     double volume = 0;
-    struct Topology {
-        std::uint64_t boundary = 0, nonManifold = 0, winding = 0, degenerate = 0;
-        bool hasErrors() const { return nonManifold || winding || degenerate; }
-    };
-    std::vector<std::optional<Topology>> topologies(scene.meshes.size());
+    std::vector<bool> counted(scene.meshes.size());
     for (std::size_t i = 0; i < scene.instances.size(); ++i) {
+        checkCancel(cancel);
         if (!visibleInstance(visibility, i))
             continue;
         const auto &instance = scene.instances[i];
@@ -393,63 +644,38 @@ Statistics meshStatistics(const Scene &scene, const InstanceMask *visibility)
         if (mesh.triangles.empty())
             continue;
         auto &counts = result.mesh;
-        auto &topology = topologies[instance.mesh];
-        if (!topology) {
-            ++counts.uniqueMeshes;
-            topology.emplace();
-            struct Incidence { int count = 0; int balance = 0; };
-            std::unordered_map<Edge, Incidence> edges;
-            const auto ids = weld(mesh);
-            for (std::size_t at = 0; at < mesh.triangles.size(); at += 3) {
-                const auto p = triangle(mesh, at);
-                const auto cross = QVector3D::crossProduct(p[1] - p[0], p[2] - p[0]);
-                if (cross.isNull()) {
-                    ++topology->degenerate;
-                    continue;
-                }
-                for (int j = 0; j < 3; ++j) {
-                    const Index a = ids[mesh.triangles[at + j]];
-                    const Index b = ids[mesh.triangles[at + (j + 1) % 3]];
-                    auto &entry = edges[edge(a, b)];
-                    ++entry.count;
-                    entry.balance += a < b ? 1 : -1;
-                }
-            }
-            for (const auto &[key, incidence] : edges) {
-                topology->boundary += incidence.count == 1;
-                topology->nonManifold += incidence.count > 2;
-                topology->winding += incidence.count == 2 && incidence.balance != 0;
-            }
-        }
+        const auto topology = analyzeTopology(mesh, cancel);
+        counts.uniqueMeshes += !counted[instance.mesh];
+        counted[instance.mesh] = true;
         ++counts.meshes;
         counts.vertices += mesh.vertices.size();
         counts.triangles += mesh.triangles.size() / 3;
-        counts.openMeshes += topology->boundary != 0;
-        counts.meshesWithErrors += topology->hasErrors();
-        counts.boundaryEdges += topology->boundary;
-        counts.nonManifoldEdges += topology->nonManifold;
-        counts.windingErrors += topology->winding;
-        counts.degenerateTriangles += topology->degenerate;
-        const bool watertight = !topology->boundary && !topology->hasErrors();
-        closed &= watertight;
-        const auto origin = instance.transform.map(mesh.bounds.center());
-        double partVolume = 0;
-        for (std::size_t i = 0; i < mesh.triangles.size(); i += 3) {
-            auto p = triangle(mesh, i);
+        counts.openMeshes += topology.boundary != 0;
+        counts.meshesWithErrors += topology.hasErrors();
+        counts.boundaryEdges += topology.boundary;
+        counts.nonManifoldEdges += topology.nonManifold;
+        counts.windingErrors += topology.winding;
+        counts.degenerateTriangles += topology.degenerate;
+        if (topology.volume)
+            volume += *topology.volume * std::abs(instance.transform.determinant());
+        else
+            closed = false;
+        for (std::size_t j = 0; j < mesh.triangles.size(); j += 3) {
+            if (j % 3072 == 0)
+                checkCancel(cancel);
+            auto p = triangle(mesh, j);
             for (auto &point : p) {
-                const auto world = instance.transform.map(point);
-                result.bounds.add(world);
-                point = world - origin;
+                point = instance.transform.map(point);
+                result.bounds.add(point);
             }
             result.area += 0.5 * QVector3D::crossProduct(p[1] - p[0], p[2] - p[0]).length();
-            if (watertight)
-                partVolume += QVector3D::dotProduct(p[0], QVector3D::crossProduct(p[1], p[2])) / 6.0;
         }
-        volume += std::abs(partVolume);
     }
     if (closed && result.mesh.meshes)
         result.volume = volume;
     return result;
+} catch (const AnalysisCancelled &) {
+    return {};
 }
 
 std::optional<SurfaceHit> pickSurface(const Scene &scene, QVector3D start, QVector3D ray,

@@ -92,6 +92,9 @@ struct LoadResult {
 };
 
 using Cancel = std::shared_ptr<std::atomic_bool>;
+// Display-only indices. Picking, measurements and export always use the source.
+std::vector<Index> wireIndices(const Mesh &mesh, const Cancel &cancel);
+bool intersectsFrustum(const Bounds &bounds, const QMatrix4x4 &clip);
 using LoadCallback = std::function<void(LoadResult)>;
 // Normalized progress to the first displayable scene. May run on importer threads.
 using LoadProgress = std::function<void(double)>;
@@ -121,10 +124,11 @@ struct Statistics {
     MeshStatistics mesh;
     std::optional<CadStatistics> cad;
 };
-Statistics meshStatistics(const Scene &scene, const InstanceMask *visibility = nullptr);
+Statistics meshStatistics(const Scene &scene, const InstanceMask *visibility = nullptr, const Cancel &cancel = {});
+std::optional<double> meshSolidVolume(const Mesh &mesh, const Cancel &cancel);
 Statistics statistics(const Scene &scene, const InstanceMask *visibility = nullptr, const Cancel &cancel = {});
 Bounds visibleBounds(const Scene &scene, const InstanceMask *visibility);
-std::optional<std::pair<float, float>> planeRange(const Scene &scene, const Plane &plane);
+std::optional<std::pair<float, float>> planeRange(const Scene &scene, const Plane &plane, const InstanceMask *visibility = nullptr);
 
 struct FaceSelection {
     Plane plane;
