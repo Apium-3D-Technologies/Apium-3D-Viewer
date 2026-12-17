@@ -225,7 +225,13 @@ def main():
         if "exe" in formats:
             portable_exe(preset, staging, filenames["exe"], tools["exe"], version)
         if "msi" in formats:
-            cmake_tool("cpack", "--preset", preset, "-B", staging, "-D", f"CPACK_PACKAGE_FILE_NAME={stem}")
+            try:
+                cmake_tool("cpack", "--preset", preset, "-B", staging, "-D", f"CPACK_PACKAGE_FILE_NAME={stem}")
+            except subprocess.CalledProcessError:
+                # CPack only prints the path. TemporaryDirectory removes it on exit.
+                for log in staging.glob("_CPack_Packages/*/WIX/wix.log"):
+                    print(log.read_text(encoding="utf-8", errors="replace"), file=sys.stderr)
+                raise
         if "appimage" in formats:
             appimage(preset, staging, filenames["appimage"], tools["appimage"])
         if "snap" in formats:
