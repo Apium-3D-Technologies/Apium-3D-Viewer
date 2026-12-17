@@ -1,7 +1,10 @@
 #include "model.hpp"
+#include "cost_estimator.hpp"
 #include "export.hpp"
 
 #include <QCoreApplication>
+#include <QBuffer>
+#include <zip.h>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QtEndian>
@@ -506,6 +509,28 @@ void importerTests()
 {
     QTemporaryDir files;
     check(files.isValid(), "fixture directory");
+    for (const auto face : {"f 1 2 3 4\n", "f 4 3 2 1\n"}) {
+        const auto quad = read(files.filePath(QStringLiteral("translated.obj")),
+            QByteArray("v 10000 10000 0\nv 10001 10000 0\nv 10001 10001 0\nv 10000 10001 0\n") + face
+            + "v 10000 10000 2\nv 10001 10000 2\nv 10000 10001 2\nf 5 6 7\n");
+        check(quad.scene && quad.scene->triangles == 3 && close(meshStatistics(*quad.scene).area, 1.5),
+              "translation and winding preserve OBJ polygons alongside triangles");
+    }
+    const auto shells = read(files.filePath(QStringLiteral("shells.obj")),
+        "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 1\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"
+        "v 3 0 0\nv 4 0 0\nv 3 1 0\nv 3 0 1\nf 5 6 7\nf 5 8 6\nf 5 7 8\nf 6 8 7\n");
+    check(shells.scene && close(statistics(*shells.scene).volume.value_or(0), 1.0 / 3),
+          "separate shells of opposite winding both contribute volume");
+    const auto token = std::make_shared<std::atomic_bool>(true);
+    check(!statistics(*shells.scene, nullptr, token).bounds.valid, "cancel mesh statistics even on a cache hit");
+    *token = false;
+    check(analyzePrintGeometry(*shells.scene, nullptr, 1, 1.0 / 3, token).has_value(),
+          "opposite shell winding does not cancel print volume");
+    const auto hollow = read(files.filePath(QStringLiteral("hollow.obj")),
+        "v 0 0 0\nv 6 0 0\nv 0 6 0\nv 0 0 6\nf 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n"
+        "v 1 1 1\nv 2 1 1\nv 1 2 1\nv 1 1 2\nf 5 6 7\nf 5 8 6\nf 5 7 8\nf 6 8 7\n");
+    check(hollow.scene && close(statistics(*hollow.scene).volume.value_or(0), 36 - 1.0 / 6),
+          "a nested shell remains a cavity");
     const auto obj = read(files.filePath(QStringLiteral("Müster 部品.obj")),
         "v 0 0 0\nv 2 0 0\nv 2 2 0\nv 1 1 0\nv 0 2 0\nf 1 2 3 4 5\n");
     check(obj.scene && obj.scene->triangles == 3, "concave Unicode OBJ");
@@ -520,6 +545,28 @@ void importerTests()
     check(colored.scene && colored.scene->meshes.size() == 2, "OBJ object boundaries");
     check(colored.scene->meshes[1].vertices[0].color == 0xffff0000, "OBJ MTL diffuse color");
 
+    check(colored.scene->parts && colored.scene->parts->at(1).name == QStringLiteral("second"),
+          "OBJ object names survive import");
+    const InstanceMask onlyFirstMesh{1, 0};
+    const auto selectedPath = files.filePath(QStringLiteral("visible.obj"));
+    check(exportModel(*colored.scene, &onlyFirstMesh, ExportFormat::Obj, selectedPath) == ExportResult::Success,
+          "mesh visibility is applied to export");
+    LoadResult selected;
+    loadModel(selectedPath, token, [&](LoadResult loaded) { selected = std::move(loaded); });
+    check(selected.scene && selected.scene->triangles == 1 && selected.scene->bounds.high.z() == 0,
+          "hidden mesh was excluded from exported geometry");
+    QImage tile(4, 4, QImage::Format_RGBA8888);
+    tile.fill(Qt::green);
+    check(tile.save(files.filePath(QStringLiteral("tile.png"))), "write texture");
+    check(materials.open(QIODevice::WriteOnly), "texture material");
+    materials.write("newmtl tile\nmap_Kd tile.png\n");
+    materials.close();
+    const auto textured = read(files.filePath(QStringLiteral("texture.obj")),
+        "mtllib colors.mtl\nusemtl tile\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\nv 1 1 0\nf 2 4 3\n");
+    check(textured.scene && textured.scene->triangles == 2 && textured.scene->meshes[0].textures.size() == 1
+          && textured.scene->meshes[0].textures[0].count == 3
+          && textured.scene->meshes[0].textures[0].image.pixelColor(0,0) == Qt::green
+          && textured.scene->meshes[0].uv[0] == QVector2D(0,1), "OBJ diffuse texture and flipped UVs");
     const auto ascii = read(files.filePath(QStringLiteral("mesh.stl")),
         "solid tri\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\n"
         "endloop\nendfacet\nendsolid tri\n");

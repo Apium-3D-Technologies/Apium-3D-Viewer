@@ -1,7 +1,10 @@
 #include "model.hpp"
 #include "export.hpp"
 
+#include <QBuffer>
+#include <QImageReader>
 #include <QCoreApplication>
+#include <zip.h>
 #include <QDebug>
 #include <QDir>
 #include <QElapsedTimer>
@@ -17,6 +20,9 @@
 #include <QThread>
 #include <QThreadPool>
 #include <QUrl>
+#include <QXmlStreamReader>
+#include <QtEndian>
+#include <bit>
 #include <fast_obj.h>
 #include <lib3mf_implicit.hpp>
 #include <assimp/DefaultIOSystem.h>
@@ -284,7 +290,7 @@ Index coloredVertex(Mesh &mesh, Cache &cache, Index original, QVector3D position
     return it->second;
 }
 
-void polygon(Mesh &mesh, std::vector<Index> &indices)
+void polygon(Mesh &mesh, std::vector<Index> &indices, const Cancel &cancel)
 {
     if (indices.size() < 3)
         return;
@@ -293,21 +299,36 @@ void polygon(Mesh &mesh, std::vector<Index> &indices)
         return;
     }
     // Ear clipping preserves concave OBJ faces.
-    QVector3D normal;
-    for (std::size_t i = 0; i < indices.size(); ++i)
-        normal += QVector3D::crossProduct(mesh.vertices[indices[i]].point(),
-            mesh.vertices[indices[(i + 1) % indices.size()]].point());
-    if (normal.isNull())
-        return;
-    normal.normalize();
+    // Use a local frame and project onto the dominant plane. Absolute
+    // float cross products lose the entire area of small translated faces.
+    const auto origin = mesh.vertices[indices.front()].point();
+    const auto coord = [&](Index i, int axis) {
+        return double(mesh.vertices[i].point()[axis]) - origin[axis];
+    };
+    std::array<double, 3> normal{};
+    for (std::size_t i = 0; i < indices.size(); ++i) {
+        const auto a = indices[i], b = indices[(i + 1) % indices.size()];
+        for (int k = 0; k < 3; ++k) {
+            const int x = (k + 1) % 3, y = (k + 2) % 3;
+            normal[k] += coord(a,x) * coord(b,y) - coord(a,y) * coord(b,x);
+        }
+    }
+    const int axis = int(std::ranges::max_element(normal, {}, [](double v) { return std::abs(v); }) - normal.begin());
+    if (normal[axis] == 0)
+        throw std::runtime_error("Degenerate OBJ polygon");
+    const int x = (axis + 1) % 3, y = (axis + 2) % 3;
+    const auto sign = std::copysign(1.0, normal[axis]);
     const auto turn = [&](Index a, Index b, Index c) {
-        const auto p = mesh.vertices[a].point();
-        return QVector3D::dotProduct(normal, QVector3D::crossProduct(
-            mesh.vertices[b].point() - p, mesh.vertices[c].point() - p));
+        const double left = (coord(b,x) - coord(a,x)) * (coord(c,y) - coord(a,y));
+        const double right = (coord(b,y) - coord(a,y)) * (coord(c,x) - coord(a,x));
+        const auto tolerance = (std::abs(left) + std::abs(right)) * 8 * std::numeric_limits<double>::epsilon();
+        return std::abs(left - right) <= tolerance ? 0.0 : sign * (left - right);
     };
     while (indices.size() > 3) {
         bool found = false;
         for (std::size_t i = 0; i < indices.size(); ++i) {
+            if (*cancel)
+                return;
             const auto a = indices[(i + indices.size() - 1) % indices.size()];
             const auto b = indices[i];
             const auto c = indices[(i + 1) % indices.size()];
@@ -327,6 +348,57 @@ void polygon(Mesh &mesh, std::vector<Index> &indices)
             throw std::runtime_error("OBJ polygon cannot be triangulated");
     }
     triangle(mesh, indices[0], indices[1], indices[2]);
+}
+
+// Decode on the import worker. Missing or unsupported textures leave the
+// diffuse colour intact. Keep external references local to the model folder.
+QImage decodeTexture(QIODevice &input)
+{
+    QImageReader reader(&input);
+    const auto size = reader.size();
+    if (!size.isValid() || size.width() > 8192 || size.height() > 8192
+        || qint64(size.width()) * size.height() > 32 * 1024 * 1024)
+        return {};
+    return reader.read().convertToFormat(QImage::Format_RGBA8888);
+}
+
+QImage textureBytes(const void *data, qsizetype size)
+{
+    QBuffer buffer;
+    buffer.setData(QByteArray::fromRawData(static_cast<const char *>(data), size));
+    buffer.open(QIODevice::ReadOnly);
+    return decodeTexture(buffer);
+}
+
+QImage localTexture(const QString &model, QString name)
+{
+    const QDir folder(QFileInfo(model).canonicalPath());
+    name = QDir::fromNativeSeparators(name);
+    if (name.startsWith(u"//") || name.contains(u"://"))
+        return {};
+    const QFileInfo target(folder, name);
+    const auto file = target.canonicalFilePath();
+    if (file.isEmpty() || folder.relativeFilePath(file).startsWith(u"../")
+        || QDir::isAbsolutePath(folder.relativeFilePath(file)) || !target.isFile())
+        return {};
+    QFile input(file);
+    return input.open(QIODevice::ReadOnly) ? decodeTexture(input) : QImage{};
+}
+
+void textureRange(Mesh &mesh, Index first, const QImage &image)
+{
+    if (image.isNull() || first == mesh.triangles.size())
+        return;
+    mesh.uv.resize(mesh.vertices.size());
+    const auto count = Index(mesh.triangles.size() - first);
+    if (!mesh.textures.empty()) {
+        auto &last = mesh.textures.back();
+        if (last.first + last.count == first && last.image.cacheKey() == image.cacheKey()) {
+            last.count += count;
+            return;
+        }
+    }
+    mesh.textures.push_back({first, count, image});
 }
 
 void readObj(const QString &path, Scene &scene, const Cancel &cancel, const LoadProgress &progress)
@@ -363,19 +435,48 @@ void readObj(const QString &path, Scene &scene, const Cancel &cancel, const Load
         throw std::runtime_error("OBJ reader failed");
     scene.meshes.emplace_back();
     Cache cache;
+    if (obj->object_count <= 1) {
+        cache.reserve(obj->position_count);
+        scene.meshes.back().vertices.reserve(obj->position_count);
+        scene.meshes.back().triangles.reserve(obj->index_count);
+    }
     std::vector<Index> face;
     unsigned offset = 0;
-    unsigned object = 0;
+    unsigned object = 0, group = 0;
+    auto parts = std::make_shared<std::vector<Part>>();
+    QString objectName, groupName;
+    std::unordered_map<unsigned, QImage> images;
+    std::map<std::tuple<unsigned, unsigned, std::uint32_t>, Index> textured;
+    const auto finish = [&] {
+        auto &mesh = scene.meshes.back();
+        if (mesh.triangles.empty())
+            return;
+        if (!mesh.uv.empty())
+            mesh.uv.resize(mesh.vertices.size());
+        const auto first = scene.instances.size();
+        scene.instances.push_back({scene.meshes.size() - 1, {}});
+        const auto name = groupName.isEmpty() ? objectName : objectName.isEmpty() ? groupName
+            : objectName + QStringLiteral(" / ") + groupName;
+        parts->push_back({name, first, first + 1, {}});
+    };
     for (unsigned i = 0; i < obj->face_count && !*cancel; ++i) {
         if (i % 1024 == 0)
             reportProgress(progress, 0.45 + 0.55 * double(i) / obj->face_count);
-        if (object < obj->object_count && obj->objects[object].face_offset == i) {
+        const bool nextObject = object < obj->object_count && obj->objects[object].face_offset == i;
+        const bool nextGroup = group < obj->group_count && obj->groups[group].face_offset == i;
+        if (nextObject || nextGroup) {
             if (!scene.meshes.back().triangles.empty()) {
-                scene.instances.push_back({scene.meshes.size() - 1, {}});
+                finish();
                 scene.meshes.emplace_back();
                 cache.clear();
+                textured.clear();
             }
-            ++object;
+            if (nextObject) {
+                objectName = QString::fromUtf8(obj->objects[object++].name);
+                groupName.clear();
+            }
+            if (nextGroup)
+                groupName = QString::fromUtf8(obj->groups[group++].name);
         }
         auto &mesh = scene.meshes.back();
         const unsigned count = obj->face_vertices[i];
@@ -383,9 +484,24 @@ void readObj(const QString &path, Scene &scene, const Cancel &cancel, const Load
             throw std::runtime_error("OBJ index count mismatch");
         const unsigned material = obj->face_materials[i];
         std::uint32_t color = fallbackColor;
+        const QImage *texture = nullptr;
         if (material < obj->material_count && !obj->materials[material].fallback) {
             const auto &kd = obj->materials[material].Kd;
             color = rgba(channel(kd[0]), channel(kd[1]), channel(kd[2]));
+            const auto map = obj->materials[material].map_Kd;
+            if (map && map < obj->texture_count) {
+                auto [it, added] = images.try_emplace(map);
+                if (added)
+                    it->second = localTexture(path, QString::fromUtf8(obj->textures[map].path));
+                if (!it->second.isNull())
+                    texture = &it->second;
+            }
+        }
+        // A material can also be used on faces without texture coordinates.
+        for (unsigned j = 0; texture && j < count; ++j) {
+            const auto t = obj->indices[offset + j].t;
+            if (!t || t >= obj->texcoord_count)
+                texture = nullptr;
         }
         face.clear();
         for (unsigned j = 0; j < count; ++j) {
@@ -393,15 +509,30 @@ void readObj(const QString &path, Scene &scene, const Cancel &cancel, const Load
             if (!idx || idx >= obj->position_count)
                 throw std::runtime_error("Invalid OBJ position index");
             const float *p = obj->positions + std::size_t(idx) * 3;
-            face.push_back(coloredVertex(mesh, cache, idx, {p[0],p[1],p[2]}, color));
+            const auto t = obj->indices[offset + j].t;
+            if (texture) {
+                auto [it, added] = textured.try_emplace(std::tuple{idx, t, color}, 0);
+                if (added) {
+                    it->second = vertex(mesh, {p[0], p[1], p[2]}, color);
+                    mesh.uv.resize(mesh.vertices.size());
+                    mesh.uv.back() = {obj->texcoords[2 * t], 1 - obj->texcoords[2 * t + 1]};
+                }
+                face.push_back(it->second);
+            } else {
+                face.push_back(coloredVertex(mesh, cache, idx, {p[0], p[1], p[2]}, color));
+            }
         }
         offset += count;
-        polygon(mesh, face);
+        const auto first = Index(mesh.triangles.size());
+        polygon(mesh, face, cancel);
+        if (texture)
+            textureRange(mesh, first, *texture);
     }
-    if (!scene.meshes.back().triangles.empty())
-        scene.instances.push_back({scene.meshes.size() - 1, {}});
-    else
+    finish();
+    if (scene.meshes.back().triangles.empty())
         scene.meshes.pop_back();
+    if (parts->size() > 1 || (!parts->empty() && !parts->front().name.isEmpty()))
+        scene.parts = parts;
 }
 
 QMatrix4x4 matrix(const Lib3MF::sTransform &transform)

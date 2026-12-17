@@ -1,5 +1,7 @@
 #pragma once
 
+#include <QImage>
+#include <QVector2D>
 #include <QMatrix4x4>
 #include <QString>
 #include <QVector3D>
@@ -46,6 +48,13 @@ struct Plane {
 
 struct MeshAnalysis;
 
+// Texture ranges refer to the index buffer, keeping material seams inside
+// one topological mesh. Untextured models allocate neither UVs nor images.
+struct TextureRange {
+    Index first, count;
+    QImage image;
+};
+
 struct Mesh {
     std::vector<Vertex> vertices;
     std::vector<Index> triangles;
@@ -54,6 +63,8 @@ struct Mesh {
     std::vector<std::optional<Plane>> planes;
     Bounds bounds;
     std::shared_ptr<MeshAnalysis> analysis;
+    std::vector<QVector2D> uv;
+    std::vector<TextureRange> textures;
 };
 
 struct Instance {
