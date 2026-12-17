@@ -1304,6 +1304,13 @@ void ViewerWindow::presented(int side, double submitMs, double uploadMs, double 
     if (doc.firstFrame)
         return;
     doc.firstFrame = true;
+    if (panes_[side].partsPending)
+        QTimer::singleShot(0, this, [this, side, token = doc.modelLoad] {
+            if (documents_[side].modelLoad == token && panes_[side].partsPending) {
+                rebuildParts(side);
+                refreshUi();
+            }
+        });
     updateRenderResolution();
     doc.firstFrameMs = doc.loadClock.nsecsElapsed() / 1e6;
     doc.processFrameMs = started_.nsecsElapsed() / 1e6;

@@ -7,6 +7,10 @@
 #include <BRepPrimAPI_MakeBox.hxx>
 #include <IGESControl_Writer.hxx>
 #include <STEPControl_Writer.hxx>
+#include <STEPCAFControl_Writer.hxx>
+#include <TDocStd_Document.hxx>
+#include <XCAFDoc_DocumentTool.hxx>
+#include <XCAFDoc_ShapeTool.hxx>
 #include <lib3mf_implicit.hpp>
 #include <QAbstractItemView>
 #include <QApplication>
@@ -426,6 +430,75 @@ void checkLayout(ViewerWindow &window)
     if (divider.isVisible() && stage.width() >= 960)
         check(divider.width() == 1 && divider.y() == toolbar.geometry().bottom() + 10,
               "vertical compare divider starts below toolbar with a gap");
+}
+
+QPoint eyeCenter(QTreeWidget &tree, QTreeWidgetItem *item)
+{
+    const auto rect = tree.visualRect(tree.indexFromItem(item, 1));
+    check(rect.isValid() && tree.viewport()->rect().contains(rect.center()), "part eye is on screen");
+    return rect.center();
+}
+
+void secondClick(QWidget &widget, QPoint at)
+{
+    // Qt replaces the second press of a rapid pair with MouseButtonDblClick.
+    mouse(widget, QEvent::MouseButtonDblClick, at, Qt::LeftButton);
+    mouse(widget, QEvent::MouseButtonRelease, at, Qt::LeftButton);
+}
+
+void checkDeferredParts(ViewerWindow &window, Viewport &viewport, const QTemporaryDir &directory)
+{
+    occ::handle<TDocStd_Document> document = new TDocStd_Document(TCollection_ExtendedString("BinXCAF"));
+    const auto tool = XCAFDoc_DocumentTool::ShapeTool(document->Main());
+    const auto leaf = tool->AddShape(BRepPrimAPI_MakeBox(1, 1, 1).Shape(), false);
+    const auto root = tool->NewShape();
+    for (int i = 0; i < 257; ++i) {
+        gp_Trsf move;
+        move.SetTranslation(gp_Vec(i * 2, 0, 0));
+        tool->AddComponent(root, leaf, TopLoc_Location(move));
+    }
+    tool->UpdateAssemblies();
+    STEPCAFControl_Writer writer;
+    check(writer.Transfer(document), "transfer repeated STEP fixture");
+    std::ostringstream stream;
+    check(writer.WriteStream(stream) == IFSelect_RetDone, "write repeated STEP fixture");
+    const auto path = directory.filePath(QStringLiteral("repeated.step"));
+    write(path, QByteArray::fromStdString(stream.str()));
+    window.openFiles({path});
+    waitFor([&] { return control<QLabel>(window, "statsSolids").text() == QStringLiteral("257"); },
+            "large STEP statistics can finish before the first frame", 15000);
+    auto &tree = control<QTreeWidget>(window, "partTreeA");
+    check(!tree.topLevelItemCount(), "defer the large tree until the first frame");
+    viewport.presented(0, 0, 0, 0, 0);
+    waitFor([&] { return tree.topLevelItemCount() == 1; }, "create the root after presentation");
+    auto *item = tree.topLevelItem(0);
+    check(!item->childCount(), "collapsed nodes have no materialized children");
+    item->setExpanded(true);
+    check(item->childCount() == 257, "expand all repeated instances on demand");
+    item->setExpanded(false);
+    item->setExpanded(true);
+    check(item->childCount() == 257, "reopening the branch does not duplicate its children");
+    // The prefetch checks above deliberately kept the window hidden.
+    if (QApplication::platformName() == QStringLiteral("minimal"))
+        viewport.setApi(QRhiWidget::Api::Null);
+    window.show();
+    settle();
+    const auto eye = eyeCenter(tree, item);
+    const auto hide = item->toolTip(1);
+    click(*tree.viewport(), eye);
+    check(item->toolTip(1) != hide && item->child(256)->toolTip(1) != hide, "first click hides the entire branch");
+    secondClick(*tree.viewport(), eye);
+    check(item->isExpanded() && item->toolTip(1) == hide && item->child(256)->toolTip(1) == hide,
+          "second eye click restores the branch without collapsing it");
+    const auto childEye = eyeCenter(tree, item->child(0));
+    mouse(*tree.viewport(), QEvent::MouseButtonPress, eye, Qt::LeftButton);
+    mouse(*tree.viewport(), QEvent::MouseButtonRelease, childEye, Qt::LeftButton);
+    check(item->toolTip(1) == hide, "releasing over another eye cancels the click");
+    click(*tree.viewport(), childEye);
+    check(item->child(0)->toolTip(1) != hide && item->child(1)->toolTip(1) == hide,
+          "a child eye changes only its own instance");
+    click(*tree.viewport(), eye);
+    check(item->child(0)->toolTip(1) == hide && item->isExpanded(), "restore a partially hidden branch");
 }
 
 void checkAngleCorner(ViewerWindow &window, Viewport &viewport, int side, bool native)
@@ -1920,7 +1993,23 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
         return std::pair{pixel(0, {1,1.5f,4}), pixel(1, {1,1.5f,0})};
     };
     std::pair<QColor, QColor> initial;
+    auto *part = tree.topLevelItem(0);
+    settle();
+    const auto eye = eyeCenter(tree, part);
+    check(tree.viewport()->width() >= 220 && tree.columnWidth(1) >= 32
+              && tree.visualItemRect(part).height() >= 27 && tree.verticalScrollBar()->maximum() == 0,
+          "the enlarged explorer fits a whole row and a wider eye target without scrolling");
+    const auto hide = part->toolTip(1);
+    click(*tree.viewport(), eye);
+    check(part->toolTip(1) != hide && viewport.activeSide() == 0, "a single eye click hides the part");
+    if (native)
+        check(!viewport.grabFramebuffer().isNull() && viewport.renderStats().instances == 1,
+              "only the second pane renders after hiding the first");
+    secondClick(*tree.viewport(), eye);
+    check(part->toolTip(1) == hide, "a rapid second eye click shows the part again");
     if (native) {
+        check(!viewport.grabFramebuffer().isNull() && viewport.renderStats().instances == 2,
+              "both panes render after restoring the part");
         viewport.activate(0);
         viewport.fit(0);
         const auto beforeReports = viewport.orientation(0);
@@ -2951,6 +3040,7 @@ int main(int argc, char **argv)
             check(window.findChild<QComboBox *>(QStringLiteral("languageSetting")),
                   "settings remain available after a deferred startup");
             control<QToolButton>(window, "settingsTool").click();
+            checkDeferredParts(window, viewport, directory);
             window.openFiles({paths[0], paths[3]});
             control<QToolButton>(window, "statsTool").click();
             waitFor([&] {

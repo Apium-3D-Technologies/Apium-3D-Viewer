@@ -56,13 +56,14 @@
 namespace apium {
 namespace {
 constexpr int margin = 10;
-constexpr int explorerWidth = 207;
+constexpr int visibilityColumn = 1;
 constexpr int settingRowHeight = 28;
 constexpr QSize toolbarIconSize(25, 25);
 constexpr int dropIconSourceSize = 66;
 constexpr int firstRole = Qt::UserRole;
 constexpr int endRole = Qt::UserRole + 1;
 constexpr int unnamedRole = Qt::UserRole + 2;
+constexpr int partIndexRole = Qt::UserRole + 3;
 const std::array units{QString{}, QStringLiteral("µm"), QStringLiteral("mm"), QStringLiteral("cm"),
                        QStringLiteral("m"), QStringLiteral("in"), QStringLiteral("ft")};
 
@@ -70,6 +71,22 @@ int dropIconSidePadding(int size)
 {
     return qRound(size / 8.0);
 }
+
+class PartsTree final : public QTreeWidget {
+public:
+    using QTreeWidget::QTreeWidget;
+
+protected:
+    void mouseDoubleClickEvent(QMouseEvent *event) override
+    {
+        // Qt sends a double-click instead of the second press. Treat the eye
+        // as a button and let the normal release check the clicked cell.
+        if (event->button() == Qt::LeftButton && indexAt(event->position().toPoint()).column() == visibilityColumn)
+            QTreeWidget::mousePressEvent(event);
+        else
+            QTreeWidget::mouseDoubleClickEvent(event);
+    }
+};
 
 class EditableSlicerName final : public QLabel {
 public:
@@ -1122,23 +1139,29 @@ void ViewerWindow::buildInspectors()
         pane.collapse->setIconSize(QSize(17, 17));
         partsHeader->addWidget(pane.collapse);
         partsLayout->addLayout(partsHeader);
-        pane.tree = new QTreeWidget(pane.parts);
+        pane.tree = new PartsTree(pane.parts);
         pane.tree->setObjectName(QStringLiteral("partTree") + id);
         pane.tree->setColumnCount(2);
         pane.tree->setHeaderHidden(true);
         pane.tree->setSelectionMode(QAbstractItemView::NoSelection);
         pane.tree->setUniformRowHeights(true);
-        pane.tree->setIconSize(QSize(16, 16));
+        pane.tree->setIconSize(QSize(20, 20));
         pane.tree->setFrameShape(QFrame::NoFrame);
-        pane.tree->setIndentation(13);
+        pane.tree->setIndentation(16);
         pane.tree->setMinimumSize(0, 0);
         pane.tree->header()->setStretchLastSection(false);
         pane.tree->header()->setSectionResizeMode(0, QHeaderView::Stretch);
-        pane.tree->header()->setSectionResizeMode(1, QHeaderView::Fixed);
-        pane.tree->setColumnWidth(1, 29);
+        pane.tree->header()->setSectionResizeMode(visibilityColumn, QHeaderView::Fixed);
+        pane.tree->setColumnWidth(visibilityColumn, 34);
         pane.tree->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         pane.tree->installEventFilter(this);
-        connect(pane.tree, &QTreeWidget::itemExpanded, this, &ViewerWindow::layoutOverlays);
+        connect(pane.tree, &QTreeWidget::itemExpanded, this, [this, side](QTreeWidgetItem *item) {
+            if (!item->childCount()) {
+                rebuildParts(side, item);
+                refreshParts(side);
+            }
+            layoutOverlays();
+        });
         connect(pane.tree, &QTreeWidget::itemCollapsed, this, &ViewerWindow::layoutOverlays);
         partsLayout->addWidget(pane.tree, 1);
         connect(pane.collapse, &QToolButton::clicked, this, [this, side] {
@@ -1148,15 +1171,10 @@ void ViewerWindow::buildInspectors()
             layoutOverlays();
         });
         connect(pane.tree, &QTreeWidget::itemClicked, this, [this, side](QTreeWidgetItem *item, int column) {
-            view_->activate(side);
-            if (column == 1) {
-                const auto [first, end] = range(*item);
-                const auto mask = documents_[side].visibility.get();
-                bool all = true;
-                for (auto i = first; i < end; ++i)
-                    all &= visibleInstance(mask, i);
-                setPartVisible(side, *item, !all);
-            }
+            if (column == visibilityColumn)
+                togglePartVisibility(side, *item);
+            else
+                view_->activate(side);
         });
 
         pane.placeholder = new QFrame(stage_);
@@ -1730,7 +1748,7 @@ void ViewerWindow::styleUi()
         QListView#comboOptions::item:selected { background: %5; color: %3; }
         QListView#comboOptions::item:selected:hover { border-color: %7; }
         QTreeView { color: %3; border: 1px solid transparent; background: transparent; }
-        QTreeView::item { min-height: 23px; }
+        QTreeView::item { min-height: 27px; }
         QTreeView::item:hover { background: %6; }
         QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: %2; }
         QSlider::sub-page:horizontal { background: %8; border-radius: 2px; }
@@ -1945,6 +1963,9 @@ void ViewerWindow::layoutOverlays()
             std::clamp(rect.y() + (rect.height() - height) / 2, top, std::max(top, bottom - height)),
             width, height);
     }
+    // Leave room for the inspector in narrow side-by-side comparisons.
+    const int explorerWidth = panel_ == Panel::None ? 250
+        : std::clamp(view_->paneRect(0).width() - 3 * margin - measureWidth, 207, 250);
     const auto paneWidth = [&](int side) {
         const int available = view_->paneRect(side).width() - 2 * margin;
         return panes_[side].parts->isHidden() ? available : available - explorerWidth - margin;
@@ -2146,13 +2167,36 @@ void ViewerWindow::layoutOverlays()
             pane.placeholder->raise();
             partsBottom = std::min(partsBottom, y - margin);
         }
-        int partsHeight = std::clamp(partsBottom - top, 32, 258);
-        int rows = 0;
-        for (auto *item = pane.tree->topLevelItem(0); item && rows < 10; item = pane.tree->itemBelow(item))
-            ++rows;
-        partsHeight = pane.collapsed ? 32 : std::min(partsHeight, 34 + rows * 24);
+        const auto *partsLayout = pane.parts->layout();
+        const auto insets = pane.parts->contentsMargins() + partsLayout->contentsMargins();
+        const int headerHeight = insets.top() + partsLayout->itemAt(0)->sizeHint().height() + insets.bottom();
+        int partsHeight = headerHeight;
+        if (!pane.collapsed && !pane.parts->isHidden()) {
+            int rows = 0;
+            for (auto *item = pane.tree->topLevelItem(0); item && rows < 11; item = pane.tree->itemBelow(item))
+                ++rows;
+            // Fit complete rows so even a short tree doesn't gain a scrollbar
+            // that moves the eye column as items expand or receive focus.
+            const int desired = headerHeight + partsLayout->spacing() + 2 * pane.tree->frameWidth()
+                + rows * std::max(0, pane.tree->sizeHintForRow(0));
+            partsHeight = std::clamp(partsBottom - top, headerHeight, desired);
+        }
         pane.parts->setGeometry(left, top, explorerWidth, partsHeight);
         pane.parts->raise();
+        QRect content;
+        if (panel_ == Panel::Stats && !sceneFullscreen_ && !overlay->isHidden()) {
+            content = QRect(left, top, usableRight - left, bottom - top);
+            if (!pane.parts->isHidden()) {
+                auto beside = content;
+                beside.setLeft(pane.parts->geometry().right() + margin);
+                content.setTop(pane.parts->geometry().bottom() + margin);
+                if (std::min(beside.width(), beside.height()) > std::min(content.width(), content.height()))
+                    content = beside;
+            }
+            if (std::min(content.width(), content.height()) < 80)
+                content = {};
+        }
+        view_->setContentRect(side, content);
         pane.selectModel->raise();
         if (!pane.progress->isHidden()) {
             const int width = std::min(420, std::max(1, rect.width() - 2 * margin));
@@ -2303,7 +2347,7 @@ void ViewerWindow::refreshUi()
             cost->setActive(showCost);
         }
         costInspectors_[i]->setVisible(showCost);
-        pane.parts->setVisible(show && model.scene && model.scene->parts);
+        pane.parts->setVisible(show && model.scene && model.scene->parts && !pane.partsPending);
         pane.parts->setEnabled(!model.loading);
         const bool loadingVisible = model.loading && model.pendingLoadClock.elapsed() >= 250;
         pane.progress->setValue(model.loadProgress ? model.loadProgress->load(std::memory_order_relaxed) : 0);
@@ -2951,13 +2995,8 @@ bool ViewerWindow::eventFilter(QObject *watched, QEvent *event)
     if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Space)
         for (int side = 0; side < 2; ++side)
             if (watched == panes_[side].tree) {
-                if (auto *selected = panes_[side].tree->currentItem()) {
-                    const auto [first, end] = range(*selected);
-                    bool all = true;
-                    for (auto i = first; i < end; ++i)
-                        all &= visibleInstance(documents_[side].visibility.get(), i);
-                    setPartVisible(side, *selected, !all);
-                }
+                if (auto *selected = panes_[side].tree->currentItem())
+                    togglePartVisibility(side, *selected);
                 return true;
             }
     return QMainWindow::eventFilter(watched, event);
@@ -3269,29 +3308,50 @@ void ViewerWindow::refreshDimensions()
 }
 
 
-void ViewerWindow::rebuildParts(int side)
+void ViewerWindow::rebuildParts(int side, QTreeWidgetItem *parent)
 {
-    auto *tree = panes_[side].tree;
-    const auto &scene = documents_[side].scene;
+    auto &pane = panes_[side];
+    auto *tree = pane.tree;
+    const auto &doc = documents_[side];
+    const auto &scene = doc.scene;
     const QSignalBlocker blocker(tree);
-    tree->clear();
-    if (!scene || !scene->parts)
-        return;
-    const auto append = [&](auto &&self, const Part &part, QTreeWidgetItem *parent, unsigned index) -> void {
+    if (!parent) {
+        tree->clear();
+        // Keep large trees out of the first frame. A new load resets this flag.
+        pane.partsPending = scene && scene->parts && scene->instances.size() > 256 && !doc.firstFrame;
+        if (pane.partsPending || !scene || !scene->parts)
+            return;
+    }
+    const auto *parts = scene->parts.get();
+    std::vector<std::size_t> path;
+    for (auto *item = parent; item; item = item->parent())
+        path.push_back(item->data(0, partIndexRole).toULongLong());
+    for (auto it = path.rbegin(); it != path.rend(); ++it)
+        parts = &parts->at(*it).children;
+    for (std::size_t i = 0; i < parts->size(); ++i) {
+        const auto &part = (*parts)[i];
         auto *item = parent ? new QTreeWidgetItem(parent) : new QTreeWidgetItem(tree);
+        item->setData(0, partIndexRole, qulonglong(i));
         item->setData(0, firstRole, qulonglong(part.firstInstance));
         item->setData(0, endRole, qulonglong(part.endInstance));
         if (part.name.isEmpty())
-            item->setData(0, unnamedRole, index);
+            item->setData(0, unnamedRole, unsigned(i + 1));
         else
             item->setText(0, part.name);
-        for (std::size_t i = 0; i < part.children.size(); ++i)
-            self(self, part.children[i], item, unsigned(i + 1));
-        item->setExpanded(parent == nullptr);
-    };
-    for (std::size_t i = 0; i < scene->parts->size(); ++i)
-        append(append, (*scene->parts)[i], nullptr, unsigned(i + 1));
-    refreshParts(side);
+        if (!part.children.empty())
+            item->setChildIndicatorPolicy(QTreeWidgetItem::ShowIndicator);
+    }
+    if (!parent && scene->instances.size() <= 256) {
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+            auto *item = tree->topLevelItem(i);
+            if (!parts->at(i).children.empty()) {
+                rebuildParts(side, item);
+                item->setExpanded(true);
+            }
+        }
+    }
+    if (!parent)
+        refreshParts(side);
 }
 
 void ViewerWindow::refreshParts(int side)
@@ -3328,23 +3388,27 @@ void ViewerWindow::refreshParts(int side)
         item.setIcon(0, part);
         item.setForeground(0, any ? colors_.text : colors_.secondary);
         item.setToolTip(0, item.text(0));
-        item.setIcon(1, all ? visible : hidden);
-        item.setToolTip(1, all ? tr("Hide part") : tr("Show part"));
+        item.setIcon(visibilityColumn, all ? visible : hidden);
+        item.setToolTip(visibilityColumn, all ? tr("Hide part") : tr("Show part"));
         return {any, all};
     };
     for (int i = 0; i < pane.tree->topLevelItemCount(); ++i)
         refresh(refresh, *pane.tree->topLevelItem(i));
 }
 
-void ViewerWindow::setPartVisible(int side, const QTreeWidgetItem &item, bool visible)
+void ViewerWindow::togglePartVisibility(int side, const QTreeWidgetItem &item)
 {
+    view_->activate(side);
     auto &doc = documents_[side];
     if (!doc.scene)
         return;
     auto mask = doc.visibility ? std::make_shared<InstanceMask>(*doc.visibility)
                                : std::make_shared<InstanceMask>(doc.scene->instances.size(), 1);
     const auto [first, end] = range(item);
-    std::fill(mask->begin() + first, mask->begin() + end, visible ? 1 : 0);
+    const auto begin = mask->begin() + first;
+    const auto last = mask->begin() + end;
+    const bool show = std::find(begin, last, 0) != last;
+    std::fill(begin, last, show ? 1 : 0);
     doc.visibility = std::move(mask);
     const auto &state = doc.measure;
     const auto hidden = [&](const MeasureFeature &feature) {
@@ -3361,8 +3425,10 @@ void ViewerWindow::setPartVisible(int side, const QTreeWidgetItem &item, bool vi
         invalidatePick(side);
     resetFaceTargets(side);
     view_->setVisibility(side, doc.visibility);
-    if (doc.basePlane)
+    if (doc.basePlane) {
+        doc.cutRange = planeRange(*doc.scene, *doc.basePlane, doc.visibility.get()).value_or(std::pair{0.0f, 0.0f});
         updateCut(side);
+    }
     invalidateStats(side);
     updateRenderResolution();
     refreshParts(side);

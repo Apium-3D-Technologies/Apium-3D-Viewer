@@ -246,7 +246,7 @@ private:
         QLabel *partsTitle = nullptr, *status = nullptr;
         QProgressBar *progress = nullptr;
         ui::Dimension *dimension = nullptr;
-        bool collapsed = false;
+        bool collapsed = false, partsPending = false;
     };
     std::array<PaneUi, 2> panes_;
 
@@ -275,9 +275,9 @@ private:
     void setPanel(Panel panel);
     void setSettingsOpen(bool open);
     void showNotice(const QString &message);
-    void rebuildParts(int side);
+    void rebuildParts(int side, QTreeWidgetItem *parent = nullptr);
     void refreshParts(int side);
-    void setPartVisible(int side, const QTreeWidgetItem &item, bool visible);
+    void togglePartVisibility(int side, const QTreeWidgetItem &item);
     void invalidateStats(int side);
     void updateRenderResolution();
     void computeStats(int side);
