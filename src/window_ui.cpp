@@ -1091,6 +1091,11 @@ void ViewerWindow::buildInspectors()
     for (int side = 0; side < 2; ++side) {
         auto &pane = panes_[side];
         const auto id = QString(QChar('A' + side));
+        pane.identity = new QLabel(stage_);
+        pane.identity->setObjectName(QStringLiteral("modelIdentity") + id);
+        pane.identity->setAttribute(Qt::WA_TransparentForMouseEvents);
+        pane.identity->setTextFormat(Qt::PlainText);
+        pane.identity->hide();
         pane.selectModel = button(stage_, "selectModel");
         pane.selectModel->setObjectName(QStringLiteral("selectModel") + id);
         pane.selectModel->setToolButtonStyle(Qt::ToolButtonTextOnly);
@@ -2110,6 +2115,17 @@ void ViewerWindow::layoutOverlays()
             : panel_ == Panel::CostEstimator ? costInspectors_[side] : sectionUi_[side].inspector;
         if (panel_ != Panel::None && overlay->geometry().intersects(rect))
             usableRight = std::min(usableRight, overlay->x() - margin);
+        if (!pane.identity->isHidden()) {
+            const int limit = cube_->geometry().intersects(rect) ? std::min(usableRight, cube_->x() - margin) : usableRight;
+            const int available = std::max(0, limit - left);
+            const auto label = pane.identity->accessibleName();
+            pane.identity->setText(pane.identity->fontMetrics().elidedText(label, Qt::ElideMiddle,
+                                                                         std::max(0, available - 20)));
+            const int h = pane.identity->sizeHint().height();
+            pane.identity->setGeometry(left, bottom - h, std::min(available, pane.identity->sizeHint().width()), h);
+            pane.identity->raise();
+            bottom -= h + margin;
+        }
         int partsBottom = bottom;
         if (!emptyCards[side].isEmpty()) {
             pane.placeholder->setGeometry(emptyCards[side]);
@@ -2241,6 +2257,27 @@ void ViewerWindow::refreshUi()
         auto &pane = panes_[i];
         const auto &model = documents_[i];
         const bool show = split_ || i == 0;
+        pane.identity->setVisible(split_ && model.scene && !model.loading && !pendingModelAction_
+                                  && model.error.isEmpty() && model.uploadError.isEmpty());
+        if (!pane.identity->isHidden()) {
+            auto display = effectiveUnit(i);
+            if (display.isEmpty())
+                display = QStringLiteral("—");
+            else if (model.scene->unit.isEmpty())
+                display += u'*';
+            const auto source = model.scene->fileUnit;
+            if (!source.isEmpty() && source != display)
+                display = source + QStringLiteral(" → ") + display;
+            const auto text = QStringLiteral("%1  ·  %2  ·  %3").arg(i ? "B" : "A",
+                QFileInfo(model.path).fileName(), display);
+            pane.identity->setAccessibleName(text);
+            const auto style = QStringLiteral("QLabel { background: %1; color: %2; border: 1px solid %3; "
+                                              "border-radius: 7px; padding: 3px 8px; }")
+                .arg(colors_.panel.name(), (side == i ? colors_.text : colors_.secondary).name(),
+                     (side == i ? colors_.active : colors_.border).name());
+            if (pane.identity->styleSheet() != style)
+                pane.identity->setStyleSheet(style);
+        }
         pane.selectModel->setVisible(split_ && pendingModelAction_.has_value());
         if (pendingModelAction_) {
             pane.selectModel->setEnabled(canUseModel(i, *pendingModelAction_));
@@ -2926,11 +2963,25 @@ bool ViewerWindow::eventFilter(QObject *watched, QEvent *event)
     return QMainWindow::eventFilter(watched, event);
 }
 
+bool ViewerWindow::sharedUnits() const
+{
+    // Do not change the physical scale of a unitless mesh when comparing it.
+    return split_ && documents_[0].scene && documents_[1].scene
+        && !documents_[0].scene->unit.isEmpty() && !documents_[1].scene->unit.isEmpty();
+}
+
 QString ViewerWindow::effectiveUnit(int side) const
 {
     const auto &doc = documents_[side];
     if (!doc.scene)
         return {};
+    if (sharedUnits()) {
+        if (!comparisonUnit_.isEmpty())
+            return comparisonUnit_;
+        const auto &a = documents_[0].scene->fileUnit;
+        const auto &b = documents_[1].scene->fileUnit;
+        return !a.isEmpty() && a == b ? a : QStringLiteral("mm");
+    }
     if (!doc.unitOverride.isEmpty())
         return doc.unitOverride;
     if (!doc.scene->unit.isEmpty())
@@ -2943,6 +2994,8 @@ double ViewerWindow::displayUnitScale(int side) const
     const auto &doc = documents_[side];
     if (!doc.scene || doc.scene->unit.isEmpty())
         return 1;
+    if (sharedUnits())
+        return unitToMillimeters(effectiveUnit(side));
     return doc.unitOverride.isEmpty() ? doc.scene->millimetersPerUnit : unitToMillimeters(doc.unitOverride);
 }
 
@@ -2952,6 +3005,8 @@ QString ViewerWindow::unitHint(int side) const
     const auto unit = effectiveUnit(side);
     if (unit.isEmpty())
         return tr("Unknown model unit");
+    if (sharedUnits())
+        return tr("%1 · Both models").arg(unit);
     if (!doc.scene->unit.isEmpty()) {
         if (!doc.unitOverride.isEmpty())
             return tr("%1 · Display unit").arg(unit);
@@ -2979,14 +3034,19 @@ void ViewerWindow::showUnits()
     auto *group = new QActionGroup(&menu);
     group->setExclusive(true);
     for (const auto &u : units) {
-        auto *action = menu.addAction(u.isEmpty() ? (unitless ? tr("Use default unit") : tr("Use file unit")) : u);
+        const auto defaultName = sharedUnits() ? tr("Automatic (both models)")
+            : unitless ? tr("Use default unit") : tr("Use file unit");
+        auto *action = menu.addAction(u.isEmpty() ? defaultName : u);
         group->addAction(action);
         action->setCheckable(true);
-        action->setChecked(u == doc.unitOverride);
+        action->setChecked(u == (sharedUnits() ? comparisonUnit_ : doc.unitOverride));
         connect(action, &QAction::triggered, this, [this, side, token, u] {
             if (documents_[side].modelLoad != token || documents_[side].loading || (side == 1 && !split_))
                 return;
-            documents_[side].unitOverride = u;
+            if (sharedUnits())
+                comparisonUnit_ = u;
+            else
+                documents_[side].unitOverride = u;
             refreshUi();
             refreshDimensions();
         });

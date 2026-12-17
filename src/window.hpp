@@ -242,6 +242,7 @@ private:
         QFrame *parts = nullptr, *placeholder = nullptr;
         QTreeWidget *tree = nullptr;
         QToolButton *collapse = nullptr, *open = nullptr, *selectModel = nullptr;
+        QLabel *identity = nullptr;
         QLabel *partsTitle = nullptr, *status = nullptr;
         QProgressBar *progress = nullptr;
         ui::Dimension *dimension = nullptr;
@@ -280,6 +281,8 @@ private:
     void invalidateStats(int side);
     void updateRenderResolution();
     void computeStats(int side);
+    bool sharedUnits() const;
+    QString comparisonUnit_;
     QString effectiveUnit(int side) const;
     double displayUnitScale(int side) const;
     QString unitHint(int side) const;

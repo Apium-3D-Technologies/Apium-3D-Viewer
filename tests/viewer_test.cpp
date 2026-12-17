@@ -394,7 +394,7 @@ void checkLayout(ViewerWindow &window)
     std::vector<const QWidget *> visible;
     for (const auto *name : {"toolbar", "displayTools", "unitBadge", "orientationCube", "inspector", "measureInspector", "measureInspectorB", "statsInspectorA",
                              "statsInspectorB", "partsA", "partsB", "placeholderA", "placeholderB",
-                             "selectModelA", "selectModelB"}) {
+                             "selectModelA", "selectModelB", "modelIdentityA", "modelIdentityB"}) {
         const auto &widget = control<QWidget>(window, name);
         if (!widget.isVisible())
             continue;
@@ -2951,6 +2951,14 @@ int main(int argc, char **argv)
             check(window.findChild<QComboBox *>(QStringLiteral("languageSetting")),
                   "settings remain available after a deferred startup");
             control<QToolButton>(window, "settingsTool").click();
+            window.openFiles({paths[0], paths[3]});
+            control<QToolButton>(window, "statsTool").click();
+            waitFor([&] {
+                return control<QLabel>(window, "statsBoundsB").text().contains(QStringLiteral("25.400 mm"))
+                    && control<QLabel>(window, "statsBounds").text().contains(QStringLiteral("2.000 mm"));
+            }, "STEP and inch-based 3MF compare in common millimeters");
+            check(control<QLabel>(window, "modelIdentityB").accessibleName().contains(QStringLiteral("in → mm")),
+                  "compare identifies the source and converted unit");
             return 0;
         }
         exerciseLanguageSelection(timer);
