@@ -1727,7 +1727,6 @@ void ViewerWindow::styleUi()
         QToolButton[modelSelection="true"]:hover:enabled { color: %8; }
         QWidget#toolbar QToolButton:checked, QWidget#displayTools QToolButton:checked { background: transparent; }
         QToolButton:focus { border-color: %2; }
-        QTreeWidget:focus { border: 1px solid %7; }
         QToolButton:disabled { color: %4; }
         QWidget#displayTools QToolButton { padding: 2px; }
         QComboBox { color: %3; border: 1px solid %2; border-radius: 7px; padding: 5px 25px 5px 8px; background: %6; }
@@ -1747,9 +1746,9 @@ void ViewerWindow::styleUi()
         QListView#comboOptions::item:hover:!selected { background: %6; border-color: %2; }
         QListView#comboOptions::item:selected { background: %5; color: %3; }
         QListView#comboOptions::item:selected:hover { border-color: %7; }
-        QTreeView { color: %3; border: 1px solid transparent; background: transparent; }
+        QTreeView { color: %3; border: none; outline: 0; background: transparent; }
         QTreeView::item { min-height: 27px; }
-        QTreeView::item:hover { background: %6; }
+        QTreeView::item:hover, QTreeView::item:focus { background: %6; }
         QSlider::groove:horizontal { height: 4px; border-radius: 2px; background: %2; }
         QSlider::sub-page:horizontal { background: %8; border-radius: 2px; }
         QSlider::handle:horizontal { width: 12px; margin: -4px 0; background: %8; border: none; border-radius: 6px; }

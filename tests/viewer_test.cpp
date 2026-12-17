@@ -1994,7 +1994,10 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
     };
     std::pair<QColor, QColor> initial;
     auto *part = tree.topLevelItem(0);
+    tree.setCurrentItem(part);
+    tree.setFocus(Qt::TabFocusReason);
     settle();
+    check(tree.frameWidth() == 0, "the parts explorer stays frameless on keyboard focus");
     const auto eye = eyeCenter(tree, part);
     check(tree.viewport()->width() >= 220 && tree.columnWidth(1) >= 32
               && tree.visualItemRect(part).height() >= 27 && tree.verticalScrollBar()->maximum() == 0,
