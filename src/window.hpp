@@ -122,7 +122,7 @@ private:
     QTranslator translator_, qtTranslator_;
     QThreadPool workers_;
     QThreadPool statsWorkers_;
-    QTimer reportTimer_, resolutionTimer_;
+    QTimer reportTimer_;
     std::array<Document, 2> documents_;
     SpaceMouse *mouse_ = nullptr;
     Viewport *view_ = nullptr;

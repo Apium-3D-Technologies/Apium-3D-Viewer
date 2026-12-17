@@ -64,6 +64,12 @@
 
 using namespace apium;
 namespace {
+std::vector<SlicerApplication> testSlicers()
+{
+    return {{QStringLiteral("alpha"), QStringLiteral("Alpha"), QCoreApplication::applicationFilePath(), {}, {}},
+            {QStringLiteral("beta"), QStringLiteral("Beta"), QCoreApplication::applicationFilePath(), {}, {}}};
+}
+
 void check(bool condition, const char *description)
 {
     if (!condition)
@@ -476,11 +482,27 @@ void checkResolutionSettings(ViewerWindow &window, Viewport &viewport)
     resolution.setCurrentIndex(0);
 }
 
+void panAndZoom(Viewport &view)
+{
+    const QPointF center = view.paneRect(0).center();
+    const auto to = center + QPointF(16, 8);
+    const auto before = view.paneProjection(0);
+    mouse(view, QEvent::MouseButtonPress, center, Qt::RightButton);
+    mouse(view, QEvent::MouseMove, to, Qt::RightButton);
+    mouse(view, QEvent::MouseButtonRelease, to, Qt::RightButton);
+    const auto panned = view.paneProjection(0);
+    check(panned != before, "pan changes the camera");
+    QWheelEvent wheel(center, view.mapToGlobal(center), {}, {0, 120}, Qt::NoButton, Qt::NoModifier,
+                      Qt::NoScrollPhase, false);
+    QApplication::sendEvent(&view, &wheel);
+    check(view.paneProjection(0) != panned, "wheel zoom changes the camera");
+}
+
 void exerciseResolution(QElapsedTimer timer, bool native)
 {
     QSettings().setValue(QStringLiteral("languageMode"), QStringLiteral("en"));
     {
-        ViewerWindow window(timer, {});
+        ViewerWindow window(timer, {}, testSlicers());
         auto *viewport = dynamic_cast<Viewport *>(window.findChild<QWidget *>(QStringLiteral("viewport")));
         check(viewport != nullptr, "viewport");
         if (!native)
@@ -491,9 +513,9 @@ void exerciseResolution(QElapsedTimer timer, bool native)
         QTemporaryDir models;
         const auto modelPath = models.filePath(QStringLiteral("adaptive.obj"));
         write(modelPath, "v 0 0 0\nv 2 0 0\nv 0 3 0\nf 1 2 3\n");
-        bool sawInitialReduction = false;
+        std::vector<float> scales;
         const auto bufferChanged = QObject::connect(viewport, &QRhiWidget::fixedColorBufferSizeChanged, &window,
-            [&](QSize) { sawInitialReduction |= viewport->renderScale() == 0.5f; });
+            [&](QSize) { scales.push_back(viewport->renderScale()); });
         window.openFiles({modelPath});
         waitFor([&] { return modelReady(window, "A"); }, "load the adaptive resolution fixture");
         if (!native)
@@ -502,11 +524,22 @@ void exerciseResolution(QElapsedTimer timer, bool native)
             viewport->orbitFromCube({1, 0});
             return viewport->renderScale() == 1.0f;
         }, "adaptive reaches High while the model is continuously rotating");
-        check(sawInitialReduction, "adaptive reduces resolution for the first model frame");
+        check(!scales.empty() && scales.front() == 0.5f && scales.back() == 1.f
+              && std::ranges::count(scales, 1.f) == 1 && std::ranges::count(scales, 0.75f) == 0,
+              "adaptive goes directly from the first preview to native resolution");
+        scales.clear();
         for (int i = 0; i < 10; ++i)
             viewport->orbitFromCube({2, 1});
-        check(viewport->renderScale() == 1.0f && viewport->fixedColorBufferSize().isEmpty(),
-              "navigation keeps High after the initial model frame");
+        panAndZoom(*viewport);
+        settle();
+        check(scales.empty() && viewport->renderScale() == 1.0f && viewport->fixedColorBufferSize().isEmpty(),
+              "rotation, pan and wheel zoom leave the native buffer unchanged");
+        control<QToolButton>(window, "compareTool").click();
+        const auto otherPath = models.filePath(QStringLiteral("second.obj"));
+        write(otherPath, "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+        drop(*viewport, 1, {otherPath});
+        waitFor([&] { return modelReady(window, "B"); }, "load another model in comparison");
+        check(scales.empty() && viewport->renderScale() == 1.f, "the second pane preserves the first pane's resolution");
         QObject::disconnect(bufferChanged);
         auto &resolution = control<QComboBox>(window, "resolutionSetting");
         resolution.setCurrentIndex(resolution.findText(QStringLiteral("Extra High")));
@@ -1271,14 +1304,9 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
 
     window.resize(1080, 730);
     settle();
-    bool sawReducedResolution = false;
-    const auto scaleChanged = QObject::connect(&viewport, &QRhiWidget::fixedColorBufferSizeChanged, &window,
-        [&](QSize pixels) { sawReducedResolution |= !pixels.isEmpty(); });
     drop(viewport, 1, {paths[2], paths[3]});
     waitFor([&] { return modelReady(window, "A")
                       && modelReady(window, "B"); }, "OBJ + 3MF loaded");
-    QObject::disconnect(scaleChanged);
-    check(sawReducedResolution || viewport.renderScale() <= 0.75f, "adaptive starts with a reduced buffer");
     viewport.activate(1);
     check(unit.text() == QStringLiteral("in"), "3MF unit follows the active pane");
     viewport.activate(0);
@@ -2062,6 +2090,92 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
         check(slope(0.5f).blue() - slope(-0.5f).blue() >= 4, "raking light separates the two shallow slopes");
     }
 }
+// Run on a native graphics backend with --render-features.
+void exerciseRenderFeatures()
+{
+    auto scene = std::make_shared<Scene>();
+    auto &mesh = scene->meshes.emplace_back();
+    mesh.vertices = {{0,0,0}, {1,0,0}, {1,1,0}, {0,1,0}};
+    mesh.uv = {{0,1}, {1,1}, {1,0}, {0,0}};
+    mesh.triangles = {0,1,2, 0,2,3};
+    QImage green(4,4,QImage::Format_RGBA8888);
+    green.fill(Qt::green);
+    mesh.textures.push_back({0, 6, green});
+    QMatrix4x4 offset;
+    offset.translate(2, 0, 0);
+    scene->instances = {{0, {}}, {0, offset}};
+    finalize(*scene);
+    Viewport view(true);
+    view.resize(800, 600);
+    view.setScene(0, scene, false);
+    view.orient(0, {0,0,1});
+    view.show();
+    waitFor([&] { return view.renderStats().textured > 0; }, "textured frame");
+    const auto sample = [&](float x) {
+        const auto frame = view.grabFramebuffer();
+        check(!frame.isNull(), "read back graphics frame");
+        return frame.pixelColor((view.project(0, {x,0.5f,0}) * view.devicePixelRatioF()).toPoint());
+    };
+    check(sample(0.5f).green() > 120 && sample(2.5f).green() > 120,
+          "both transformed instances have the expected diffuse texture");
+    view.setSplit(true);
+    view.setScene(1, scene, false);
+    view.setContentRect(0, QRect(20, 120, 200, 320));
+    view.setContentRect(1, QRect(450, 160, 300, 240));
+    const auto span = [&](int side) {
+        return view.project(side, {3,0,0}).x() - view.project(side, {0,0,0}).x();
+    };
+    check(std::abs(span(0) - span(1)) < 0.1 && std::abs(view.project(0, {1.5f,0.5f,0}).x() - 120) < 0.1,
+          "linked cameras fit the smaller free space and center each model");
+    check(sample(0.5f).green() > 120, "pixel coordinates follow the inspector layout");
+    view.setContentRect(0, {});
+    view.setSplit(false);
+    view.setScene(1, {}, false);
+    view.setTextures(false);
+    waitFor([&] { return view.renderStats().textured == 0; }, "disable textures");
+    const auto red = sample(0.5f);
+    check(red.red() > red.green(), "texture switch restores default surface");
+    view.setStudioLighting(true);
+    view.setSampleCount(4);
+    settle();
+    check(sample(0.5f) != red && sample(0.5f).red() > 80, "studio lighting with multisampling");
+    view.setDisplay(Display::Mesh);
+    waitFor([&] { return view.renderStats().wire > 0; }, "asynchronous wireframe");
+    view.setVisibility(0, std::make_shared<InstanceMask>(InstanceMask{1, 0}));
+    waitFor([&] { return view.renderStats().instances == 1; }, "hide second instance");
+    check(sample(2.5f).red() < 80, "no stale instance after visibility change");
+    view.setDisplay(Display::Solid);
+    view.setSampleCount(1);
+    auto grid = std::make_shared<Scene>();
+    auto &surface = grid->meshes.emplace_back();
+    for (Index y = 0; y <= 256; ++y)
+        for (Index x = 0; x <= 256; ++x) {
+            surface.vertices.push_back({float(x), float(y), 0});
+            if (x != 256 && y != 256) {
+                const auto a = 257 * y + x;
+                surface.triangles.insert(surface.triangles.end(), {a, a+1, a+258, a, a+258, a+257});
+            }
+        }
+    grid->instances.push_back({0, {}});
+    finalize(*grid);
+    view.setScene(0, grid, false);
+    const auto checkDetail = [&] {
+        const auto frame = view.grabFramebuffer();
+        check(!frame.isNull() && frame.size() == view.size() * view.devicePixelRatioF()
+              && view.renderStats().triangles == 131072 && view.renderStats().instances == 1,
+              "all triangles render at native resolution throughout navigation");
+    };
+    checkDetail();
+    QElapsedTimer navigation;
+    navigation.start();
+    do {
+        view.orbitFromCube({0.2, 0.1});
+        QApplication::processEvents();
+        checkDetail();
+    } while (navigation.elapsed() < 250);
+    panAndZoom(view);
+    checkDetail();
+}
 }
 
 int main(int argc, char **argv)
@@ -2078,6 +2192,10 @@ int main(int argc, char **argv)
         timer.start();
         const bool native = app.platformName() != QStringLiteral("minimal");
         const auto args = app.arguments();
+        if (args.contains(QStringLiteral("--render-features"))) {
+            exerciseRenderFeatures();
+            return 0;
+        }
         const auto transportBenchmark = args.indexOf(QStringLiteral("--benchmark-estimate-transport"));
         if (transportBenchmark >= 0) {
             check(transportBenchmark + 2 < args.size(), "provide the Slicer executable and model paths");

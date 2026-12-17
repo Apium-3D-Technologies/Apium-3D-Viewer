@@ -116,11 +116,6 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report, std::vector<Sl
         defaultSurfaceColor_ = QColor::fromRgb(surfaceColor.rgb());
     buildUi();
     setDisplay(defaultDisplay_);
-    resolutionTimer_.setSingleShot(true);
-    resolutionTimer_.setInterval(150);
-    connect(&resolutionTimer_, &QTimer::timeout, this, [this] {
-        view_->setRenderScale(1.0f);
-    });
     updateRenderResolution();
     const auto theme = std::ranges::find(themeKeys, settings_.value(QStringLiteral("theme")).toString());
     setTheme(theme == themeKeys.end() ? Theme::Dark : Theme(theme - themeKeys.begin()));
@@ -654,10 +649,9 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
         Q_EMIT modelLoadFailed(side, failedPath, error);
         return;
     }
-    if (!replacing && (doc.loading || ((split_ || side == 0) && (!doc.firstFrame || view_->isNavigating())))) {
+    const bool waitForPreview = (split_ || side == 0) && doc.uploadError.isEmpty() && !doc.firstFrame;
+    if (!replacing && (doc.loading || waitForPreview)) {
         doc.refinement = std::move(result.scene);
-        if (!doc.loading && doc.firstFrame)
-            doc.refinementTimer.start(150);
         refreshUi();
         return;
     }
@@ -711,34 +705,28 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
 
 void ViewerWindow::updateRenderResolution()
 {
-    constexpr float mediumScale = 0.75f;
-    if (resolution_ != Resolution::Adaptive) {
-        resolutionTimer_.stop();
-        switch (resolution_) {
-        case Resolution::Low: view_->setRenderScale(0.5f); break;
-        case Resolution::Medium: view_->setRenderScale(mediumScale); break;
-        case Resolution::High: view_->setRenderScale(1.0f); break;
-        case Resolution::ExtraHigh: view_->setRenderScale(1.5f); break;
-        case Resolution::Adaptive: break;
-        }
-        return;
+    switch (resolution_) {
+    case Resolution::Low: view_->setRenderScale(0.5f); return;
+    case Resolution::Medium: view_->setRenderScale(0.75f); return;
+    case Resolution::High: view_->setRenderScale(1.0f); return;
+    case Resolution::ExtraHigh: view_->setRenderScale(1.5f); return;
+    case Resolution::Adaptive: break;
     }
 
+    // Both panes share a buffer. Once either model has been presented, keep
+    // native resolution even while the other pane loads its first frame.
     bool awaitingFirstFrame = false;
     for (int side = 0; side < (split_ ? 2 : 1); ++side) {
         const auto &doc = documents_[side];
-        const bool visible = !doc.visibility || std::ranges::any_of(*doc.visibility, [](auto entry) { return entry != 0; });
-        awaitingFirstFrame |= doc.scene && visible && !doc.firstFrame;
+        if (!doc.scene || !doc.uploadError.isEmpty())
+            continue;
+        if (doc.firstFrame) {
+            view_->setRenderScale(1.0f);
+            return;
+        }
+        awaitingFirstFrame |= !doc.visibility || std::ranges::any_of(*doc.visibility, [](auto entry) { return entry != 0; });
     }
-    // Reduce the buffer only for the initial frame, then converge to High even
-    // while navigating or waiting for the finer CAD mesh.
-    if (awaitingFirstFrame) {
-        resolutionTimer_.stop();
-        view_->setRenderScale(0.5f);
-    } else if (view_->renderScale() != 1.0f && !resolutionTimer_.isActive()) {
-        view_->setRenderScale(mediumScale);
-        resolutionTimer_.start();
-    }
+    view_->setRenderScale(awaitingFirstFrame ? 0.5f : 1.0f);
 }
 
 void ViewerWindow::applyRefinement(int side)
