@@ -94,6 +94,10 @@ must allow package creation. For an existing package, check that the viewer
 repository has write access under **Manage Actions access** in its settings.
 Only the default branch and validated release pushes update GHCR. A missing
 snapshot falls back to the previous Actions cache for vcpkg, then to source.
+If configuration or the vcpkg upload fails on `main`, the workflow saves
+available archives in Actions. Re-run the failed jobs to recover those
+archives even when GHCR still contains an older snapshot. Selecting
+**rebuild_dependencies** bypasses both caches.
 Cache publication errors fail a cache-only run and allow a release build
 to continue. Check the GHCR restore and publish steps for reuse counts.
 

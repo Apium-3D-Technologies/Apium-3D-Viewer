@@ -134,14 +134,17 @@ jobs:
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: ${{ env.CACHE_PYTHON }} scripts/ci-cache.py restore
-      - name: Seed a missing GHCR snapshot from the previous Actions cache
-        if: steps.ghcr.outputs.ports != 'true' && !inputs.rebuild_dependencies
+      - name: Recover vcpkg archives after a failed attempt or a GHCR miss
+        if: "!inputs.rebuild_dependencies && (steps.ghcr.outputs.ports != 'true' || github.run_attempt != '1')"
         continue-on-error: true
         uses: actions/cache/restore@v5
         with:
           path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-3-${{ env.CACHE_PLATFORM }}-seed
-          restore-keys: vcpkg-3-${{ env.CACHE_PLATFORM }}-
+          key: vcpkg-3-${{ env.CACHE_PLATFORM }}-recovery-${{ github.run_id }}-${{ github.run_attempt }}
+          # Only supplement an existing snapshot with this run's own recovery cache.
+          restore-keys: |
+            vcpkg-3-${{ env.CACHE_PLATFORM }}-recovery-${{ github.run_id }}-
+            ${{ steps.ghcr.outputs.ports != 'true' && format('vcpkg-3-{0}-', env.CACHE_PLATFORM) || '' }}
       - name: Prepare vcpkg binary cache
         run: ${{ env.CACHE_PYTHON }} -c "import os, pathlib; pathlib.Path(os.environ['VCPKG_DEFAULT_BINARY_CACHE']).mkdir(parents=True, exist_ok=True)"
       - name: Install Linux build dependencies
@@ -210,21 +213,23 @@ jobs:
           if [ "${{ matrix.arch }}" = arm64 ] && [ "${{ matrix.os }}" = linux ]; then options+=(-DVCPKG_INSTALL_OPTIONS=--allow-unsupported); fi
           if [ -n "$OSX_ARCH" ]; then options+=(-DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH"); fi
           python3 scripts/cmake-tool.py cmake --preset ${{ matrix.os }}-release "${options[@]}"
-      - name: Keep partial packages for a retry after a configure failure
-        if: >-
-          failure() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
-          (steps.configure-windows.outcome == 'failure' || steps.configure-unix.outcome == 'failure')
-        continue-on-error: true
-        uses: actions/cache/save@v5
-        with:
-          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
-          key: vcpkg-3-${{ env.CACHE_PLATFORM }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Publish new vcpkg archives to GHCR
+        id: publish-ports
         if: env.CACHE_WRITER == 'true'
         continue-on-error: ${{ env.CACHE_ONLY != 'true' }}
         env:
           GHCR_TOKEN: ${{ github.token }}
         run: ${{ env.CACHE_PYTHON }} scripts/ci-cache.py save-ports
+      - name: Keep vcpkg archives after a configuration or upload failure
+        if: >-
+          !cancelled() && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+          (steps.configure-windows.outcome == 'failure' || steps.configure-unix.outcome == 'failure' ||
+           steps.publish-ports.outcome == 'failure')
+        continue-on-error: true
+        uses: actions/cache/save@v5
+        with:
+          path: ${{ env.VCPKG_DEFAULT_BINARY_CACHE }}
+          key: vcpkg-3-${{ env.CACHE_PLATFORM }}-recovery-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Build patched cadmpeg on Windows
         if: steps.ghcr.outputs.prebuilt == '' && matrix.os == 'windows'
         shell: cmd
