@@ -111,7 +111,7 @@ namespace {
 
 using Clock = QElapsedTimer;
 
-enum class ModelFormat { Obj, Stl, ThreeMf, Step, Iges, Brep, Cadmpeg, Fbx, Gltf, Ply, Off, Collada, Dxf, ThreeDs, Unsupported };
+enum class ModelFormat { Obj, Stl, ThreeMf, Step, Iges, Brep, Cadmpeg, Fbx, Gltf, Ply, Off, Collada, StepZip, Dxf, ThreeDs, Unsupported };
 
 constexpr std::array formats{
     std::pair{QLatin1StringView("obj"), ModelFormat::Obj},
@@ -131,12 +131,16 @@ constexpr std::array formats{
     std::pair{QLatin1StringView("ply"), ModelFormat::Ply},
     std::pair{QLatin1StringView("off"), ModelFormat::Off},
     std::pair{QLatin1StringView("dae"), ModelFormat::Collada},
+    std::pair{QLatin1StringView("stpz"), ModelFormat::StepZip},
+    std::pair{QLatin1StringView("stepz"), ModelFormat::StepZip},
     std::pair{QLatin1StringView("dxf"), ModelFormat::Dxf},
     std::pair{QLatin1StringView("3ds"), ModelFormat::ThreeDs}
 };
 
 ModelFormat formatOf(const QString &path)
 {
+    if (path.endsWith(u".step.zip", Qt::CaseInsensitive) || path.endsWith(u".stp.zip", Qt::CaseInsensitive))
+        return ModelFormat::StepZip;
     const auto suffix = QFileInfo(path).suffix().toLower();
     const auto entry = std::ranges::find_if(formats, [&](const auto &format) { return format.first == suffix; });
     return entry == formats.end() ? ModelFormat::Unsupported : entry->second;
@@ -1472,6 +1476,49 @@ CadUnits readCad(ModelFormat format, const QString &path, const Cancel &cancel,
     return {};
 }
 
+// Never extract archive paths. Select one STEP payload and stream it to a
+// private, fixed destination so the existing CAD loader can handle it.
+void unpackStep(const QString &path, const QString &target, const Cancel &cancel)
+{
+    QFile input(path);
+    if (!input.open(QIODevice::ReadOnly) || input.size() <= 0)
+        throw std::runtime_error("Invalid STEP archive");
+    auto *bytes = input.map(0, input.size());
+    auto zip = openArchive(bytes, input.size());
+    if (!zip)
+        throw std::runtime_error("Invalid ZIP");
+    zip_int64_t member = -1;
+    const auto count = zip_get_num_entries(zip.get(), 0);
+    for (zip_int64_t i = 0; i < count && !*cancel; ++i) {
+        const auto name = QString::fromUtf8(zip_get_name(zip.get(), i, 0));
+        if (formatOf(name) != ModelFormat::Step)
+            continue;
+        if (member >= 0)
+            throw std::runtime_error("Ambiguous STEP archive");
+        member = i;
+    }
+    if (*cancel)
+        return;
+    zip_stat_t info{};
+    constexpr zip_uint64_t maxSize = 2ULL * 1024 * 1024 * 1024;
+    if (member < 0 || zip_stat_index(zip.get(), member, 0, &info) || !info.size || info.size > maxSize)
+        throw std::runtime_error("Missing or oversized STEP payload");
+    std::unique_ptr<zip_file_t, decltype(&zip_fclose)> entry(zip_fopen_index(zip.get(), member, 0), zip_fclose);
+    QFile output(target);
+    if (!entry || !output.open(QIODevice::WriteOnly))
+        throw std::runtime_error("Cannot extract STEP file");
+    QByteArray block(256 * 1024, Qt::Uninitialized);
+    while (!*cancel) {
+        const auto n = zip_fread(entry.get(), block.data(), block.size());
+        if (n < 0 || zip_uint64_t(output.pos() + n) > info.size || output.write(block.constData(), n) != n)
+            throw std::runtime_error("STEP archive read failed");
+        if (!n)
+            break;
+    }
+    if (!*cancel && (zip_uint64_t(output.pos()) != info.size || !output.flush()))
+        throw std::runtime_error("Incomplete STEP archive");
+}
+
 struct CadAssembly {
     std::vector<CadPart> parts;
     CadUnits units;
@@ -1775,10 +1822,19 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
     reportProgress(report, 0.02);
     try {
         if (format == ModelFormat::Step || format == ModelFormat::Iges || format == ModelFormat::Brep
-            || format == ModelFormat::Cadmpeg) {
+            || format == ModelFormat::Cadmpeg || format == ModelFormat::StepZip) {
             occ::handle<TDocStd_Document> doc = new TDocStd_Document(TCollection_ExtendedString("BinXCAF"));
             CadUnits units;
-            if (format == ModelFormat::Cadmpeg) {
+            if (format == ModelFormat::StepZip) {
+                QTemporaryDir workspace;
+                if (!workspace.isValid())
+                    throw std::runtime_error("No temporary directory");
+                const auto output = workspace.filePath(QStringLiteral("payload.step"));
+                unpackStep(path, output, cancel);
+                if (*cancel)
+                    return;
+                units = readCad(ModelFormat::Step, output, cancel, doc, 1, progressRange(report, 0.1, 0.55));
+            } else if (format == ModelFormat::Cadmpeg) {
                 QTemporaryDir workspace;
                 if (!workspace.isValid()) {
                     publish({{}, Error::ConversionFailed});

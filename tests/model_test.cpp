@@ -523,7 +523,7 @@ Connections: {
           && fbx.scene->fileUnit == QStringLiteral("m"), "FBX axis, translation and file units");
 
     const auto filters = modelFilePatterns().split(QLatin1Char(' '));
-    for (const auto *suffix : {"fbx", "glb", "gltf"})
+    for (const auto *suffix : {"fbx", "glb", "gltf", "dxf", "3ds", "stpz", "stepz"})
         check(filters.contains(QStringLiteral("*.") + QLatin1StringView(suffix))
               && supportsModel(QStringLiteral("Model.") + QLatin1StringView(suffix).toString().toUpper()),
               "new formats are accepted by the picker and drop router");
@@ -742,7 +742,20 @@ void importerTests()
     check(step.WriteStream(stream) == IFSelect_RetDone, "STEP fixture write");
     auto cad = read(files.filePath(QStringLiteral("précision.step")), QByteArray::fromStdString(stream.str()));
     check(cad.scene && cad.scene->isCad && cad.scene->triangles >= 12, "STEP geometry and tessellation");
+    const auto zipPath = files.filePath(QStringLiteral("fixture.zip"));
+    const auto payload = stream.str();
+    auto *zip = zip_open(QFile::encodeName(zipPath).constData(), ZIP_CREATE, nullptr);
+    check(zip && zip_file_add(zip, "nested/model.step", zip_source_buffer(zip, payload.data(), payload.size(), 0), 0) >= 0
+          && zip_close(zip) == 0, "write STEP archive");
+    QFile compressed(zipPath);
+    check(compressed.open(QIODevice::ReadOnly), "open STEP archive");
+    const auto compressedCad = read(files.filePath(QStringLiteral("assembly.stpz")), compressed.readAll());
+    check(compressedCad.scene && compressedCad.scene->isCad
+          && close(statistics(*compressedCad.scene).volume.value_or(0), 24), "compressed STEP remains analytic");
+    check(!read(files.filePath(QStringLiteral("broken.step.zip")), "invalid").scene, "reject malformed STEP archive");
     const auto properties = statistics(*cad.scene);
+    check(!statistics(*cad.scene, nullptr, std::make_shared<std::atomic_bool>(true)).cad,
+          "cancel CAD statistics even on a cache hit");
     check(properties.volume && close(*properties.volume, 24) && close(properties.area, 52), "STEP exact properties");
     check(properties.cad && properties.cad->solids == 1 && properties.cad->faces == 6, "STEP topology counts");
     check(!section(*cad.scene, {{1,0,0},{1,0,0}}).empty(), "STEP section curve");

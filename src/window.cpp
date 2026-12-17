@@ -347,7 +347,7 @@ void ViewerWindow::chooseFile(int side)
     const auto directory = settings_.value(QStringLiteral("lastDirectory"),
         QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation)).toString();
     const auto path = QFileDialog::getOpenFileName(this, tr("Open model"), directory,
-        tr("3D models") + QStringLiteral(" (") + modelFilePatterns() + QLatin1Char(')'));
+        tr("3D models") + QStringLiteral(" (") + modelFilePatterns() + QStringLiteral(" *.step.zip *.stp.zip)"));
     if (!path.isEmpty())
         open(side, path);
 }
