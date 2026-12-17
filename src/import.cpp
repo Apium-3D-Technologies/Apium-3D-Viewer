@@ -544,6 +544,83 @@ QMatrix4x4 matrix(const Lib3MF::sTransform &transform)
     return result;
 }
 
+auto openArchive(const uchar *bytes, qint64 size)
+{
+    auto *source = bytes ? zip_source_buffer_create(bytes, size, 0, nullptr) : nullptr;
+    auto *archive = source ? zip_open_from_source(source, ZIP_RDONLY, nullptr) : nullptr;
+    if (source && !archive)
+        zip_source_free(source);
+    return std::unique_ptr<zip_t, decltype(&zip_discard)>(archive, zip_discard);
+}
+
+// Slicer plate assignments are optional. Only use them if each build item
+// can be matched exactly once by model object ID and occurrence number.
+struct PlateLayout {
+    std::vector<QString> names;
+    std::map<std::pair<unsigned, unsigned>, std::size_t> assignments;
+};
+
+PlateLayout readPlates(const uchar *bytes, qint64 size)
+{
+    auto zip = openArchive(bytes, size);
+    zip_stat_t info{};
+    if (!zip || zip_stat(zip.get(), "Metadata/model_settings.config", 0, &info)
+        || !info.size || info.size > 4 * 1024 * 1024)
+        return {};
+    std::unique_ptr<zip_file_t, decltype(&zip_fclose)> entry(zip_fopen_index(zip.get(), info.index, 0), zip_fclose);
+    QByteArray data(qsizetype(info.size), Qt::Uninitialized);
+    if (!entry || zip_fread(entry.get(), data.data(), info.size) != data.size())
+        return {};
+    PlateLayout layout;
+    QXmlStreamReader xml(data);
+    bool plate = false, instance = false;
+    QString id, name, object, occurrence;
+    while (!xml.atEnd()) {
+        xml.readNext();
+        if (xml.isDTD())
+            return {};
+        if (xml.isStartElement()) {
+            if (xml.name() == u"plate") {
+                if (plate)
+                    return {};
+                plate = true;
+                id.clear();
+                name.clear();
+            } else if (plate && xml.name() == u"model_instance") {
+                instance = true;
+                object.clear();
+                occurrence.clear();
+            } else if (plate && xml.name() == u"metadata") {
+                const auto attributes = xml.attributes();
+                const auto key = attributes.value(u"key");
+                const auto value = attributes.value(u"value").toString();
+                if (instance && key == u"object_id")
+                    object = value;
+                else if (instance && key == u"instance_id")
+                    occurrence = value;
+                else if (!instance && (key == u"plater_name" || key == u"plate_name"))
+                    name = value;
+                else if (!instance && key == u"plater_id")
+                    id = value;
+            }
+        } else if (xml.isEndElement() && instance && xml.name() == u"model_instance") {
+            bool valid = false;
+            const auto key = std::pair{object.toUInt(), occurrence.toUInt(&valid)};
+            if (!key.first || !valid || !layout.assignments.emplace(key, layout.names.size()).second)
+                return {};
+            instance = false;
+        } else if (xml.isEndElement() && xml.name() == u"plate") {
+            if (id.isEmpty())
+                id = QString::number(layout.names.size() + 1);
+            layout.names.push_back(name.isEmpty() ? QStringLiteral("#") + id : name);
+            plate = false;
+        }
+    }
+    if (xml.hasError() || layout.names.size() < 2)
+        return {};
+    return layout;
+}
+
 void read3mf(const QString &path, Scene &scene, const Cancel &cancel, const LoadProgress &progress)
 {
     QFile file(path);
@@ -567,6 +644,7 @@ void read3mf(const QString &path, Scene &scene, const Cancel &cancel, const Load
     }, &context);
     reader->ReadFromBuffer({bytes, size_t(file.size())});
     reportProgress(progress, 0.55);
+    const auto plates = readPlates(bytes, file.size());
     file.unmap(bytes);
     constexpr std::array scales{0.001, 1.0, 10.0, 25.4, 304.8, 1000.0};
     const std::array names{QStringLiteral("µm"), QStringLiteral("mm"), QStringLiteral("cm"),
@@ -601,19 +679,39 @@ void read3mf(const QString &path, Scene &scene, const Cancel &cancel, const Load
     std::unordered_map<Lib3MF_uint32, std::size_t> meshIds;
     const auto meshCount = std::max<Lib3MF_uint64>(1, model->GetMeshObjects()->Count());
     std::unordered_set<Lib3MF_uint32> stack;
-    const auto visit = [&](auto &&self, const Lib3MF::PObject &obj, const QMatrix4x4 &transform) -> void {
+    std::size_t visited = 0;
+    struct TextureGroup {
+        Lib3MF::PTexture2DGroup group;
+        QImage image;
+    };
+    std::unordered_map<Lib3MF_uint32, TextureGroup> groups;
+    auto parts = std::make_shared<std::vector<Part>>();
+    const auto visit = [&](auto &&self, const Lib3MF::PObject &obj, const QMatrix4x4 &transform,
+                           std::vector<Part> &tree, QString label) -> void {
         if (*cancel)
             return;
+        // Shared subassemblies can expand exponentially even at modest depth.
+        if (++visited > 1'000'000)
+            throw std::runtime_error("Too many expanded 3MF objects");
         const auto id = obj->GetUniqueResourceID();
+        if (label.isEmpty())
+            label = QString::fromStdString(obj->GetName());
+        if (label.isEmpty())
+            label = QString::fromStdString(obj->GetPartNumber());
+        Part part{label, scene.instances.size(), 0, {}};
         if (obj->IsComponentsObject()) {
             if (stack.size() >= 128 || !stack.insert(id).second)
                 throw std::runtime_error("Invalid 3MF component hierarchy");
             const auto components = model->GetComponentsObjectByID(id);
             for (Lib3MF_uint32 i = 0, count = components->GetComponentCount(); i < count && !*cancel; ++i) {
                 const auto component = components->GetComponent(i);
-                self(self, component->GetObjectResource(), transform * matrix(component->GetTransform()));
+                self(self, component->GetObjectResource(), transform * matrix(component->GetTransform()),
+                     part.children, {});
             }
             stack.erase(id);
+            part.endInstance = scene.instances.size();
+            if (part.firstInstance != part.endInstance)
+                tree.push_back(std::move(part));
             return;
         }
         if (!obj->IsMeshObject())
@@ -631,78 +729,101 @@ void read3mf(const QString &path, Scene &scene, const Cancel &cancel, const Load
             Lib3MF_uint32 resource = 0, property = 0;
             const auto base = source->GetObjectLevelProperty(resource, property) ? rgb(resource, property) : fallbackColor;
             Cache cache;
+            std::map<std::tuple<unsigned, unsigned, unsigned>, Index> textured;
             for (std::size_t i = 0; i < triangles.size() && !*cancel; ++i) {
                 if (i % 1024 == 0)
                     reportProgress(progress, 0.55 + 0.4 * (meshIds.size() - 1 + double(i) / triangles.size())
                         / meshCount);
+                const bool assigned = i < props.size() && props[i].m_ResourceID;
+                const auto groupId = assigned ? props[i].m_ResourceID : resource;
+                TextureGroup *texture = nullptr;
+                if (groupId) {
+                    auto [it, addedGroup] = groups.try_emplace(groupId);
+                    if (addedGroup && model->GetPropertyTypeByID(groupId) == Lib3MF::ePropertyType::TexCoord) {
+                        auto &entry = it->second;
+                        try {
+                            entry.group = model->GetTexture2DGroupByID(groupId);
+                            const auto attachment = entry.group->GetTexture2D()->GetAttachment();
+                            if (attachment->GetStreamSize() <= 128 * 1024 * 1024) {
+                                std::vector<Lib3MF_uint8> data;
+                                attachment->WriteToBuffer(data);
+                                entry.image = textureBytes(data.data(), data.size());
+                            }
+                        } catch (const Lib3MF::ELib3MFException &) {
+                            qWarning("Unavailable 3MF texture, using surface colour");
+                        }
+                    }
+                    if (!it->second.image.isNull())
+                        texture = &it->second;
+                }
                 std::array<Index, 3> ids;
                 for (int j = 0; j < 3; ++j) {
                     const auto idx = triangles[i].m_Indices[j];
                     const auto &p = positions.at(idx).m_Coordinates;
-                    const auto color = i < props.size() && props[i].m_ResourceID
+                    if (texture) {
+                        const auto uvId = assigned ? props[i].m_PropertyIDs[j] : property;
+                        auto [it, fresh] = textured.try_emplace(std::tuple{idx, groupId, uvId}, 0);
+                        if (fresh) {
+                            const auto uv = texture->group->GetTex2Coord(uvId);
+                            it->second = vertex(mesh, {p[0], p[1], p[2]});
+                            mesh.uv.resize(mesh.vertices.size());
+                            mesh.uv.back() = {float(uv.m_U), 1 - float(uv.m_V)};
+                        }
+                        ids[j] = it->second;
+                        continue;
+                    }
+                    const auto color = assigned
                         ? rgb(props[i].m_ResourceID, props[i].m_PropertyIDs[j]) : base;
                     ids[j] = coloredVertex(mesh, cache, idx, {p[0],p[1],p[2]}, color);
                 }
                 triangle(mesh, ids[0], ids[1], ids[2]);
+                if (texture)
+                    textureRange(mesh, Index(mesh.triangles.size() - 3), texture->image);
             }
+            if (!mesh.uv.empty())
+                mesh.uv.resize(mesh.vertices.size());
         }
         scene.instances.push_back({at->second, transform});
+        part.endInstance = scene.instances.size();
+        tree.push_back(std::move(part));
+    };
+    const auto addItem = [&](const Lib3MF::PBuildItem &item, std::vector<Part> &tree) {
+        visit(visit, item->GetObjectResource(),
+              item->HasObjectTransform() ? scale * matrix(item->GetObjectTransform()) : scale,
+              tree, QString::fromStdString(item->GetPartNumber()));
     };
     auto items = model->GetBuildItems();
-    while (!*cancel && items->MoveNext()) {
-        const auto item = items->GetCurrent();
-        visit(visit, item->GetObjectResource(),
-              item->HasObjectTransform() ? scale * matrix(item->GetObjectTransform()) : scale);
+    std::vector<std::vector<Lib3MF::PBuildItem>> grouped(plates.names.size());
+    bool complete = !grouped.empty() && items->Count() == plates.assignments.size();
+    if (complete) {
+        std::unordered_map<unsigned, unsigned> occurrences;
+        while (!*cancel && items->MoveNext()) {
+            const auto item = items->GetCurrent();
+            const auto id = item->GetObjectResource()->GetModelResourceID();
+            const auto it = plates.assignments.find({id, occurrences[id]++});
+            if (it == plates.assignments.end()) {
+                complete = false;
+                items = model->GetBuildItems();
+                break;
+            }
+            grouped[it->second].push_back(item);
+        }
     }
-}
-
-class AssetProgress final : public Assimp::ProgressHandler {
-public:
-    explicit AssetProgress(Cancel cancel, LoadProgress progress)
-        : cancel_(std::move(cancel)), progress_(std::move(progress)) {}
-    bool Update(float value) override
-    {
-        if (value >= 0)
-            reportProgress(progress_, value);
-        return !*cancel_;
+    if (complete) {
+        for (std::size_t i = 0; i < grouped.size() && !*cancel; ++i) {
+            Part plate{plates.names[i], scene.instances.size(), 0, {}};
+            for (const auto &item : grouped[i])
+                addItem(item, plate.children);
+            plate.endInstance = scene.instances.size();
+            if (!plate.children.empty())
+                parts->push_back(std::move(plate));
+        }
+    } else {
+        while (!*cancel && items->MoveNext())
+            addItem(items->GetCurrent(), *parts);
     }
-
-private:
-    Cancel cancel_;
-    LoadProgress progress_;
-};
-
-class GltfIO final : public Assimp::IOSystem {
-public:
-    explicit GltfIO(QString entry) : entry_(std::move(entry)), directory_(entry_.left(entry_.lastIndexOf('/') + 1)) {}
-
-    bool Exists(const char *path) const override { return files_.Exists(localPath(path).constData()); }
-    char getOsSeparator() const override { return files_.getOsSeparator(); }
-    Assimp::IOStream *Open(const char *path, const char *mode) override
-    {
-        return files_.Open(localPath(path).constData(), mode);
-    }
-    void Close(Assimp::IOStream *stream) override { files_.Close(stream); }
-
-private:
-    // Assimp passes relative buffer URIs through as paths. Decode only the URI
-    // suffix, leaving the user's actual filename and directory spelling intact.
-    QByteArray localPath(const char *path) const
-    {
-        const auto requested = QDir::fromNativeSeparators(QString::fromUtf8(path));
-        if (requested != entry_ && requested.startsWith(directory_))
-            return (directory_ + QUrl::fromPercentEncoding(requested.mid(directory_.size()).toUtf8())).toUtf8();
-        return requested.toUtf8();
-    }
-
-    QString entry_, directory_;
-    Assimp::DefaultIOSystem files_;
-};
-
-QMatrix4x4 matrix(const aiMatrix4x4 &m)
-{
-    return {m.a1, m.a2, m.a3, m.a4, m.b1, m.b2, m.b3, m.b4,
-            m.c1, m.c2, m.c3, m.c4, m.d1, m.d2, m.d3, m.d4};
+    if (!parts->empty() && (parts->size() > 1 || !parts->front().children.empty() || !parts->front().name.isEmpty()))
+        scene.parts = parts;
 }
 
 template<class T>

@@ -608,6 +608,59 @@ void importerTests()
     check(std::abs(mf.scene->bounds.high.x() - 76.2) < 1e-3, "3MF transformed bounds");
     check(mf.scene->meshes[0].vertices[0].color == 0xffff0000, "3MF display color");
 
+    check(mf.scene->parts && mf.scene->parts->size() == 2, "3MF build item tree");
+    const auto plateProject = [&](int second) {
+        const auto path = files.filePath(QStringLiteral("plates%1.3mf").arg(second));
+        QFile file(path);
+        check(file.open(QIODevice::WriteOnly) && file.write(reinterpret_cast<const char *>(archive.data()),
+              archive.size()) == qint64(archive.size()), "write plate project");
+        file.close();
+        const auto plate = [&](const char *name, int index) {
+            return QByteArray("<plate><metadata key=\"plater_name\" value=\"") + name
+                + "\"/><model_instance><metadata key=\"object_id\" value=\"" + QByteArray::number(mesh->GetModelResourceID())
+                + "\"/><metadata key=\"instance_id\" value=\"" + QByteArray::number(index)
+                + "\"/></model_instance></plate>";
+        };
+        const auto xml = "<config>" + plate("Cover", 1) + plate("Frame", second) + "</config>";
+        auto *zip = zip_open(QFile::encodeName(path).constData(), 0, nullptr);
+        check(zip && zip_file_add(zip, "Metadata/model_settings.config",
+              zip_source_buffer(zip, xml.constData(), xml.size(), 0), 0) >= 0 && zip_close(zip) == 0,
+              "add plate assignments");
+        LoadResult result;
+        loadModel(path, token, [&](LoadResult loaded) { result = std::move(loaded); });
+        return result.scene;
+    };
+    const auto plates = plateProject(0);
+    check(plates && plates->parts && plates->parts->size() == 2 && plates->parts->front().name == QStringLiteral("Cover")
+          && plates->parts->front().children.size() == 1 && plates->instances.size() == 2
+          && close(plates->instances.front().transform(0,3), 50.8), "3MF plates preserve instance transforms");
+    const auto incomplete = plateProject(9);
+    check(incomplete && incomplete->parts && incomplete->parts->front().children.empty()
+          && incomplete->instances.size() == 2 && close(incomplete->instances.front().transform(0,3), 0),
+          "incomplete plate metadata preserves the original 3MF build");
+    const auto component = model->AddComponentsObject();
+    component->SetName("Assembly");
+    mesh->SetName("Insert");
+    component->AddComponent(mesh.get(), transform);
+    model->AddBuildItem(component.get(), library->GetIdentityTransform());
+    QBuffer png;
+    png.open(QIODevice::WriteOnly);
+    check(tile.save(&png, "PNG"), "encode texture");
+    const auto attachment = model->AddAttachment("/3D/Textures/tile.png",
+        "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dtexture");
+    attachment->ReadFromBuffer({reinterpret_cast<const Lib3MF_uint8 *>(png.data().constData()), size_t(png.size())});
+    const auto texture = model->AddTexture2DFromAttachment(attachment.get());
+    texture->SetContentType(Lib3MF::eTextureType::PNG);
+    const auto group = model->AddTexture2DGroup(texture.get());
+    const auto u = group->AddTex2Coord({0,0}), v = group->AddTex2Coord({1,0}), w = group->AddTex2Coord({0,1});
+    mesh->SetTriangleProperties(0, {group->GetUniqueResourceID(), {u,v,w}});
+    model->QueryWriter("3mf")->WriteToBuffer(archive);
+    const auto assembled = read(files.filePath(QStringLiteral("texture.3mf")),
+        QByteArray(reinterpret_cast<const char *>(archive.data()), qsizetype(archive.size())));
+    check(assembled.scene && assembled.scene->parts && assembled.scene->parts->size() == 3
+          && assembled.scene->parts->back().children.at(0).name == QStringLiteral("Insert")
+          && assembled.scene->meshes.at(0).textures.size() == 1, "textured nested 3MF assembly");
+
     STEPControl_Writer step;
     const auto box = BRepPrimAPI_MakeBox(2, 3, 4).Shape();
     check(step.Transfer(box, STEPControl_AsIs) == IFSelect_RetDone, "STEP fixture transfer");
