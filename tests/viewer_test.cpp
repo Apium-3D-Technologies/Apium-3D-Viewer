@@ -1861,6 +1861,7 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
         const auto beforeReports = viewport.orientation(0);
         viewport.queueSpaceMouseMotion({}, {1,0,0});
         viewport.queueSpaceMouseMotion({}, {1,0,0});
+        viewport.setSpaceMouseOptions(100, 100, false);
         const auto expected = beforeReports * QQuaternion::fromAxisAndAngle(1,0,0,-3.75f);
         waitFor([&] { return std::abs(QQuaternion::dotProduct(viewport.orientation(0), expected)) > 0.999999f; },
                 "two identical SpaceMouse reports contribute two rotation steps");

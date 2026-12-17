@@ -1012,8 +1012,13 @@ void Viewport::queueSpaceMouseButton(int button)
 
 void Viewport::setSpaceMouseOptions(int rotationPercent, int zoomPercent, bool legacy)
 {
-    spaceMouseRotationSpeed_ = rotationPercent * (spaceMouseRotationAt100Percent / 100);
-    spaceMouseZoomSpeed_ = zoomPercent * (spaceMouseZoomAt100Percent / 100);
+    const float rotation = spaceMouseRotationAt100Percent * rotationPercent / 100;
+    const float zoom = spaceMouseZoomAt100Percent * zoomPercent / 100;
+    // The first presented frame reapplies settings while input may be queued.
+    if (rotation == spaceMouseRotationSpeed_ && zoom == spaceMouseZoomSpeed_ && legacy == legacySpaceMouse_)
+        return;
+    spaceMouseRotationSpeed_ = rotation;
+    spaceMouseZoomSpeed_ = zoom;
     legacySpaceMouse_ = legacy;
     clearSpaceMouseMotion();
 }
