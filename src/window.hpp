@@ -34,7 +34,10 @@ class ViewerWindow final : public QMainWindow {
     Q_OBJECT
 
 public:
-    ViewerWindow(QElapsedTimer started, QString report, std::vector<SlicerApplication> slicers = installedSlicers());
+    explicit ViewerWindow(QElapsedTimer started, QString report, QStringList initialFiles = {});
+    // Embedders with a known application list can bypass system discovery.
+    ViewerWindow(QElapsedTimer started, QString report, std::vector<SlicerApplication> slicers,
+                 bool detectInstalled = false);
     ~ViewerWindow() override;
     void openFiles(const QStringList &files);
     void openSystemFile(const QString &path);
@@ -161,7 +164,17 @@ private:
     std::array<QToolButton *, 3> displayModes_{};
     QToolButton *slicerOverflow_ = nullptr;
     std::vector<SlicerApplication> slicers_;
-    const bool costEstimatorAvailable_;
+    bool costEstimatorAvailable_ = false, detectInstalled_ = false;
+    void initializeWindow(const QStringList &initialFiles, bool deferred);
+    std::atomic_bool cancelDiscovery_ = false;
+    bool discoveryPending_ = false;
+    void discoverSlicers();
+    void restoreShownSlicers();
+    void ensureSettings();
+    void buildCostPanels();
+    void translateSettings();
+    void syncSettings();
+    void startLoad(int side, const QString &path);
     QStringList shownSlicers_;
     struct SlicerControls {
         QToolButton *tool;
@@ -173,16 +186,16 @@ private:
     };
     std::vector<SlicerControls> slicerControls_;
     QToolButton *addSlicer_ = nullptr, *manageSlicers_ = nullptr;
-    QLabel *settingsTitle_ = nullptr;
+    QLabel *settingsTitle_ = nullptr, *settingsVersion_ = nullptr;
+    QGridLayout *settingsHeader_ = nullptr;
     QToolButton *settingsClose_ = nullptr;
     QGridLayout *settingsCardsLayout_ = nullptr;
-    QBoxLayout *modelSettingsLayout_ = nullptr;
     QGridLayout *slicerSettingsLayout_ = nullptr;
     std::array<QFrame *, 4> settingsCards_{};
     std::array<QLabel *, 4> settingsCardTitles_{};
     int settingsColumns_ = 0;
     QLabel *noInstalledSlicers_ = nullptr;
-    std::array<QLabel *, 13> settingLabels_{};
+    std::array<QLabel *, 16> settingLabels_{};
     std::array<QLabel *, 2> spaceMouseValues_{};
     QComboBox *theme_ = nullptr, *locale_ = nullptr, *defaultDisplayControl_ = nullptr, *assumedUnit_ = nullptr, *resolutionControl_ = nullptr;
     QComboBox *decimals_ = nullptr;
@@ -237,6 +250,8 @@ private:
     std::array<PaneUi, 2> panes_;
 
     void buildOverlays();
+    QScrollArea *makeInspector(const char *name);
+    void buildInspectors();
     bool hasVisibleModel() const;
     const SlicerApplication *slicerById(const QString &id) const;
     void chooseSlicer();

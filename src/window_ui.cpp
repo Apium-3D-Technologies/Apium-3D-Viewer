@@ -14,7 +14,6 @@
 #include <QDebug>
 #include <QDesktopServices>
 #include <QDir>
-#include <QDir>
 #include <QEvent>
 #include <QFont>
 #include <QFileInfo>
@@ -58,7 +57,7 @@ namespace apium {
 namespace {
 constexpr int margin = 10;
 constexpr int explorerWidth = 207;
-constexpr int settingRowHeight = 32;
+constexpr int settingRowHeight = 28;
 constexpr QSize toolbarIconSize(25, 25);
 constexpr int dropIconSourceSize = 66;
 constexpr int firstRole = Qt::UserRole;
@@ -394,33 +393,6 @@ void ViewerWindow::buildOverlays()
 
     connect(tools_[6], &QToolButton::clicked, this, [this] { requestModelAction({}); });
     connect(tools_[7], &QToolButton::clicked, this, [this](bool on) { setPanel(on ? Panel::CostEstimator : Panel::None); });
-    for (const auto &path : settings_.value(QStringLiteral("customSlicers")).toStringList()) {
-        if (!QDir::isAbsolutePath(path))
-            continue;
-        auto app = SlicerApplication::fromCustomPath(path);
-        if (!slicerById(app.id))
-            slicers_.push_back(std::move(app));
-    }
-    const auto savedNames = settings_.value(QStringLiteral("slicerNames")).toMap();
-    for (auto &app : slicers_) {
-        const auto name = savedNames.value(app.id).toString().trimmed();
-        if (!name.isEmpty())
-            app.name = name;
-    }
-    std::ranges::stable_sort(slicers_, [](const auto &first, const auto &second) {
-        return first.name.compare(second.name, Qt::CaseInsensitive) < 0;
-    });
-    if (settings_.contains(QStringLiteral("shownSlicers"))) {
-        shownSlicers_ = settings_.value(QStringLiteral("shownSlicers")).toStringList();
-    } else if (settings_.contains(QStringLiteral("hiddenSlicers"))) {
-        const auto hidden = settings_.value(QStringLiteral("hiddenSlicers")).toStringList();
-        for (const auto &app : slicers_)
-            if (!hidden.contains(app.id))
-                shownSlicers_.append(app.id);
-        settings_.setValue(QStringLiteral("shownSlicers"), shownSlicers_);
-    } else if (!slicers_.empty()) {
-        shownSlicers_.append(slicers_.front().id);
-    }
     slicerOverflow_ = button(toolbar_, "slicerOverflow", true);
     slicerOverflow_->setIconSize(toolbarIconSize);
     toolsLayout->addWidget(slicerOverflow_);
@@ -469,16 +441,6 @@ void ViewerWindow::buildOverlays()
             view_->orient(1, direction, true);
     };
 
-    const auto makeInspector = [&](const char *name) {
-        auto *scroll = new QScrollArea(stage_);
-        scroll->setObjectName(QString::fromLatin1(name));
-        surface(scroll);
-        scroll->setWidgetResizable(true);
-        scroll->setFrameShape(QFrame::NoFrame);
-        scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        scroll->viewport()->setAutoFillBackground(false);
-        return scroll;
-    };
     settingsBackdrop_ = new QWidget(stage_);
     settingsBackdrop_->setObjectName(QStringLiteral("settingsBackdrop"));
     settingsBackdrop_->setAttribute(Qt::WA_StyledBackground);
@@ -490,38 +452,93 @@ void ViewerWindow::buildOverlays()
     settingsShadow->setColor(QColor(0, 0, 0, 135));
     settingsOverlay_->setGraphicsEffect(settingsShadow);
     settingsOverlay_->hide();
-    const auto page = [&](QScrollArea *parent, const char *name, QLabel *&title) {
-        auto *widget = new QWidget(parent);
-        widget->setObjectName(QString::fromLatin1(name));
-        widget->installEventFilter(this);
-        widget->hide();
-        auto *layout = new QVBoxLayout(widget);
-        layout->setContentsMargins(11, 9, 11, 10);
-        layout->setSpacing(8);
-        title = new QLabel(widget);
-        title->setProperty("heading", true);
-        title->setWordWrap(true);
-        layout->addWidget(title);
-        return layout;
-    };
+    buildInspectors();
+}
 
-    auto *settingsPage = page(settingsOverlay_, "settingsPanel", settingsTitle_);
-    settingsPage->setContentsMargins(20, 16, 20, 16);
-    settingsPage->setSpacing(10);
+QScrollArea *ViewerWindow::makeInspector(const char *name)
+{
+    auto *scroll = new QScrollArea(stage_);
+    scroll->setObjectName(QString::fromLatin1(name));
+    surface(scroll);
+    scroll->setWidgetResizable(true);
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    scroll->viewport()->setAutoFillBackground(false);
+    return scroll;
+}
+
+void ViewerWindow::restoreShownSlicers()
+{
+    shownSlicers_.clear();
+    if (settings_.contains(QStringLiteral("shownSlicers"))) {
+        shownSlicers_ = settings_.value(QStringLiteral("shownSlicers")).toStringList();
+    } else if (settings_.contains(QStringLiteral("hiddenSlicers"))) {
+        const auto hidden = settings_.value(QStringLiteral("hiddenSlicers")).toStringList();
+        for (const auto &app : slicers_)
+            if (!hidden.contains(app.id))
+                shownSlicers_.append(app.id);
+        if (!discoveryPending_)
+            settings_.setValue(QStringLiteral("shownSlicers"), shownSlicers_);
+    } else if (!slicers_.empty()) {
+        shownSlicers_.append(slicers_.front().id);
+    }
+}
+
+void ViewerWindow::ensureSettings()
+{
+    if (settingsTitle_)
+        return;
+    for (const auto &path : settings_.value(QStringLiteral("customSlicers")).toStringList()) {
+        if (!QDir::isAbsolutePath(path))
+            continue;
+        auto app = SlicerApplication::fromCustomPath(path);
+        if (!slicerById(app.id))
+            slicers_.push_back(std::move(app));
+    }
+    const auto savedNames = settings_.value(QStringLiteral("slicerNames")).toMap();
+    for (auto &app : slicers_) {
+        const auto name = savedNames.value(app.id).toString().trimmed();
+        if (!name.isEmpty())
+            app.name = name;
+    }
+    std::ranges::stable_sort(slicers_, [](const auto &first, const auto &second) {
+        return first.name.compare(second.name, Qt::CaseInsensitive) < 0;
+    });
+    restoreShownSlicers();
+    auto *container = new QWidget(settingsOverlay_);
+    container->setObjectName(QStringLiteral("settingsPanel"));
+    container->installEventFilter(this);
+    auto *settingsPage = new QVBoxLayout(container);
+    settingsTitle_ = new QLabel(container);
+    settingsTitle_->setObjectName(QStringLiteral("settingsTitle"));
+    settingsTitle_->setProperty("heading", true);
+    settingsTitle_->setWordWrap(true);
+    settingsPage->setContentsMargins(12, 8, 12, 12);
+    settingsPage->setSpacing(6);
     settingsOverlay_->setWidget(settingsPage->parentWidget());
     settingsPage->parentWidget()->setAutoFillBackground(false);
-    settingsTitle_->setObjectName(QStringLiteral("settingsTitle"));
-    settingsPage->removeWidget(settingsTitle_);
-    auto *settingsHeader = new QHBoxLayout;
-    settingsHeader->addWidget(settingsTitle_, 1);
+    settingsHeader_ = new QGridLayout;
+    settingsHeader_->setVerticalSpacing(0);
+    settingsHeader_->setHorizontalSpacing(8);
+    settingsHeader_->setColumnStretch(0, 1);
+    settingsHeader_->setColumnStretch(2, 1);
+    settingsHeader_->addWidget(settingsTitle_, 0, 0, Qt::AlignLeading | Qt::AlignVCenter);
+    const auto version = QCoreApplication::applicationVersion();
+    if (!version.isEmpty()) {
+        settingsVersion_ = new QLabel(QStringLiteral("v") + version, container);
+        settingsVersion_->setObjectName(QStringLiteral("settingsVersion"));
+        settingsVersion_->setTextFormat(Qt::PlainText);
+        settingsVersion_->setProperty("secondary", true);
+        settingsHeader_->addWidget(settingsVersion_, 0, 1, Qt::AlignCenter);
+    }
     settingsClose_ = button(nullptr, "settingsClose");
     settingsClose_->setToolButtonStyle(Qt::ToolButtonIconOnly);
     settingsClose_->setFixedSize(32, 32);
-    settingsHeader->addWidget(settingsClose_, 0, Qt::AlignVCenter);
-    settingsPage->addLayout(settingsHeader);
+    settingsHeader_->addWidget(settingsClose_, 0, 2, Qt::AlignTrailing | Qt::AlignVCenter);
+    settingsPage->addLayout(settingsHeader_);
     connect(settingsClose_, &QToolButton::clicked, this, [this] { setSettingsOpen(false); });
     settingsCardsLayout_ = new QGridLayout;
-    settingsCardsLayout_->setSpacing(12);
+    settingsCardsLayout_->setSpacing(8);
     settingsPage->addLayout(settingsCardsLayout_);
     std::array<QGridLayout *, 4> forms{};
     constexpr std::array cardNames{"settingsAppearance", "settingsSpaceMouse", "settingsModels", "settingsSlicers"};
@@ -530,12 +547,14 @@ void ViewerWindow::buildOverlays()
         card->setObjectName(QString::fromLatin1(cardNames[i]));
         card->setProperty("settingsCard", true);
         auto *form = new QGridLayout(card);
-        form->setContentsMargins(16, 12, 16, 12);
-        form->setHorizontalSpacing(12);
-        form->setVerticalSpacing(8);
+        form->setContentsMargins(12, 8, 12, 8);
+        form->setHorizontalSpacing(8);
+        form->setVerticalSpacing(4);
         form->setColumnStretch(0, 1);
         auto *title = new QLabel;
         title->setProperty("heading", true);
+        title->setIndent(0);
+        title->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
         if (i != 3)
             form->addWidget(title, 0, 0, 1, 2);
         settingsCards_[i] = card;
@@ -543,28 +562,17 @@ void ViewerWindow::buildOverlays()
         forms[i] = form;
     }
     forms[0]->setColumnMinimumWidth(1, 152);
-    modelSettingsLayout_ = new QHBoxLayout;
-    modelSettingsLayout_->setSpacing(12);
-    forms[2]->addLayout(modelSettingsLayout_, 1, 0, 1, 2);
-    auto *associationsField = new QFrame;
-    associationsField->setObjectName(QStringLiteral("fileAssociationsSetting"));
-    associationsField->setProperty("modelSetting", true);
-    auto *associationsLayout = new QGridLayout(associationsField);
-    associationsLayout->setContentsMargins(10, 8, 10, 8);
-    associationsLayout->setVerticalSpacing(6);
-    associationsLayout->setRowStretch(0, 1);
-    associationsLayout->setRowMinimumHeight(1, settingRowHeight);
+    forms[2]->setColumnMinimumWidth(1, 132);
     fileAssociationsLabel_ = new QLabel;
-    fileAssociationsLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    fileAssociationsLabel_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
     fileAssociationsLabel_->setWordWrap(true);
     fileAssociationsButton_ = button(nullptr, "fileAssociationsButton");
     fileAssociationsButton_->setToolButtonStyle(Qt::ToolButtonTextOnly);
     fileAssociationsButton_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     fileAssociationsButton_->setMinimumHeight(settingRowHeight);
     fileAssociationsLabel_->setBuddy(fileAssociationsButton_);
-    associationsLayout->addWidget(fileAssociationsLabel_, 0, 0, Qt::AlignTop);
-    associationsLayout->addWidget(fileAssociationsButton_, 1, 0);
-    modelSettingsLayout_->addWidget(associationsField, 1);
+    forms[2]->addWidget(fileAssociationsLabel_, 1, 0);
+    forms[2]->addWidget(fileAssociationsButton_, 1, 1);
     connect(fileAssociationsButton_, &QToolButton::clicked, this, &ViewerWindow::showFileAssociations);
     theme_ = new OverlayComboBox;
     theme_->setObjectName(QStringLiteral("themeSetting"));
@@ -618,11 +626,25 @@ void ViewerWindow::buildOverlays()
         view_->setShowOriginalModelColors(show);
         refreshDimensions();
     });
-    const std::array<QWidget *, 13> settingControls{
+    const auto option = [&](const QString &key, bool fallback, auto apply) {
+        auto *toggle = new SettingsSwitch;
+        toggle->setObjectName(key + QStringLiteral("Setting"));
+        toggle->setChecked(settings_.value(key, fallback).toBool());
+        connect(toggle, &QCheckBox::toggled, this, [this, key, apply](bool enabled) {
+            settings_.setValue(key, enabled);
+            apply(enabled);
+        });
+        return toggle;
+    };
+    auto *textures = option(QStringLiteral("textures"), true, [this](bool on) { view_->setTextures(on); });
+    auto *studio = option(QStringLiteral("studioLighting"), false, [this](bool on) { view_->setStudioLighting(on); });
+    auto *antialiasing = option(QStringLiteral("antialiasing"), false, [this](bool on) { view_->setSampleCount(on ? 4 : 1); });
+    const std::array<QWidget *, 16> settingControls{
         locale_, currency_, theme_, defaultDisplayControl_, surfaceColorSetting_, assumedUnit_,
-        resolutionControl_, originalModelColors, decimals_, linked_, spaceMouseRotation_, spaceMouseZoom_, legacySpaceMouse_};
-    constexpr std::array cardFor{0, 0, 0, 0, 0, 2, 0, 0, 2, 2, 1, 1, 1};
-    std::array<int, 2> nextRow{1, 1};
+        resolutionControl_, originalModelColors, decimals_, linked_, spaceMouseRotation_, spaceMouseZoom_, legacySpaceMouse_,
+        textures, studio, antialiasing};
+    constexpr std::array cardFor{0, 0, 0, 0, 0, 2, 0, 0, 2, 2, 1, 1, 1, 0, 0, 0};
+    std::array<int, 3> nextRow{1, 1, 2};
     for (std::size_t i = 0; i < settingControls.size(); ++i) {
         auto *control = settingControls[i];
         auto *combo = qobject_cast<QComboBox *>(control);
@@ -633,28 +655,15 @@ void ViewerWindow::buildOverlays()
             combo->setMinimumHeight(settingRowHeight);
         }
         auto *label = settingLabels_[i] = new QLabel;
-        label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        // Let control rows absorb extra height so each heading stays at the top.
+        label->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Expanding);
         label->setWordWrap(true);
         label->setBuddy(control);
-        if (cardFor[i] == 2) {
-            auto *field = new QFrame;
-            field->setProperty("modelSetting", true);
-            auto *fieldLayout = new QGridLayout(field);
-            fieldLayout->setContentsMargins(10, 8, 10, 8);
-            fieldLayout->setVerticalSpacing(6);
-            fieldLayout->setRowStretch(0, 1);
-            fieldLayout->setRowMinimumHeight(1, settingRowHeight);
-            fieldLayout->addWidget(label, 0, 0, Qt::AlignTop);
-            fieldLayout->addWidget(control, 1, 0, combo ? Qt::Alignment{} : Qt::AlignLeading | Qt::AlignVCenter);
-            modelSettingsLayout_->addWidget(field, 1);
-            continue;
-        }
         const int card = cardFor[i];
         if (card == 0)
             control->setAttribute(Qt::WA_LayoutUsesWidgetRect);
         auto *form = forms[card];
         const int row = nextRow[card]++;
-        form->setRowMinimumHeight(row, settingRowHeight);
         form->addWidget(label, row, 0);
         if (auto *slider = qobject_cast<QSlider *>(control)) {
             auto *value = new QLabel;
@@ -662,13 +671,14 @@ void ViewerWindow::buildOverlays()
             value->setAlignment(Qt::AlignTrailing | Qt::AlignVCenter);
             form->addWidget(value, row, 1);
             const int sliderRow = nextRow[card]++;
-            form->setRowMinimumHeight(sliderRow, settingRowHeight);
+            form->setRowMinimumHeight(sliderRow, 18);
             form->addWidget(slider, sliderRow, 0, 1, 2, Qt::AlignTop);
             slider->setSingleStep(5);
             slider->setPageStep(25);
             spaceMouseValues_[slider == spaceMouseRotation_ ? 0 : 1] = value;
         } else {
-            form->addWidget(control, row, 1, card == 1 || control == originalModelColors ? Qt::AlignTrailing : Qt::Alignment{});
+            form->setRowMinimumHeight(row, settingRowHeight);
+            form->addWidget(control, row, 1, qobject_cast<QCheckBox *>(control) ? Qt::AlignTrailing : Qt::Alignment{});
         }
     }
     surfaceColorSetting_->setMinimumHeight(settingRowHeight);
@@ -692,7 +702,7 @@ void ViewerWindow::buildOverlays()
     auto *slicerHeader = new QFrame;
     slicerHeader->setObjectName(QStringLiteral("slicerSettingsHeader"));
     auto *slicerHeaderLayout = new QHBoxLayout(slicerHeader);
-    slicerHeaderLayout->setContentsMargins(0, 0, 0, 4);
+    slicerHeaderLayout->setContentsMargins(0, 0, 0, 2);
     slicerHeaderLayout->setSpacing(4);
     slicerHeaderLayout->addWidget(settingsCardTitles_[3], 1);
     addSlicer_ = slicerSettingsButton(slicerHeader, "addSlicer");
@@ -710,8 +720,8 @@ void ViewerWindow::buildOverlays()
     slicerList->setObjectName(QStringLiteral("slicerSettingsList"));
     slicerSettingsLayout_ = new QGridLayout(slicerList);
     slicerSettingsLayout_->setContentsMargins(0, 0, 0, 0);
-    slicerSettingsLayout_->setHorizontalSpacing(16);
-    slicerSettingsLayout_->setVerticalSpacing(4);
+    slicerSettingsLayout_->setHorizontalSpacing(10);
+    slicerSettingsLayout_->setVerticalSpacing(2);
     forms[3]->addWidget(slicerList, 1, 0, 1, 2);
     noInstalledSlicers_ = new QLabel;
     noInstalledSlicers_->setProperty("secondary", true);
@@ -788,6 +798,32 @@ void ViewerWindow::buildOverlays()
         settings_.setValue(QStringLiteral("spaceMouseLegacy"), on);
         applySpaceMouseSettings();
     });
+
+    translateSettings();
+    syncingUi_ = true;
+    syncSettings();
+    syncingUi_ = false;
+    settingsClose_->setIcon(ui::icon(ui::Icon::Clear, colors_));
+    styleSlicerControls();
+    refreshUi();
+}
+
+void ViewerWindow::buildInspectors()
+{
+    const auto page = [&](QScrollArea *parent, const char *name, QLabel *&title) {
+        auto *widget = new QWidget(parent);
+        widget->setObjectName(QString::fromLatin1(name));
+        widget->installEventFilter(this);
+        widget->hide();
+        auto *layout = new QVBoxLayout(widget);
+        layout->setContentsMargins(11, 9, 11, 10);
+        layout->setSpacing(8);
+        title = new QLabel(widget);
+        title->setProperty("heading", true);
+        title->setWordWrap(true);
+        layout->addWidget(title);
+        return layout;
+    };
 
     for (int side = 0; side < 2; ++side) {
         auto &ui = sectionUi_[side];
@@ -1046,22 +1082,10 @@ void ViewerWindow::buildOverlays()
         });
     }
 
-
     for (int side : {0, 1}) {
         auto *scroll = costInspectors_[side] = makeInspector(side ? "costInspectorB" : "costInspector");
         scroll->setWidgetResizable(false);
-        auto *panel = costPanels_[side] = new CostEstimatorPanel(settings_, side, std::nullopt, scroll, costEstimatorAvailable_);
-        panel->setBackgroundReady([this, side] {
-            const auto &doc = documents_[side];
-            return (side == 0 || split_) && doc.firstFrame && !doc.loading && !view_->isNavigating();
-        });
-        panel->installEventFilter(this);
-        scroll->setWidget(panel);
-        panel->setAutoFillBackground(false);
         scroll->hide();
-        connect(panel, &CostEstimatorPanel::inputsChanged, this, [this, side] {
-            costPanels_[1 - side]->syncInputsFrom(*costPanels_[side]);
-        });
     }
 
     for (int side = 0; side < 2; ++side) {
@@ -1169,6 +1193,133 @@ void ViewerWindow::buildOverlays()
     translateUi();
 }
 
+void ViewerWindow::buildCostPanels()
+{
+    if (costPanels_[0] || !costEstimatorAvailable_)
+        return;
+    for (int side : {0, 1}) {
+        auto *scroll = costInspectors_[side];
+        auto *panel = costPanels_[side] = new CostEstimatorPanel(settings_, side, std::nullopt, scroll, detectInstalled_);
+        panel->setBackgroundReady([this, side] {
+            const auto &doc = documents_[side];
+            return (side == 0 || split_) && doc.firstFrame && !doc.loading && !view_->isNavigating();
+        });
+        panel->installEventFilter(this);
+        scroll->setWidget(panel);
+        panel->setAutoFillBackground(false);
+        panel->setColors(colors_);
+        connect(panel, &CostEstimatorPanel::inputsChanged, this, [this, side] {
+            costPanels_[1 - side]->syncInputsFrom(*costPanels_[side]);
+        });
+    }
+    refreshCurrency();
+}
+
+void ViewerWindow::translateSettings()
+{
+    currency_->setPopupSearch(tr("Search currencies…"), tr("No matching currencies"));
+    refreshCurrency();
+    translateSlicerControls();
+    settingsTitle_->setText(tr("Settings"));
+    caption(settingsClose_, tr("Close settings"));
+    const auto cards = std::array{tr("Appearance"), tr("SpaceMouse"), tr("Models"), tr("Slicers")};
+    for (std::size_t i = 0; i < cards.size(); ++i)
+        settingsCardTitles_[i]->setText(cards[i]);
+    noInstalledSlicers_->setText(tr("No installed slicers found."));
+    fileAssociationsLabel_->setText(tr("File associations"));
+    caption(fileAssociationsButton_, tr("Manage file associations"));
+    fileAssociationsButton_->setText(tr("Manage"));
+    const auto settings = std::array{tr("Language"), tr("Currency"), tr("Theme"), tr("Default Display"),
+                                     tr("Default surface color"), tr("Default unit"), tr("Resolution"),
+                                     tr("Show original model colors"), tr("Decimal places"), tr("Link cameras"),
+                                     tr("Rotation speed"), tr("Zoom speed"), tr("Legacy mode"),
+                                     tr("Show textures"), tr("Studio lighting"), tr("Anti-aliasing (4× MSAA)")};
+    for (std::size_t i = 0; i < settings.size(); ++i) {
+        settingLabels_[i]->setText(settings[i]);
+        settingLabels_[i]->buddy()->setAccessibleName(settings[i]);
+    }
+    legacySpaceMouse_->setToolTip(tr("Reduces accidental zoom on older SpaceMouse devices."));
+    spaceMouseZoom_->setToolTip(tr("Set to 0% to disable SpaceMouse zoom."));
+    const auto locale = QLocale();
+    spaceMouseValues_[0]->setText(locale.toString(spaceMouseRotation_->value()) + locale.percent());
+    spaceMouseValues_[1]->setText(locale.toString(spaceMouseZoom_->value()) + locale.percent());
+    theme_->setItemText(0, tr("Dark"));
+    theme_->setItemText(1, tr("Light"));
+    theme_->setItemText(2, tr("System"));
+    locale_->setItemText(locale_->findData(QStringLiteral("system")), tr("System"));
+    const auto displayNames = std::array{tr("Solid"), tr("Mesh"), tr("X-ray")};
+    for (std::size_t i = 0; i < displayModes_.size(); ++i) {
+        defaultDisplayControl_->setItemText(int(i), displayNames[i]);
+    }
+    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::Adaptive)), tr("Adaptive"));
+    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::Low)), tr("Low"));
+    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::Medium)), tr("Medium"));
+    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::High)), tr("High"));
+    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::ExtraHigh)), tr("Extra High"));
+    for (int places = 0; places <= maxDecimalPlaces; ++places)
+        decimals_->setItemText(places, QLocale().toString(places));
+}
+
+void ViewerWindow::syncSettings()
+{
+    theme_->setCurrentIndex(int(themeMode_));
+    locale_->setCurrentIndex(std::max(0, locale_->findData(language_)));
+    defaultDisplayControl_->setCurrentIndex(int(defaultDisplay_));
+    assumedUnit_->setCurrentIndex(std::max(0, assumedUnit_->findData(defaultUnit_)));
+    resolutionControl_->setCurrentIndex(resolutionControl_->findData(int(resolution_)));
+    decimals_->setCurrentIndex(decimalPlaces_);
+    linked_->setChecked(settings_.value(QStringLiteral("linkedCameras"), true).toBool());
+}
+
+void ViewerWindow::discoverSlicers()
+{
+    // Give both comparison panes priority over shell and registry lookups.
+    for (int side = 0; side < (split_ ? 2 : 1); ++side) {
+        const auto &doc = documents_[side];
+        if ((doc.loading && doc.pendingLoadClock.elapsed() < 2000)
+            || (doc.scene && !doc.firstFrame && doc.uploadError.isEmpty() && isVisible() && doc.loadClock.elapsed() < 2000)) {
+            QTimer::singleShot(150, this, &ViewerWindow::discoverSlicers);
+            return;
+        }
+    }
+    workers_.start([this] {
+        auto apps = slicerCandidates(&cancelDiscovery_);
+        if (cancelDiscovery_)
+            return;
+        QMetaObject::invokeMethod(this, [this, apps = std::move(apps)]() mutable {
+            discoveryPending_ = false;
+            // A settings dialog may already be open when discovery completes.
+            const auto savedNames = settings_.value(QStringLiteral("slicerNames")).toMap();
+            for (auto &app : apps) {
+                if (slicerById(app.id))
+                    continue;
+                app.loadIcon();
+                costEstimatorAvailable_ |= app.id == QStringLiteral("apium") && app.development;
+                const auto name = savedNames.value(app.id).toString().trimmed();
+                if (!name.isEmpty())
+                    app.name = name;
+                slicers_.push_back(std::move(app));
+                if (settingsTitle_)
+                    addSlicerControls(slicers_.back());
+            }
+            if (!settingsTitle_) {
+                ensureSettings();
+            } else {
+                sortSlicerControls();
+                restoreShownSlicers();
+                for (std::size_t i = 0; i < slicerControls_.size(); ++i) {
+                    const QSignalBlocker blocker(slicerControls_[i].option);
+                    slicerControls_[i].option->setChecked(shownSlicers_.contains(slicers_[i].id));
+                }
+                layoutSlicerSettings(settingsColumns_);
+                styleSlicerControls();
+            }
+            buildCostPanels();
+            translateUi();
+        }, Qt::QueuedConnection);
+    }, -1);
+}
+
 void ViewerWindow::addSlicerControls(const SlicerApplication &app)
 {
     auto *tool = button(toolbar_, "slicerTool", true);
@@ -1184,8 +1335,8 @@ void ViewerWindow::addSlicerControls(const SlicerApplication &app)
     row->setAttribute(Qt::WA_StyledBackground);
     row->setProperty("slicerRow", true);
     auto *rowLayout = new QHBoxLayout(row);
-    rowLayout->setContentsMargins(8, 4, 8, 4);
-    rowLayout->setSpacing(10);
+    rowLayout->setContentsMargins(4, 2, 4, 2);
+    rowLayout->setSpacing(8);
     auto *logo = new QLabel;
     logo->setProperty("slicerLogo", true);
     logo->setFixedSize(30, 30);
@@ -1204,7 +1355,9 @@ void ViewerWindow::addSlicerControls(const SlicerApplication &app)
         bool accepted = false;
         const auto entered = QInputDialog::getText(this, tr("Rename slicer"), tr("Display name"),
                                                     QLineEdit::Normal, slicer->name, &accepted).trimmed();
-        if (!accepted || entered.isEmpty() || entered == slicer->name)
+        // The modal editor may have processed the result of asynchronous discovery.
+        slicer = std::ranges::find(slicers_, id, &SlicerApplication::id);
+        if (slicer == slicers_.end() || !accepted || entered.isEmpty() || entered == slicer->name)
             return;
         slicer->name = entered;
         auto names = settings_.value(QStringLiteral("slicerNames")).toMap();
@@ -1320,14 +1473,15 @@ void ViewerWindow::updateSlicerRemovalControls()
 void ViewerWindow::layoutSlicerSettings(int columns)
 {
     noInstalledSlicers_->setVisible(slicers_.empty());
-    const int slicerColumns = slicers_.size() > 1 ? std::max(1, columns) : 1;
+    // A slicer needs only its icon, name and switch, so one more fits per row.
+    const int slicerColumns = std::clamp(int(slicers_.size()), 1, columns + 1);
     for (int i = 0; i < int(slicerControls_.size()); ++i) {
         auto *row = slicerControls_[i].row;
         slicerSettingsLayout_->removeWidget(row);
         slicerSettingsLayout_->addWidget(row, i / slicerColumns, i % slicerColumns);
     }
-    slicerSettingsLayout_->setColumnStretch(0, 1);
-    slicerSettingsLayout_->setColumnStretch(1, slicerColumns == 2 ? 1 : 0);
+    for (int i = 0; i < 3; ++i)
+        slicerSettingsLayout_->setColumnStretch(i, i < slicerColumns ? 1 : 0);
     settingsCards_[3]->updateGeometry();
 }
 
@@ -1351,6 +1505,9 @@ void ViewerWindow::translateSlicerControls()
 
 void ViewerWindow::styleSlicerControls()
 {
+    const auto globe = ui::icon(ui::Icon::Globe, colors_, locale_->iconSize().width());
+    for (int i = 0; i < locale_->count(); ++i)
+        locale_->setItemIcon(i, globe);
     const int size = addSlicer_->iconSize().width();
     addSlicer_->setIcon(ui::icon(ui::Icon::Plus, colors_, size));
     manageSlicers_->setIcon(ui::icon(ui::Icon::Trash, colors_, size, true));
@@ -1374,53 +1531,18 @@ void ViewerWindow::translateUi()
                                   tr("Measure"), tr("Align view"), tr("Export"), tr("Print cost")};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         caption(tools_[i], names[i]);
+    tools_[7]->setAccessibleDescription({});
     if (!costEstimatorAvailable_) {
         const auto requirement = tr("Requires ApiumSlicer DEV.");
         tools_[7]->setToolTip(requirement);
         tools_[7]->setAccessibleDescription(requirement);
     }
-    currency_->setPopupSearch(tr("Search currencies…"), tr("No matching currencies"));
-    refreshCurrency();
-    translateSlicerControls();
     caption(slicerOverflow_, tr("More slicers"));
-    settingsTitle_->setText(names[0]);
-    caption(settingsClose_, tr("Close settings"));
-    const auto cards = std::array{tr("Appearance"), tr("SpaceMouse"), tr("Models"), tr("Slicers")};
-    for (std::size_t i = 0; i < cards.size(); ++i)
-        settingsCardTitles_[i]->setText(cards[i]);
-    noInstalledSlicers_->setText(tr("No installed slicers found."));
-    fileAssociationsLabel_->setText(tr("File associations"));
-    caption(fileAssociationsButton_, tr("Manage file associations"));
-    fileAssociationsButton_->setText(tr("Manage"));
-    const auto settings = std::array{tr("Language"), tr("Currency"), tr("Theme"), tr("Default Display"),
-                                     tr("Default surface color"), tr("Default unit"), tr("Resolution"),
-                                     tr("Show original model colors"), tr("Decimal places"), tr("Link cameras"),
-                                     tr("Rotation speed"), tr("Zoom speed"), tr("Legacy mode")};
-    for (std::size_t i = 0; i < settings.size(); ++i) {
-        settingLabels_[i]->setText(settings[i]);
-        settingLabels_[i]->buddy()->setAccessibleName(settings[i]);
-    }
-    legacySpaceMouse_->setToolTip(tr("Reduces accidental zoom on older SpaceMouse devices."));
-    spaceMouseZoom_->setToolTip(tr("Set to 0% to disable SpaceMouse zoom."));
-    const auto locale = QLocale();
-    spaceMouseValues_[0]->setText(locale.toString(spaceMouseRotation_->value()) + locale.percent());
-    spaceMouseValues_[1]->setText(locale.toString(spaceMouseZoom_->value()) + locale.percent());
-    theme_->setItemText(0, tr("Dark"));
-    theme_->setItemText(1, tr("Light"));
-    theme_->setItemText(2, tr("System"));
-    locale_->setItemText(locale_->findData(QStringLiteral("system")), tr("System"));
     const auto displayNames = std::array{tr("Solid"), tr("Mesh"), tr("X-ray")};
-    for (std::size_t i = 0; i < displayModes_.size(); ++i) {
-        defaultDisplayControl_->setItemText(int(i), displayNames[i]);
+    for (std::size_t i = 0; i < displayModes_.size(); ++i)
         caption(displayModes_[i], displayNames[i]);
-    }
-    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::Adaptive)), tr("Adaptive"));
-    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::Low)), tr("Low"));
-    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::Medium)), tr("Medium"));
-    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::High)), tr("High"));
-    resolutionControl_->setItemText(resolutionControl_->findData(int(Resolution::ExtraHigh)), tr("Extra High"));
-    for (int places = 0; places <= maxDecimalPlaces; ++places)
-        decimals_->setItemText(places, QLocale().toString(places));
+    if (settingsTitle_)
+        translateSettings();
     const std::array labels{tr("Bounding box"), tr("Box diagonal"), tr("Area"), tr("Volume"), tr("Visible parts"),
         tr("Solids"), tr("Faces"), tr("Mesh instances"), tr("Unique meshes"), tr("Vertices"), tr("Triangles"),
         tr("Open meshes"), tr("Open edges"), tr("Meshes with errors"),
@@ -1502,9 +1624,11 @@ void ViewerWindow::refreshCurrency()
     for (const auto &code : currencies)
         currency_->addItem(code, code);
     currency_->setCurrentIndex(std::max(0, currency_->findData(currencyMode_)));
+    currency_->setMinimumWidth(currency_->fontMetrics().horizontalAdvance(currency_->itemText(0)) + 58);
     const auto manual = currency_->currentData().toString();
     for (auto *panel : costPanels_)
-        panel->retranslate(manual.isEmpty() ? languageCurrency_ : manual);
+        if (panel)
+            panel->retranslate(manual.isEmpty() ? languageCurrency_ : manual);
 }
 
 void ViewerWindow::styleUi()
@@ -1531,14 +1655,12 @@ void ViewerWindow::styleUi()
         QWidget[surface="true"] { background: %1; border: 1px solid %2; border-radius: 9px; }
         QWidget#settingsBackdrop { background: rgba(9, 13, 19, 125); }
         QScrollArea#settingsOverlay { border: 1px solid %2; border-radius: 14px; }
-        QLabel#settingsTitle { font-size: 15pt; font-weight: 600; padding: 3px 0; }
+        QLabel#settingsTitle { font-size: 20px; font-weight: 600; }
         QFrame[settingsCard="true"] { background: %6; border: 1px solid %2; border-radius: 11px; }
         QFrame[settingsCard="true"] QComboBox, QToolButton#defaultSurfaceColorSetting { background: %1; }
         QToolButton#defaultSurfaceColorSetting { border-radius: 7px; padding: 3px 8px; }
         QToolButton#defaultSurfaceColorSetting:hover, QToolButton#defaultSurfaceColorSetting:focus { border-color: %4; }
-        QFrame[modelSetting="true"] { background: %1; border: 1px solid %2; border-radius: 8px; }
-        QFrame[modelSetting="true"] QComboBox, QToolButton#fileAssociationsButton { background: %6; }
-        QToolButton#fileAssociationsButton { border: 1px solid %2; border-radius: 7px; padding: 5px 8px; }
+        QToolButton#fileAssociationsButton { background: %1; border: 1px solid %2; border-radius: 7px; padding: 3px 8px; }
         QToolButton#fileAssociationsButton:hover, QToolButton#fileAssociationsButton:focus { border-color: %4; }
         QToolButton#settingsClose { padding: 4px; }
         QToolButton#settingsClose:hover { border-color: %2; }
@@ -1552,11 +1674,11 @@ void ViewerWindow::styleUi()
         QLabel { border: none; background: transparent; color: %3; }
         QLabel[heading="true"] { font-weight: 600; }
         QFrame[settingsCard="true"] QLabel[heading="true"] {
-            font-size: 14px; padding-bottom: 6px; border-bottom: 1px solid %2;
+            font-size: 14px; padding-bottom: 4px; border-bottom: 1px solid %2;
         }
         QLabel[secondary="true"] { color: %4; }
         QLabel[slicerLogo="true"] { background: %1; border: 1px solid %2; border-radius: 7px; }
-        QLabel[statsHeading="true"] { color: %8; font-weight: 600; padding: 6px 0 4px;
+        QLabel[statsHeading="true"] { color: %7; font-weight: 600; padding: 6px 0 4px;
                                       border-bottom: 1px solid %2; }
         QFrame[costResults="true"] { background: %6; border: 1px solid %2; border-radius: 8px; }
         QLabel[costPrimary="true"] { font-size: 15pt; font-weight: 600; }
@@ -1586,6 +1708,7 @@ void ViewerWindow::styleUi()
         QToolButton:disabled { color: %4; }
         QWidget#displayTools QToolButton { padding: 2px; }
         QComboBox { color: %3; border: 1px solid %2; border-radius: 7px; padding: 5px 25px 5px 8px; background: %6; }
+        QFrame[settingsCard="true"] QComboBox { padding: 3px 25px 3px 8px; }
         QComboBox[costSpeedField="true"] { padding-right: 1px; }
         QComboBox:hover, QComboBox:focus { border-color: %4; }
         QComboBox::drop-down { subcontrol-origin: border; subcontrol-position: center right; width: 23px; border: none; }
@@ -1620,9 +1743,6 @@ void ViewerWindow::styleUi()
                                 ui::Icon::Measure, ui::Icon::Align, ui::Icon::Export, ui::Icon::Calculator};
     for (std::size_t i = 0; i < tools_.size(); ++i)
         tools_[i]->setIcon(ui::icon(shapes[i], colors_, toolbarIconSize.width(), tools_[i]->isCheckable()));
-    const auto globe = ui::icon(ui::Icon::Globe, colors_, locale_->iconSize().width());
-    for (int i = 0; i < locale_->count(); ++i)
-        locale_->setItemIcon(i, globe);
     slicerOverflow_->setIcon(ui::icon(ui::Icon::More, colors_, slicerOverflow_->iconSize().width(), true));
     constexpr std::array displayShapes{ui::Icon::SolidModel, ui::Icon::MeshModel, ui::Icon::XrayModel};
     for (std::size_t i = 0; i < displayModes_.size(); ++i)
@@ -1638,14 +1758,17 @@ void ViewerWindow::styleUi()
         ui.clear->setIcon(clear);
         ui.finish->setIcon(ui::icon(ui::Icon::Check, colors_));
     }
-    settingsClose_->setIcon(clear);
+    if (settingsClose_)
+        settingsClose_->setIcon(clear);
     for (auto *panel : costPanels_)
-        panel->setColors(colors_);
+        if (panel)
+            panel->setColors(colors_);
     const auto copy = ui::icon(ui::Icon::Copy, colors_);
     for (auto &stats : statsUi_)
         for (auto &row : stats.rows)
             row.copy->setIcon(copy);
-    styleSlicerControls();
+    if (settingsTitle_)
+        styleSlicerControls();
     const auto dropIcon = ui::icon(ui::Icon::Open, colors_, dropIconSourceSize, false, dropIconSidePadding(dropIconSourceSize));
     for (auto &pane : panes_) {
         pane.open->setIcon(dropIcon);
@@ -1904,22 +2027,43 @@ void ViewerWindow::layoutOverlays()
         const int frame = 2 * settingsOverlay_->frameWidth();
         const int toolbarBottom = toolbar_->geometry().bottom() + 1;
         const int availableHeight = size.height() - toolbarBottom;
-        const int width = std::min(std::clamp(size.width() * 4 / 5, 600, 1120), size.width() - 4 * margin);
-        const int columns = width >= 720 ? 2 : 1;
+        const int controlWidth = std::max(152, currency_->minimumWidth());
+        const int minimumWide = std::max(720, 2 * (controlWidth + 180));
+        const int wideWidth = std::min(std::max(800, minimumWide), size.width() * 4 / 5);
+        const int columns = wideWidth >= minimumWide ? 2 : 1;
+        const int width = columns == 2 ? wideWidth : std::min(500, size.width() - 4 * margin);
+        if (settingsVersion_) {
+            // Reserve equal space on both sides, even with long localized titles.
+            const auto margins = page->layout()->contentsMargins();
+            const int available = width - frame - margins.left() - margins.right()
+                - settingsOverlay_->verticalScrollBar()->sizeHint().width();
+            const int sideWidth = std::max(settingsTitle_->sizeHint().width(), settingsClose_->width());
+            const bool inlineVersion = 2 * (sideWidth + settingsHeader_->horizontalSpacing())
+                + settingsVersion_->sizeHint().width() <= available;
+            if (inlineVersion != (settingsHeader_->itemAtPosition(0, 1) != nullptr)) {
+                settingsHeader_->removeWidget(settingsVersion_);
+                if (inlineVersion)
+                    settingsHeader_->addWidget(settingsVersion_, 0, 1, Qt::AlignCenter);
+                else
+                    settingsHeader_->addWidget(settingsVersion_, 1, 0, 1, 3, Qt::AlignCenter);
+            }
+        }
         if (settingsColumns_ != columns) {
             for (auto *card : settingsCards_)
                 settingsCardsLayout_->removeWidget(card);
-            for (int i = 0; i < int(settingsCards_.size()); ++i) {
-                if (columns == 2 && i >= 2)
-                    settingsCardsLayout_->addWidget(settingsCards_[i], i - 1, 0, 1, columns);
-                else
-                    settingsCardsLayout_->addWidget(settingsCards_[i], i / columns, i % columns);
+            if (columns == 2) {
+                // Place both shorter forms beside the taller appearance form.
+                settingsCardsLayout_->addWidget(settingsCards_[0], 0, 0, 2, 1);
+                settingsCardsLayout_->addWidget(settingsCards_[1], 0, 1);
+                settingsCardsLayout_->addWidget(settingsCards_[2], 1, 1);
+                settingsCardsLayout_->addWidget(settingsCards_[3], 2, 0, 1, 2);
+            } else {
+                for (int i = 0; i < int(settingsCards_.size()); ++i)
+                    settingsCardsLayout_->addWidget(settingsCards_[i], i, 0);
             }
             settingsCardsLayout_->setColumnStretch(0, 1);
             settingsCardsLayout_->setColumnStretch(1, columns == 2 ? 1 : 0);
-            modelSettingsLayout_->setDirection(columns == 2 ? QBoxLayout::LeftToRight : QBoxLayout::TopToBottom);
             layoutSlicerSettings(columns);
-            settingsCards_[2]->updateGeometry();
             settingsColumns_ = columns;
         }
         const std::array<QWidget *, 6> appearanceControls{
@@ -2054,17 +2198,12 @@ void ViewerWindow::refreshUi()
         tool->setEnabled(pending || canUseModel(0, action) || (split_ && canUseModel(1, action)));
     }
     divider_->setVisible(split_);
-    theme_->setCurrentIndex(int(themeMode_));
-    locale_->setCurrentIndex(std::max(0, locale_->findData(language_)));
-    defaultDisplayControl_->setCurrentIndex(int(defaultDisplay_));
+    if (settingsTitle_)
+        syncSettings();
     for (std::size_t i = 0; i < displayModes_.size(); ++i) {
         displayModes_[i]->setChecked(i == std::size_t(view_->display()));
         displayModes_[i]->setEnabled(hasModel);
     }
-    assumedUnit_->setCurrentIndex(std::max(0, assumedUnit_->findData(defaultUnit_)));
-    resolutionControl_->setCurrentIndex(resolutionControl_->findData(int(resolution_)));
-    decimals_->setCurrentIndex(decimalPlaces_);
-    linked_->setChecked(settings_.value(QStringLiteral("linkedCameras"), true).toBool());
     for (int pane = 0; pane < 2; ++pane) {
         auto &section = sectionUi_[pane];
         const auto &model = documents_[pane];
@@ -2114,14 +2253,18 @@ void ViewerWindow::refreshUi()
         statsUi_[i].inspector->setVisible(show && panel_ == Panel::Stats);
         const bool showCost = show && panel_ == Panel::CostEstimator;
         auto *cost = costPanels_[i];
-        const auto scene = model.refinement ? model.refinement : model.scene;
-        const auto unit = effectiveUnit(i);
-        const auto scale = scene && scene->unit.isEmpty() ? unitToMillimeters(unit) : 1.0;
-        const bool meshReady = scene && !model.loading && (!model.preview || model.refinement);
-        const bool pending = model.loading || (scene && (!model.stats || !meshReady));
-        cost->setModel(scene, model.visibility, scale, model.stats ? &*model.stats : nullptr, pending,
-            meshReady, QFileInfo(model.path).fileName(), unit, displayUnitScale(i));
-        cost->setActive(showCost);
+        if (cost) {
+            const auto scene = model.refinement ? model.refinement : model.scene;
+            const auto unit = effectiveUnit(i);
+            const auto scale = scene && scene->unit.isEmpty() ? unitToMillimeters(unit) : 1.0;
+            const bool meshReady = scene && scene->quality == Scene::Quality::Final && !model.loading && (!model.preview || model.refinement);
+            const bool pending = model.loading || (scene && ((!model.stats && !model.statsFailed)
+                || (model.preview && !model.refinement)));
+            const bool failed = scene && (model.statsFailed || scene->quality != Scene::Quality::Final) && !pending;
+            cost->setModel(failed ? nullptr : scene, model.visibility, scale, model.stats ? &*model.stats : nullptr, pending,
+                meshReady, QFileInfo(model.path).fileName(), unit, displayUnitScale(i));
+            cost->setActive(showCost);
+        }
         costInspectors_[i]->setVisible(showCost);
         pane.parts->setVisible(show && model.scene && model.scene->parts);
         pane.parts->setEnabled(!model.loading);
@@ -2262,9 +2405,12 @@ void ViewerWindow::setPanel(Panel panel)
         if (panel == Panel::Measure)
             for (auto &ui : measureUi_)
                 ui.inspector->verticalScrollBar()->setValue(0);
-        if (panel == Panel::CostEstimator)
+        if (panel == Panel::CostEstimator) {
             for (auto *inspector : costInspectors_)
                 inspector->verticalScrollBar()->setValue(0);
+            for (int side = 0; side < (split_ ? 2 : 1); ++side)
+                computeStats(side);
+        }
         if (panel == Panel::Stats) {
             for (int side = 0; side < (split_ ? 2 : 1); ++side) {
                 statsUi_[side].inspector->verticalScrollBar()->setValue(0);
@@ -2403,8 +2549,10 @@ void ViewerWindow::setSettingsOpen(bool open)
         refreshUi();
         return;
     }
-    if (open)
+    if (open) {
+        ensureSettings();
         setPanel(Panel::None);
+    }
     settingsOpen_ = open;
     settingsBackdrop_->setVisible(open);
     settingsOverlay_->setVisible(open);

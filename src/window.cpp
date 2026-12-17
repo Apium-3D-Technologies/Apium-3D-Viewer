@@ -93,11 +93,25 @@ bool nativeFileDialogAvailable()
 
 }
 
-ViewerWindow::ViewerWindow(QElapsedTimer started, QString report, std::vector<SlicerApplication> slicers)
-    : started_(started), report_(std::move(report)), slicers_(std::move(slicers)),
-      costEstimatorAvailable_(std::ranges::any_of(slicers_, [](const SlicerApplication &slicer) {
-          return slicer.id == QStringLiteral("apium") && slicer.development;
-      }))
+ViewerWindow::ViewerWindow(QElapsedTimer started, QString report, QStringList initialFiles)
+    : started_(started), report_(std::move(report)), detectInstalled_(true)
+{
+    discoveryPending_ = true;
+    initializeWindow(initialFiles, true);
+    QTimer::singleShot(0, this, &ViewerWindow::discoverSlicers);
+}
+
+ViewerWindow::ViewerWindow(QElapsedTimer started, QString report, std::vector<SlicerApplication> slicers,
+                           bool detectInstalled)
+    : started_(started), report_(std::move(report)), slicers_(std::move(slicers)), detectInstalled_(detectInstalled)
+{
+    costEstimatorAvailable_ = std::ranges::any_of(slicers_, [](const SlicerApplication &slicer) {
+        return slicer.id == QStringLiteral("apium") && slicer.development;
+    });
+    initializeWindow({}, false);
+}
+
+void ViewerWindow::initializeWindow(const QStringList &initialFiles, bool deferred)
 {
     setWindowTitle(QStringLiteral("Apium 3D Viewer"));
     resize(1080, 730);
@@ -106,6 +120,13 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report, std::vector<Sl
     workers_.setMaxThreadCount(std::clamp(QThread::idealThreadCount() / 2, 2, 4));
     statsWorkers_.setMaxThreadCount(1);
     statsWorkers_.setThreadPriority(QThread::LowPriority);
+    // Queue command-line files before building widgets. Results are delivered
+    // through the GUI event loop, just like subsequent drag-and-drop loads.
+    const bool preload = !initialFiles.isEmpty() && initialFiles.size() <= 2
+        && std::ranges::all_of(initialFiles, supportsModel);
+    if (preload)
+        for (int i = 0; i < initialFiles.size(); ++i)
+            startLoad(i, initialFiles[i]);
     defaultUnit_ = settings_.value(QStringLiteral("defaultUnit")).toString();
     resolution_ = Resolution(std::clamp(settings_.value(QStringLiteral("resolution"), 0).toInt(),
                                         int(Resolution::Adaptive), int(Resolution::ExtraHigh)));
@@ -115,12 +136,13 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report, std::vector<Sl
     if (surfaceColor.isValid())
         defaultSurfaceColor_ = QColor::fromRgb(surfaceColor.rgb());
     buildUi();
+    if (!deferred) {
+        ensureSettings();
+        buildCostPanels();
+    }
+    if (preload && initialFiles.size() == 2)
+        setSplit(true);
     setDisplay(defaultDisplay_);
-    resolutionTimer_.setSingleShot(true);
-    resolutionTimer_.setInterval(150);
-    connect(&resolutionTimer_, &QTimer::timeout, this, [this] {
-        view_->setRenderScale(1.0f);
-    });
     updateRenderResolution();
     const auto theme = std::ranges::find(themeKeys, settings_.value(QStringLiteral("theme")).toString());
     setTheme(theme == themeKeys.end() ? Theme::Dark : Theme(theme - themeKeys.begin()));
@@ -143,7 +165,10 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report, std::vector<Sl
             view_->queueSpaceMouseButton(button);
     };
     mouse_->motionCancelled = [this] { view_->clearSpaceMouseMotion(); };
-    applySpaceMouseSettings();
+    if (settingsTitle_)
+        applySpaceMouseSettings();
+    if (!preload)
+        openFiles(initialFiles);
     reportTimer_.setSingleShot(true);
     connect(&reportTimer_, &QTimer::timeout, this, &ViewerWindow::writeReport);
     for (int side = 0; side < 2; ++side) {
@@ -159,6 +184,7 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report, std::vector<Sl
 
 ViewerWindow::~ViewerWindow()
 {
+    cancelDiscovery_ = true;
     writeReport();
     for (auto &document : documents_) {
         if (document.modelLoad)
@@ -185,6 +211,11 @@ void ViewerWindow::buildUi()
     setCentralWidget(stage_);
     view_ = new Viewport(!report_.isEmpty());
     view_->setDefaultSurfaceColor(defaultSurfaceColor_);
+    view_->setStudioLighting(settings_.value(QStringLiteral("studioLighting"), false).toBool());
+    view_->setTextures(settings_.value(QStringLiteral("textures"), true).toBool());
+    if (settings_.value(QStringLiteral("antialiasing"), false).toBool())
+        view_->setSampleCount(4);
+    view_->setShowOriginalModelColors(settings_.value(QStringLiteral("showOriginalModelColors"), false).toBool());
     view_->setParent(stage_);
     view_->setObjectName(QStringLiteral("viewport"));
     view_->setFocusPolicy(Qt::StrongFocus);
@@ -294,10 +325,8 @@ QString ViewerWindow::matchingLanguage(const QStringList &preferences) const
 {
     for (const auto &preference : preferences) {
         const QLocale requested(preference);
-        for (int i = 0; i < locale_->count(); ++i) {
-            const auto code = locale_->itemData(i).toString();
-            if (code == QStringLiteral("system"))
-                continue;
+        for (const auto &code : {QStringLiteral("en"), QStringLiteral("de"), QStringLiteral("zh_CN"),
+                                 QStringLiteral("hi"), QStringLiteral("es"), QStringLiteral("fr"), QStringLiteral("ar")}) {
             const QLocale available(code);
             if (requested.language() == available.language() && requested.script() == available.script())
                 return code;
@@ -582,6 +611,15 @@ void ViewerWindow::open(int side, const QString &path)
 {
     if (side == 1)
         setSplit(true);
+    startLoad(side, path);
+    invalidatePick(side);
+    updateMeasureLines(side);
+    refreshUi();
+    refreshDimensions();
+}
+
+void ViewerWindow::startLoad(int side, const QString &path)
+{
     auto &doc = documents_[side];
     if (doc.pendingLoad)
         *doc.pendingLoad = true;
@@ -600,10 +638,6 @@ void ViewerWindow::open(int side, const QString &path)
     });
     // Keep the displayed model and its refinement until the replacement succeeds.
     doc.refinementTimer.stop();
-    invalidatePick(side);
-    updateMeasureLines(side);
-    refreshUi();
-    refreshDimensions();
     // Display resolution controls the render buffer, not the availability of a CAD preview.
     workers_.start([this, side, token, progress, path = doc.pendingPath] {
         loadModel(path, token, [this, side, token](LoadResult result) {
@@ -1279,7 +1313,11 @@ void ViewerWindow::presented(int side, double submitMs, double uploadMs, double 
         reportTimer_.start(0);
     if (!mouseStarted_) {
         mouseStarted_ = true;
-        QTimer::singleShot(0, this, [this] { mouse_->start(winId()); });
+        QTimer::singleShot(0, this, [this] {
+            ensureSettings();
+            applySpaceMouseSettings();
+            mouse_->start(winId());
+        });
     }
     if (doc.refinement && !doc.loading)
         doc.refinementTimer.start(0);

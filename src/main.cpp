@@ -9,6 +9,7 @@
 #include <QPainter>
 #include <QStyleFactory>
 #include <QTimer>
+#include <utility>
 #include <QSvgRenderer>
 
 class Application final : public QApplication {
@@ -80,9 +81,10 @@ int main(int argc, char **argv)
     parser.addOption(benchmark);
     parser.process(app);
 
-    apium::ViewerWindow window(start, parser.value(benchmark));
+    apium::ViewerWindow window(start, parser.value(benchmark), parser.positionalArguments() + std::exchange(app.pending, {}));
     app.window = &window;
-    window.openFiles(parser.positionalArguments() + app.pending);
+    if (!app.pending.isEmpty())
+        window.openFiles(app.pending);
     window.show();
     if (parser.value(benchmark).isEmpty())
         QTimer::singleShot(0, &window, [&window] { window.offerFileAssociationsOnFirstRun(); });

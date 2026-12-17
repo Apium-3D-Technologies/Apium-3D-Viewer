@@ -117,7 +117,7 @@ void exerciseLanguageSelection(const QElapsedTimer &timer)
     const auto languageMode = QStringLiteral("languageMode");
     const auto system = QStringLiteral("system");
     {
-        ViewerWindow window(timer, {});
+        ViewerWindow window(timer, {}, testSlicers());
         auto &language = control<QComboBox>(window, "languageSetting");
         check(language.currentData().toString() == system && !settings.contains(languageMode),
               "a fresh viewer follows the system without saving the detected language");
@@ -133,7 +133,7 @@ void exerciseLanguageSelection(const QElapsedTimer &timer)
               "manually selecting English saves a language override");
     }
     {
-        ViewerWindow window(timer, {});
+        ViewerWindow window(timer, {}, testSlicers());
         auto &language = control<QComboBox>(window, "languageSetting");
         check(language.currentData().toString() == QStringLiteral("en"),
               "a manual English override persists across restarts");
@@ -147,7 +147,7 @@ void exerciseLanguageSelection(const QElapsedTimer &timer)
              {"de-CH", "de"}, {"fr-CA", "fr"}, {"es-MX", "es"}, {"ar-EG", "ar"},
              {"hi-IN", "hi"}, {"zh-Hans-SG", "zh_CN"}, {"zh-TW", "en"}, {"ja-JP", "en"}}) {
         settings.setValue(QStringLiteral("language"), QString::fromLatin1(saved));
-        ViewerWindow window(timer, {});
+        ViewerWindow window(timer, {}, testSlicers());
         check(control<QComboBox>(window, "languageSetting").currentData().toString() == QString::fromLatin1(expected),
               saved);
     }
@@ -251,7 +251,7 @@ void exerciseMeasurementPerformance(const QElapsedTimer &timer, const QDir &fixt
         loadModel(path, std::make_shared<std::atomic_bool>(), [&](LoadResult result) { scene = std::move(result.scene); }, false);
         check(bool(scene), "load measurement performance fixture");
 
-        ViewerWindow window(timer, {});
+        ViewerWindow window(timer, {}, testSlicers());
         auto *viewportWidget = dynamic_cast<Viewport *>(&control<QWidget>(window, "viewport"));
         check(viewportWidget != nullptr, "performance viewport");
         auto &view = *viewportWidget;
@@ -547,12 +547,12 @@ void exerciseResolution(QElapsedTimer timer, bool native)
             check(viewport->grabFramebuffer().size() == viewport->fixedColorBufferSize(),
                   "Extra High renders to the supersampled buffer");
     }
-    ViewerWindow restarted(timer, {});
+    ViewerWindow restarted(timer, {}, testSlicers());
     check(control<QComboBox>(restarted, "resolutionSetting").currentText() == QStringLiteral("Extra High"),
           "a new viewer restores the saved Extra High resolution");
     for (const auto &[setting, label] : {std::pair{1, "Medium"}, std::pair{2, "High"}}) {
         QSettings().setValue(QStringLiteral("resolution"), setting);
-        ViewerWindow previous(timer, {});
+        ViewerWindow previous(timer, {}, testSlicers());
         check(control<QComboBox>(previous, "resolutionSetting").currentText() == QString::fromLatin1(label),
               "previously stored resolution values still select the same preset");
     }
@@ -598,7 +598,7 @@ void exerciseCustomSlicers(QElapsedTimer timer, const QTemporaryDir &directory)
         control<QToolButton>(window, "settingsTool").click();
     };
     {
-        ViewerWindow window(timer, {});
+        ViewerWindow window(timer, {}, testSlicers());
         openSettings(window);
         auto &add = control<QToolButton>(window, "addSlicer");
         auto &manage = control<QToolButton>(window, "manageSlicers");
@@ -650,7 +650,7 @@ void exerciseCustomSlicers(QElapsedTimer timer, const QTemporaryDir &directory)
               "the same application can only be added once");
         manage.click();
         check(remove->isVisible(), "the header trash shows the custom row's removal action");
-        for (const auto &installed : installedSlicers())
+        for (const auto &installed : testSlicers())
             check(!window.findChild<QToolButton *>(QStringLiteral("removeSlicer") + installed.id),
                   "detected slicers stay outside removal mode");
         control<QToolButton>(window, "settingsClose").click();
@@ -681,7 +681,7 @@ void exerciseCustomSlicers(QElapsedTimer timer, const QTemporaryDir &directory)
         option->setChecked(false);
     }
     {
-        ViewerWindow window(timer, {});
+        ViewerWindow window(timer, {}, testSlicers());
         openSettings(window);
         auto *option = window.findChild<QCheckBox *>(optionName);
         const auto *tool = window.findChild<QToolButton *>(toolName);
@@ -702,7 +702,7 @@ void exerciseCustomSlicers(QElapsedTimer timer, const QTemporaryDir &directory)
                   && !QSettings().value(QStringLiteral("shownSlicers")).toStringList().contains(slicer.id),
               "removing the custom slicer updates the settings and leaves the application on disk");
     }
-    ViewerWindow restarted(timer, {});
+    ViewerWindow restarted(timer, {}, testSlicers());
     check(!restarted.findChild<QCheckBox *>(optionName), "the deleted entry stays removed after restart");
     const auto secondPath = directory.filePath(QStringLiteral("Another Slicer.exe"));
     QFile secondExecutable(secondPath);
@@ -714,7 +714,7 @@ void exerciseCustomSlicers(QElapsedTimer timer, const QTemporaryDir &directory)
     QSettings().setValue(QStringLiteral("slicerNames"), QVariantMap{
         {slicer.id, QStringLiteral("Zulu Slicer")},
         {SlicerApplication::fromCustomPath(secondPath).id, QStringLiteral("Alpha Slicer")}});
-    ViewerWindow sorted(timer, {});
+    ViewerWindow sorted(timer, {}, testSlicers());
     auto *toolbarLayout = control<QWidget>(sorted, "toolbar").layout();
     auto *firstTool = sorted.findChild<QToolButton *>(toolName);
     auto *secondTool = sorted.findChild<QToolButton *>(QStringLiteral("slicerTool")
@@ -767,7 +767,7 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
                   "display cube faces stay transparent");
         }
     }
-    auto slicers = installedSlicers();
+    auto slicers = testSlicers();
     std::ranges::stable_sort(slicers, [](const auto &first, const auto &second) {
         return first.name.compare(second.name, Qt::CaseInsensitive) < 0;
     });
@@ -906,9 +906,16 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
                   && stage.children().indexOf(&settingsBackdrop) < stage.children().indexOf(&settingsOverlay)
                   && settingsOverlay.graphicsEffect(),
               "settings dims the scene and appears above it with a shadow");
-        check(settingsOverlay.width() >= stage.width() * 3 / 4
+        const auto &version = control<QLabel>(window, "settingsVersion");
+        const auto &title = control<QLabel>(window, "settingsTitle");
+        check(version.isVisible() && version.text() == QStringLiteral("v") + QCoreApplication::applicationVersion()
+                  && !version.geometry().intersects(title.geometry())
+                  && !version.geometry().intersects(settingsClose.geometry())
+                  && std::abs(version.geometry().center().x() - settingsOverlay.widget()->rect().center().x()) <= 1,
+              "the settings header centers the full application version");
+        check(settingsOverlay.width() <= (size.width() == 600 ? 500 : 800)
                   && settingsOverlay.viewport()->width() >= settingsOverlay.widget()->minimumSizeHint().width(),
-              "settings scales with the window and fits its controls horizontally");
+              "compact settings fit all controls horizontally");
         check(stage.childAt(settingsTool.mapTo(&stage, settingsTool.rect().center())) == &settingsTool,
               "settings leaves its toolbar button accessible to the pointer");
         check(stage.childAt(QPoint(5, stage.height() / 2)) == &settingsBackdrop,
@@ -1576,8 +1583,8 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
     check(viewport.orientation(viewport.activeSide()) == beforeSettings,
           "camera shortcuts do not move the view behind Settings");
     auto &settings = control<QWidget>(window, "settingsPanel");
-    check(settings.findChildren<QCheckBox *>().size() == qsizetype(slicers.size()) + 3,
-          "settings offers only installed slicers alongside the color, camera, and legacy switches");
+    check(settings.findChildren<QCheckBox *>().size() == qsizetype(slicers.size()) + 6,
+          "settings offers the rendering, camera, legacy and installed slicer switches");
     const auto combos = settings.findChildren<QComboBox *>();
     check(combos.size() == 7, "settings controls include currency");
     auto *language = &control<QComboBox>(window, "languageSetting");
@@ -1664,31 +1671,35 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         const auto &spaceMouseCard = control<QFrame>(window, "settingsSpaceMouse");
         const auto &modelsCard = control<QFrame>(window, "settingsModels");
         const auto &slicersCard = control<QFrame>(window, "settingsSlicers");
-        const bool stacked = extent.width() == 600;
+        const bool stacked = spaceMouseCard.y() > appearanceCard.y();
+        check((extent.width() > 600 || stacked) && (extent.width() < 1440 || !stacked),
+              "settings stack at minimum width and share a row on wide windows");
+        check(currency->width() >= currency->fontMetrics().horizontalAdvance(currency->itemText(0)) + 40,
+              "automatic currency has space for its translated text and arrow");
         check(stacked
-                ? appearanceCard.y() < spaceMouseCard.y() && appearanceCard.x() == spaceMouseCard.x()
-                : appearanceCard.y() == spaceMouseCard.y() && appearanceCard.x() != spaceMouseCard.x()
+                ? appearanceCard.geometry().bottom() < spaceMouseCard.y() && appearanceCard.x() == spaceMouseCard.x()
+                : appearanceCard.y() == spaceMouseCard.y() && appearanceCard.geometry().right() < spaceMouseCard.x()
                   && std::abs(appearanceCard.width() - spaceMouseCard.width()) <= 1
-                  && appearanceCard.height() == spaceMouseCard.height(),
-              "appearance and SpaceMouse stack or share a row with matching dimensions");
-        check(modelsCard.geometry().left() == appearanceCard.geometry().left()
-                  && modelsCard.geometry().right() == std::max(appearanceCard.geometry().right(), spaceMouseCard.geometry().right())
-                  && modelsCard.geometry().bottom() < slicersCard.geometry().top()
-                  && modelsCard.x() == slicersCard.x() && modelsCard.width() == slicersCard.width(),
-              "Models and Slicers span the settings grid");
-        const std::array<QWidget *, 3> modelControls{*unitCombo, &decimalPlaces, &linked};
-        QWidget *previousField = nullptr;
+                  && appearanceCard.geometry().bottom() == modelsCard.geometry().bottom(),
+              "the two shorter forms share the height of Appearance on wide windows");
+        check(modelsCard.geometry().left() == spaceMouseCard.geometry().left()
+                  && modelsCard.geometry().right() == spaceMouseCard.geometry().right()
+                  && spaceMouseCard.geometry().bottom() < modelsCard.y()
+                  && modelsCard.geometry().bottom() < slicersCard.y()
+                  && slicersCard.x() == appearanceCard.x()
+                  && slicersCard.geometry().right() == modelsCard.geometry().right(),
+              "Models sits under SpaceMouse and Slicers spans the grid");
+        const std::array<QWidget *, 4> modelControls{
+            &control<QToolButton>(window, "fileAssociationsButton"), *unitCombo, &decimalPlaces, &linked};
+        const auto labels = modelsCard.findChildren<QLabel *>();
+        int bottom = 0;
         for (auto *modelControl : modelControls) {
-            auto *field = modelControl->parentWidget();
-            const auto *label = field->findChild<QLabel *>();
-            check(label && label->buddy() == modelControl && label->x() == modelControl->x()
-                      && label->geometry().bottom() < modelControl->y(),
-                  "each model control sits directly below its own label");
-            if (previousField)
-                check(stacked ? previousField->geometry().bottom() < field->y()
-                              : previousField->geometry().right() < field->x() && previousField->y() == field->y(),
-                      "model settings are separated in a row or stack");
-            previousField = field;
+            const auto label = std::ranges::find(labels, modelControl, &QLabel::buddy);
+            check(label != labels.end() && (*label)->geometry().right() < modelControl->x()
+                      && (*label)->y() > bottom && modelControl->y() > bottom
+                      && modelsCard.rect().contains(modelControl->geometry()),
+                  "each model setting fits beside its label in a separate row");
+            bottom = std::max((*label)->geometry().bottom(), modelControl->geometry().bottom());
         }
         const auto &colorSetting = control<QToolButton>(window, "defaultSurfaceColorSetting");
         check(currency->x() == language->x() && currency->size() == language->size(),
@@ -1700,12 +1711,12 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
         if (slicerOptions.size() >= 2) {
             const auto *first = slicerOptions[0]->parentWidget();
             const auto *second = slicerOptions[1]->parentWidget();
-            check(stacked ? first->x() == second->x() && first->y() < second->y()
-                          : first->x() < second->x() && first->y() == second->y(),
-                  "slicer rows use two columns when the settings grid is wide");
+            check(first->geometry().right() < second->x() && first->y() == second->y(),
+                  "slicer rows fit side by side even in compact settings");
         }
-        check(control<QWidget>(window, "settingsOverlay").width() >= extent.width() * 3 / 4,
-              "settings width grows with the main window");
+        const int maxWidth = stacked ? 500 : std::max(800, 2 * (currency->minimumWidth() + 180));
+        check(settingsOverlay.width() <= maxWidth && settingsOverlay.horizontalScrollBar()->maximum() == 0,
+              "settings stop growing beyond the compact width");
         for (int lang : {1, 2, 3, 4, 5, 6, 0}) {
             language->setCurrentIndex(lang);
             check(settingsTool.text() == settingsCaptions[lang], "language applies immediately");
@@ -1715,6 +1726,32 @@ void exercise(ViewerWindow &window, Viewport &viewport, const QStringList &paths
                 theme->setCurrentIndex(themeIndex);
                 QApplication::processEvents();
                 checkLayout(window);
+                const auto &version = control<QLabel>(window, "settingsVersion");
+                const auto &title = control<QLabel>(window, "settingsTitle");
+                check(settingsOverlay.horizontalScrollBar()->maximum() == 0
+                          && std::abs(version.geometry().center().x() - settings.rect().center().x()) <= 1
+                          && version.width() >= version.fontMetrics().horizontalAdvance(version.text())
+                          && !version.geometry().intersects(settingsClose.geometry())
+                          && !version.geometry().intersects(title.geometry()),
+                      "translated settings keep the version centered and readable");
+                const auto heading = [](const QFrame &card) {
+                    const auto labels = card.findChildren<QLabel *>();
+                    const auto it = std::ranges::find_if(labels, [](const QLabel *label) {
+                        return label->property("heading").toBool();
+                    });
+                    check(it != labels.end(), "settings card has a heading");
+                    return *it;
+                };
+                const auto *appearance = heading(appearanceCard);
+                check(title.font().pixelSize() > appearance->font().pixelSize(),
+                      "the main settings title is larger than the card headings");
+                for (const auto *card : {&spaceMouseCard, &modelsCard}) {
+                    const auto *label = heading(*card);
+                    check(label->font() == appearance->font() && label->x() == appearance->x()
+                              && label->y() == appearance->y() && label->height() == appearance->height()
+                              && card->width() - label->width() == appearanceCard.width() - appearance->width(),
+                          "card headings and their bottom borders have matching insets");
+                }
                 if (native && extent.width() == 1440 && lang == 0)
                     for (const auto *tool : slicerButtons)
                         check(tool->toolButtonStyle() == Qt::ToolButtonTextUnderIcon,
@@ -2184,6 +2221,7 @@ int main(int argc, char **argv)
     app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
     app.setOrganizationName(QStringLiteral("ApiumViewerTests"));
     app.setApplicationName(QStringLiteral("OverlayTests"));
+    app.setApplicationVersion(QStringLiteral("2.7.3-beta.1"));
     QTemporaryDir directory;
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, directory.path());
@@ -2203,7 +2241,7 @@ int main(int argc, char **argv)
             return 0;
         }
         if (args.contains(QStringLiteral("--file-associations"))) {
-            ViewerWindow window(timer, {});
+            ViewerWindow window(timer, {}, testSlicers());
             window.show();
             const auto closeAndCheck = [&window] {
                 auto *dialog = window.findChild<QDialog *>(QStringLiteral("fileAssociationsDialog"));
@@ -2303,7 +2341,7 @@ int main(int argc, char **argv)
             const bool requireSlicing = args.contains(QStringLiteral("--require-apium-slicer"));
             const SlicerApplication stableSlicer{.id = QStringLiteral("apium"), .name = QStringLiteral("ApiumSlicer")};
             for (const auto &slicers : {std::vector<SlicerApplication>{}, std::vector{stableSlicer}}) {
-                ViewerWindow window(timer, {}, slicers);
+                ViewerWindow window(timer, {}, slicers, requireSlicing);
                 auto &viewport = dynamic_cast<Viewport &>(control<QWidget>(window, "viewport"));
                 if (!native)
                     viewport.setApi(QRhiWidget::Api::Null);
@@ -2508,7 +2546,7 @@ int main(int argc, char **argv)
                     "confirming the currency applies it and closes the dropdown");
             };
             {
-                ViewerWindow window(timer, {}, slicers);
+                ViewerWindow window(timer, {}, slicers, requireSlicing);
                 open(window);
                 auto &panel = control<QWidget>(window, "costEstimator");
                 auto &right = control<QWidget>(window, "costEstimatorB");
@@ -2847,7 +2885,7 @@ int main(int argc, char **argv)
                 check(!tool.isChecked() && !panel.isVisible(), "opening another tool closes the cost inspectors");
                 typeSpeed(QStringLiteral("200"));
             }
-            ViewerWindow restarted(timer, {}, slicers);
+            ViewerWindow restarted(timer, {}, slicers, requireSlicing);
             open(restarted);
             auto &panel = control<QWidget>(restarted, "costEstimator");
             check(control<QLineEdit>(panel, "costMachineRate").text() == QStringLiteral("15.00")
@@ -2871,13 +2909,14 @@ int main(int argc, char **argv)
         if (args.contains(QStringLiteral("--background-stats"))) {
             QSettings().setValue(QStringLiteral("languageMode"), QStringLiteral("en"));
             QSettings().setValue(QStringLiteral("resolution"), 4);
-            ViewerWindow window(timer, {});
+            ViewerWindow window(timer, {}, QStringList{paths[0], paths[1]});
+            check(!window.findChild<QComboBox *>(QStringLiteral("languageSetting")),
+                  "starting two imports does not construct settings synchronously");
             int frames = 0;
             QObject::connect(&window, &ViewerWindow::modelFramePresented, &window,
                 [&](int, const QString &) { ++frames; });
             // Deliberately leave the window hidden: prefetch must not need a
             // presented frame or an open statistics inspector in either pane.
-            window.openFiles({paths[0], paths[1]});
             waitFor([&] {
                 return control<QLabel>(window, "statsSolids").text() == QStringLiteral("1")
                     && control<QLabel>(window, "statsBoundaryEdgesB").text() == QStringLiteral("4");
@@ -2889,13 +2928,36 @@ int main(int argc, char **argv)
                 return control<QLabel>(window, "statsBoundaryEdges").text() == QStringLiteral("4")
                     && control<QLabel>(window, "statsSolidsB").text() == QStringLiteral("1");
             }, "replacing both models refreshes the prefetched statistics");
+            auto &viewport = dynamic_cast<Viewport &>(control<QWidget>(window, "viewport"));
+            QString failed;
+            QObject::connect(&window, &ViewerWindow::modelLoadFailed, &window,
+                [&](int side, const QString &path, const QString &) { if (!side) failed = path; });
+            viewport.modelUploadFailed(0);
+            auto &status = control<QLabel>(window, "loadStatusA");
+            check(failed == paths[1] && status.toolTip().contains(QStringLiteral("graphics memory")),
+                  "GPU failure identifies the affected pane and file");
+            const auto tiny = directory.filePath(QStringLiteral("tiny.obj"));
+            write(tiny, "v 0 0 0\nv .01 0 0\nv 0 .01 0\nv 0 0 .01\n"
+                        "f 1 3 2\nf 1 2 4\nf 1 4 3\nf 2 3 4\n");
+            window.openFiles({tiny});
+            waitFor([&] {
+                const auto volume = control<QLabel>(window, "statsVolume").text().section(' ', 0, 0);
+                return status.toolTip().isEmpty() && QLocale().toDouble(volume) > 0;
+            }, "a new file clears GPU failures and small volumes do not round to zero");
+            control<QToolButton>(window, "statsVolumeCopy").click();
+            check(QApplication::clipboard()->text() == control<QLabel>(window, "statsVolume").text(),
+                  "copy preserves significant digits for small volumes");
+            control<QToolButton>(window, "settingsTool").click();
+            check(window.findChild<QComboBox *>(QStringLiteral("languageSetting")),
+                  "settings remain available after a deferred startup");
+            control<QToolButton>(window, "settingsTool").click();
             return 0;
         }
         exerciseLanguageSelection(timer);
         const bool surfaceTest = app.arguments().contains(QStringLiteral("--surface"));
         const bool measurementOnly = args.contains(QStringLiteral("--measurement-only"));
         {
-            ViewerWindow window(timer, {});
+            ViewerWindow window(timer, {}, testSlicers());
             auto *viewport = dynamic_cast<Viewport *>(window.findChild<QWidget *>(QStringLiteral("viewport")));
             check(viewport != nullptr, "viewport");
             if (!native)
@@ -2917,7 +2979,7 @@ int main(int argc, char **argv)
         }
         if (measurementOnly)
             return 0;
-        ViewerWindow restarted(timer, {});
+        ViewerWindow restarted(timer, {}, testSlicers());
         if (surfaceTest) {
             check(control<QToolButton>(restarted, "defaultSurfaceColorSetting").text() == QStringLiteral("#4586BD"),
                   "a new viewer restores the saved surface color");
@@ -2932,12 +2994,12 @@ int main(int argc, char **argv)
             oldSettings.remove(QStringLiteral("spaceMouseZoomPercent"));
             oldSettings.setValue(QStringLiteral("spaceMouseRotation"), 225);
             oldSettings.setValue(QStringLiteral("spaceMouseZoom"), 160);
-            ViewerWindow migrated(timer, {});
+            ViewerWindow migrated(timer, {}, testSlicers());
             check(control<QSlider>(migrated, "spaceMouseRotationSetting").value() == 120
                     && control<QSlider>(migrated, "spaceMouseZoomSetting").value() == 40,
                   "values from the previous scale keep their effective speed");
             oldSettings.setValue(QStringLiteral("spaceMouseRotationPercent"), 75);
-            ViewerWindow renormalized(timer, {});
+            ViewerWindow renormalized(timer, {}, testSlicers());
             check(control<QSlider>(renormalized, "spaceMouseRotationSetting").value() == 100,
                   "75% on the previous rotation scale maps to 100%");
             return 0;
@@ -2945,7 +3007,7 @@ int main(int argc, char **argv)
         check(control<QToolButton>(restarted, "xrayDisplay").isChecked()
                   && control<QComboBox>(restarted, "defaultDisplaySetting").currentIndex() == int(Display::Xray),
               "a new viewer opens in the saved startup display mode");
-        for (const auto &slicer : installedSlicers()) {
+        for (const auto &slicer : testSlicers()) {
             const auto *option = restarted.findChild<QCheckBox *>(QStringLiteral("slicerSetting") + slicer.id);
             const auto *tool = restarted.findChild<QToolButton *>(QStringLiteral("slicerTool") + slicer.id);
             check(option && !option->isChecked() && tool && tool->isHidden(),
