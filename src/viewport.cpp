@@ -6,6 +6,8 @@
 #include <QFile>
 #include <QMouseEvent>
 #include <QMimeData>
+#include <QThread>
+#include <QTimer>
 #include <QUrl>
 #if defined(Q_OS_LINUX) && QT_CONFIG(vulkan)
 #include <QVulkanInstance>
@@ -19,6 +21,7 @@
 #include <cmath>
 #include <cstring>
 #include <numbers>
+#include <unordered_map>
 #include <ranges>
 #include <utility>
 
@@ -105,27 +108,49 @@ void vector(float *p, QVector3D value, float w)
 }
 
 std::unique_ptr<QRhiBuffer> upload(QRhi &rhi, QRhiResourceUpdateBatch &updates,
-                                    QRhiBuffer::UsageFlag usage, const void *data, int size)
+                                    QRhiBuffer::UsageFlag usage, const void *data, std::size_t size)
 {
-    if (!size)
+    if (!size || size > std::numeric_limits<int>::max())
         return {};
-    std::unique_ptr<QRhiBuffer> buffer(rhi.newBuffer(QRhiBuffer::Immutable, usage, size));
-    if (!buffer->create())
+    std::unique_ptr<QRhiBuffer> buffer(rhi.newBuffer(QRhiBuffer::Immutable, usage, int(size)));
+    if (!buffer || !buffer->create())
         return {};
     updates.uploadStaticBuffer(buffer.get(), data);
     return buffer;
 }
 
 struct GpuMesh {
-    std::unique_ptr<QRhiBuffer> vertices, triangles, edges;
+    std::unique_ptr<QRhiBuffer> vertices, triangles, edges, uv;
+    std::vector<const QMatrix4x4 *> visible;
     quint32 indices = 0;
     quint32 edgeCount = 0;
 };
 
+struct Material {
+    std::unique_ptr<QRhiTexture> texture;
+    std::unique_ptr<QRhiShaderResourceBindings> bindings;
+};
+
+struct IndexJob {
+    Cancel cancel;
+    std::vector<std::vector<Index>> ready;
+};
+
 struct GpuScene {
+    GpuScene() = default;
+    GpuScene(GpuScene &&) = default;
+    GpuScene &operator=(GpuScene &&) = default;
+
+    std::unordered_map<qint64, Material> materials;
+    IndexJob wire;
+    void stop() {
+        if (wire.cancel)
+            *wire.cancel = true;
+    }
     std::shared_ptr<const Scene> model;
     std::vector<GpuMesh> meshes;
     double uploadMs = 0;
+    bool failed = false, reported = false;
 };
 
 struct HighlightVertex {
@@ -152,6 +177,10 @@ struct Draw {
     quint32 first = 0;
     bool edges = false;
     Uniform values{};
+    quint32 instances = 1, instanceOffset = 0;
+    QRhiShaderResourceBindings *material = nullptr;
+
+    int variant() const { return (instances > 1 ? 1 : 0) + (material ? 2 : 0); }
 };
 }
 
@@ -160,8 +189,15 @@ struct Viewport::Graphics {
     QRhiRenderPassDescriptor *pass = nullptr;
     std::unique_ptr<QRhiBuffer> uniforms;
     std::unique_ptr<QRhiShaderResourceBindings> bindings;
-    std::array<std::unique_ptr<QRhiGraphicsPipeline>, faceTargetPass + 1> pipelines;
-    QShader vertexShader, highlightShader, fragmentShader;
+    std::unique_ptr<QRhiTexture> white;
+    std::unique_ptr<QRhiSampler> sampler;
+    std::unique_ptr<QRhiBuffer> instanceBuffer;
+    using Matrix = std::array<float, 16>;
+    std::vector<Matrix> transforms;
+    std::array<std::array<std::unique_ptr<QRhiGraphicsPipeline>, faceTargetPass + 1>, 4> pipelines;
+    QShader vertexShader, instanceShader, highlightShader, fragmentShader;
+    int samples = 1;
+    bool whitePending = true, instancingAvailable = false;
     std::vector<GpuScene> cache;
     std::array<GpuLines, 2> lines;
     std::vector<Draw> draws;
@@ -170,10 +206,15 @@ struct Viewport::Graphics {
 
     void release()
     {
+        for (auto &entry : cache)
+            entry.stop();
         cache.clear();
         lines = {};
         pipelines = {};
         bindings.reset();
+        white.reset();
+        sampler.reset();
+        instanceBuffer.reset();
         uniforms.reset();
         pass = nullptr;
         rhi = nullptr;
@@ -182,29 +223,61 @@ struct Viewport::Graphics {
     bool initialize(QRhi *backend)
     {
         rhi = backend;
+        instancingAvailable = rhi->isFeatureSupported(QRhi::Instancing);
         stride = rhi->ubufAligned(sizeof(Uniform));
         uniforms.reset(rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::UniformBuffer, stride * 64));
         if (!uniforms->create())
             return false;
-        bindings.reset(rhi->newShaderResourceBindings());
-        bindings->setBindings({QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
-            0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,
-            uniforms.get(), sizeof(Uniform))});
-        if (!bindings->create())
+        sampler.reset(rhi->newSampler(QRhiSampler::Linear, QRhiSampler::Linear, QRhiSampler::None,
+                                      QRhiSampler::Repeat, QRhiSampler::Repeat));
+        white.reset(rhi->newTexture(QRhiTexture::RGBA8, QSize(1, 1)));
+        whitePending = true;
+        if (!sampler->create() || !white->create())
             return false;
-
-        return true;
+        bindings = bind(white.get());
+        return bool(bindings);
     }
 
-    bool ensurePipeline(int i)
+    std::unique_ptr<QRhiShaderResourceBindings> bind(QRhiTexture *texture)
     {
-        auto &pipeline = pipelines[i];
+        std::unique_ptr<QRhiShaderResourceBindings> result(rhi->newShaderResourceBindings());
+        result->setBindings({QRhiShaderResourceBinding::uniformBufferWithDynamicOffset(
+            0, QRhiShaderResourceBinding::VertexStage | QRhiShaderResourceBinding::FragmentStage,
+            uniforms.get(), sizeof(Uniform)),
+            QRhiShaderResourceBinding::sampledTexture(1, QRhiShaderResourceBinding::FragmentStage, texture, sampler.get())});
+        if (!result->create())
+            return {};
+        return result;
+    }
+
+    QRhiShaderResourceBindings *material(GpuScene &scene, const QImage &image, QRhiResourceUpdateBatch &updates)
+    {
+        auto [it, added] = scene.materials.try_emplace(image.cacheKey());
+        auto &item = it->second;
+        if (added) {
+            item.texture.reset(rhi->newTexture(QRhiTexture::RGBA8, image.size()));
+            if (item.texture->create()) {
+                updates.uploadTexture(item.texture.get(), image);
+                item.bindings = bind(item.texture.get());
+            }
+            if (!item.bindings)
+                qWarning("Texture upload failed, using surface colour");
+        }
+        return item.bindings.get();
+    }
+
+    bool ensurePipeline(int i, int variant)
+    {
+        auto &pipeline = pipelines[variant][i];
         if (pipeline)
             return true;
-        auto &vertex = i == highlightPass ? highlightShader : vertexShader;
+        const bool instanced = variant & 1;
+        const bool textured = variant & 2;
+        auto &vertex = instanced ? instanceShader : i == highlightPass ? highlightShader : vertexShader;
         if (!vertex.isValid())
-            vertex = shader(i == highlightPass ? QStringLiteral(":/shaders/highlight.vert.qsb")
-                                              : QStringLiteral(":/shaders/model.vert.qsb"));
+            vertex = shader(instanced ? QStringLiteral(":/shaders/instanced.vert.qsb")
+                : i == highlightPass ? QStringLiteral(":/shaders/highlight.vert.qsb")
+                                     : QStringLiteral(":/shaders/model.vert.qsb"));
         if (!fragmentShader.isValid())
             fragmentShader = shader(QStringLiteral(":/shaders/model.frag.qsb"));
         if (!vertex.isValid() || !fragmentShader.isValid())
@@ -216,9 +289,22 @@ struct Viewport::Graphics {
                                   {0, 1, QRhiVertexInputAttribute::Float3, offsetof(HighlightVertex, end)},
                                   {0, 2, QRhiVertexInputAttribute::Float2, offsetof(HighlightVertex, corner)}});
         } else {
-            layout.setBindings({{sizeof(Vertex)}});
-            layout.setAttributes({{0, 0, QRhiVertexInputAttribute::Float3, 0},
-                                  {0, 1, QRhiVertexInputAttribute::UNormByte4, offsetof(Vertex, color)}});
+            using Attribute = QRhiVertexInputAttribute;
+            std::vector<QRhiVertexInputBinding> buffers{{sizeof(Vertex)}};
+            std::vector<Attribute> attributes{{0, 0, Attribute::Float3, 0},
+                {0, 1, Attribute::UNormByte4, offsetof(Vertex, color)}};
+            // Untextured pipelines never sample UVs. Alias two position
+            // components so the same shader works without an extra buffer.
+            if (textured)
+                buffers.emplace_back(quint32(sizeof(QVector2D)));
+            attributes.emplace_back(textured ? 1 : 0, 2, Attribute::Float2, 0);
+            if (instanced) {
+                for (int col = 0; col < 4; ++col)
+                    attributes.emplace_back(int(buffers.size()), 3 + col, Attribute::Float4, 16 * col);
+                buffers.emplace_back(quint32(sizeof(Matrix)), QRhiVertexInputBinding::PerInstance);
+            }
+            layout.setBindings(buffers.begin(), buffers.end());
+            layout.setAttributes(attributes.begin(), attributes.end());
         }
         auto candidate = std::unique_ptr<QRhiGraphicsPipeline>(rhi->newGraphicsPipeline());
         candidate->setShaderStages({{QRhiShaderStage::Vertex, vertex},
@@ -226,6 +312,7 @@ struct Viewport::Graphics {
         candidate->setVertexInputLayout(layout);
         candidate->setShaderResourceBindings(bindings.get());
         candidate->setRenderPassDescriptor(pass);
+        candidate->setSampleCount(samples);
         candidate->setCullMode(QRhiGraphicsPipeline::None);
         candidate->setDepthTest(i == solidPass || i == wirePass || i == planePass || i == faceTargetPass);
         candidate->setDepthWrite(i == solidPass);
@@ -258,28 +345,55 @@ struct Viewport::Graphics {
         for (std::size_t i = 0; i < source->meshes.size(); ++i) {
             auto &gpu = entry.meshes[i];
             const auto &mesh = source->meshes[i];
+            if (mesh.triangles.empty())
+                continue;
             gpu.vertices = upload(*rhi, updates, QRhiBuffer::VertexBuffer, mesh.vertices.data(),
-                                  int(mesh.vertices.size() * sizeof(Vertex)));
+                                  mesh.vertices.size() * sizeof(Vertex));
             gpu.triangles = upload(*rhi, updates, QRhiBuffer::IndexBuffer, mesh.triangles.data(),
-                                   int(mesh.triangles.size() * sizeof(Index)));
+                                   mesh.triangles.size() * sizeof(Index));
+            if (!gpu.vertices || !gpu.triangles) {
+                entry.failed = true;
+                break;
+            }
+            if (!mesh.uv.empty())
+                gpu.uv = upload(*rhi, updates, QRhiBuffer::VertexBuffer, mesh.uv.data(), mesh.uv.size() * sizeof(QVector2D));
             gpu.indices = quint32(mesh.triangles.size());
         }
         entry.uploadMs = uploadTimer.nsecsElapsed() / 1e6;
         return entry;
     }
 
-    void ensureEdges(GpuMesh &gpu, const Mesh &mesh, QRhiResourceUpdateBatch &updates)
+    void uploadWireframe(GpuScene &scene, QRhiResourceUpdateBatch &updates)
     {
-        if (gpu.edges)
-            return;
-        std::vector<Index> edges;
-        edges.reserve(mesh.triangles.size() * 2);
-        for (std::size_t j = 0; j < mesh.triangles.size(); j += 3) {
-            const auto *t = mesh.triangles.data() + j;
-            edges.insert(edges.end(), {t[0],t[1],t[1],t[2],t[2],t[0]});
+        auto &indices = scene.wire.ready;
+        for (std::size_t i = 0; i < indices.size(); ++i) {
+            auto &mesh = scene.meshes[i];
+            const auto &data = indices[i];
+            if (data.empty())
+                continue;
+            mesh.edges = upload(*rhi, updates, QRhiBuffer::IndexBuffer, data.data(), data.size() * sizeof(Index));
+            if (mesh.edges)
+                mesh.edgeCount = quint32(data.size());
+            else
+                qWarning("Wireframe index buffer unavailable");
         }
-        gpu.edgeCount = quint32(edges.size());
-        gpu.edges = upload(*rhi, updates, QRhiBuffer::IndexBuffer, edges.data(), int(edges.size() * sizeof(Index)));
+        indices.clear();
+    }
+
+    bool streamInstances(QRhiResourceUpdateBatch &updates)
+    {
+        if (transforms.empty())
+            return true;
+        if (transforms.size() > INT_MAX / sizeof(Matrix))
+            return false;
+        const auto size = int(transforms.size() * sizeof(Matrix));
+        if (!instanceBuffer || instanceBuffer->size() < size) {
+            instanceBuffer.reset(rhi->newBuffer(QRhiBuffer::Dynamic, QRhiBuffer::VertexBuffer, size));
+            if (!instanceBuffer->create())
+                return false;
+        }
+        updates.updateDynamicBuffer(instanceBuffer.get(), 0, size, transforms.data());
+        return true;
     }
 
     void updateLines(int side, const View &view, QRhiResourceUpdateBatch &updates)
@@ -318,7 +432,7 @@ struct Viewport::Graphics {
             }
         }
         gpu.buffer = upload(*rhi, updates, QRhiBuffer::VertexBuffer, gpu.vertices.data(),
-                            int(gpu.vertices.size() * sizeof(Vertex)));
+                            gpu.vertices.size() * sizeof(Vertex));
         gpu.highlights.clear();
         gpu.highlightRanges.clear();
         constexpr std::array<std::array<float, 2>, 6> corners{{{0,-1}, {1,-1}, {1,1}, {0,-1}, {1,1}, {0,1}}};
@@ -333,12 +447,14 @@ struct Viewport::Graphics {
             gpu.highlightRanges.emplace_back(quint32(first), quint32(gpu.highlights.size() - first));
         }
         gpu.highlightBuffer = upload(*rhi, updates, QRhiBuffer::VertexBuffer, gpu.highlights.data(),
-                                     int(gpu.highlights.size() * sizeof(HighlightVertex)));
+                                     gpu.highlights.size() * sizeof(HighlightVertex));
     }
 };
 
 Viewport::Viewport(bool diagnostics) : graphics_(std::make_unique<Graphics>()), diagnostics_(diagnostics)
 {
+    geometryWorkers_.setMaxThreadCount(1);
+    geometryWorkers_.setThreadPriority(QThread::LowPriority);
     setAcceptDrops(true);
     setMouseTracking(true);
     setFocusPolicy(Qt::StrongFocus);
@@ -391,7 +507,50 @@ Viewport::Viewport(bool diagnostics) : graphics_(std::make_unique<Graphics>()), 
     });
 }
 
-Viewport::~Viewport() { releaseResources(); }
+Viewport::~Viewport()
+{
+    releaseResources();
+    geometryWorkers_.clear();
+    geometryWorkers_.waitForDone();
+}
+
+void Viewport::prepareWireframe(const std::shared_ptr<const Scene> &scene)
+{
+    auto &cache = graphics_->cache;
+    const auto it = std::ranges::find(cache, scene, &GpuScene::model);
+    if (it == cache.end() || it->failed)
+        return;
+    auto &job = it->wire;
+    if (job.cancel)
+        return;
+    job.cancel = std::make_shared<std::atomic_bool>(false);
+    geometryWorkers_.start([this, scene, cancel = job.cancel] {
+        std::vector<std::vector<Index>> indices;
+        try {
+            for (const auto &mesh : scene->meshes) {
+                if (*cancel)
+                    return;
+                indices.push_back(wireIndices(mesh, cancel));
+            }
+        } catch (const std::exception &error) {
+            qWarning() << "Wireframe preparation failed:" << error.what();
+            return;
+        }
+        if (*cancel)
+            return;
+        QMetaObject::invokeMethod(this, [this, scene, cancel, indices = std::move(indices)]() mutable {
+            if (*cancel)
+                return;
+            for (auto &entry : graphics_->cache) {
+                if (entry.model == scene) {
+                    entry.wire.ready = std::move(indices);
+                    update();
+                    break;
+                }
+            }
+        }, Qt::QueuedConnection);
+    });
+}
 
 void Viewport::releaseResources()
 {
@@ -412,7 +571,8 @@ void Viewport::initialize(QRhiCommandBuffer *)
             graphicsFailed();
     }
     // The automatic target can be remade during resize. Keep the meshes cached.
-    if (g.pass != renderTarget()->renderPassDescriptor()) {
+    if (g.pass != renderTarget()->renderPassDescriptor() || g.samples != renderTarget()->sampleCount()) {
+        g.samples = renderTarget()->sampleCount();
         g.pass = renderTarget()->renderPassDescriptor();
         g.pipelines = {};
     }
@@ -588,6 +748,7 @@ void Viewport::setSplit(bool enabled)
     pickPress_.reset();
     clearPickHover();
     split_ = enabled;
+    views_[1].content = {};
     if (!split_)
         activate(0);
     constrainCamera(0);
@@ -813,11 +974,33 @@ QPointF Viewport::project(int side, QVector3D point) const
             rect.y() + (1 - mapped.y()) * rect.height() * 0.5};
 }
 
+void Viewport::setContentRect(int side, QRect rect)
+{
+    if (views_[side].content != rect) {
+        views_[side].content = rect;
+        update();
+    }
+}
+
+QVector2D Viewport::paneHalfExtents(int side, QRect rect) const
+{
+    const auto &v = views_[side];
+    float zoom = v.camera.zoom;
+    if (v.content.isValid()) {
+        auto span = std::min(v.content.width(), v.content.height());
+        const auto other = views_[1 - side].content;
+        if (split_ && linked_ && other.isValid())
+            span = std::min({span, other.width(), other.height()});
+        zoom *= float(span) / std::max(1, std::min(rect.width(), rect.height()));
+    }
+    return projectionHalfExtents(rect, zoom);
+}
+
 float Viewport::pickTolerance(int side) const
 {
     const auto &view = views_[side];
     const auto rect = paneRect(side);
-    return 16 * view.radius * projectionHalfExtents(rect, view.camera.zoom).x() / std::max(1, rect.width());
+    return 16 * view.radius * paneHalfExtents(side, rect).x() / std::max(1, rect.width());
 }
 
 QMatrix4x4 Viewport::viewProjection(int side, QRect rect) const
@@ -827,8 +1010,12 @@ QMatrix4x4 Viewport::viewProjection(int side, QRect rect) const
     const auto axes = screenAxes(v.camera.rotation);
     // The pivot depth matters for rotation. Keep the orthographic depth range centered on the scene.
     const auto target = v.center + r * (axes.right * v.camera.pan.x() + axes.up * v.camera.pan.y());
-    const auto half = r * projectionHalfExtents(rect, v.camera.zoom);
+    const auto half = r * paneHalfExtents(side, rect);
     QMatrix4x4 projection, view;
+    // Keep the user's camera unchanged when the inspector opens or closes.
+    if (v.content.isValid() && rect.isValid())
+        projection.translate((2.f * (v.content.x() - rect.x()) + v.content.width()) / rect.width() - 1.f,
+                             1.f - (2.f * (v.content.y() - rect.y()) + v.content.height()) / rect.height(), 0.f);
     projection.ortho(-half.x(), half.x(), -half.y(), half.y(), r * 0.001f, r * 8);
     view.lookAt(target + axes.towardViewer * r * 3, target, axes.up);
     return projection * view;
@@ -927,7 +1114,7 @@ void Viewport::mouseMoveEvent(QMouseEvent *event)
     if (event->buttons().testFlag(Qt::MiddleButton) || event->buttons().testFlag(Qt::RightButton)
         || (left && event->modifiers().testFlag(Qt::ShiftModifier))) {
         const auto rect = rectangle(dragSide_, size());
-        const auto half = projectionHalfExtents(rect, camera.zoom);
+        const auto half = paneHalfExtents(dragSide_, rect);
         camera.pan += QVector3D(float(-2 * delta.x() / std::max(rect.width(), 1)) * half.x(),
                                 float(2 * delta.y() / std::max(rect.height(), 1)) * half.y(), 0);
     } else if (left) {
@@ -1139,9 +1326,19 @@ void Viewport::render(QRhiCommandBuffer *commands)
     advanceSpaceMouse();
 
     auto *updates = g.rhi->nextResourceUpdateBatch();
+    if (std::exchange(g.whitePending, false)) {
+        QImage white(1, 1, QImage::Format_RGBA8888);
+        white.fill(Qt::white);
+        updates->uploadTexture(g.white.get(), white);
+    }
+    for (auto &entry : g.cache)
+        if (entry.model != views_[0].scene && entry.model != views_[1].scene)
+            entry.stop();
     std::erase_if(g.cache, [&](const auto &entry) {
         return entry.model != views_[0].scene && entry.model != views_[1].scene;
     });
+    renderStats_ = {};
+    g.transforms.clear();
     g.cache.reserve(2);
     auto &draws = g.draws;
     draws.clear();
@@ -1153,8 +1350,27 @@ void Viewport::render(QRhiCommandBuffer *commands)
         if (!view.scene)
             continue;
         auto &scene = g.scene(view.scene, *updates);
+        // Never submit an incomplete model as a successful frame. Keep the
+        // resources alive until this batch has consumed all pending uploads.
+        if (scene.failed) {
+            if (!std::exchange(scene.reported, true)) {
+                QTimer::singleShot(0, this, [this, side, model = view.scene] {
+                    for (auto &entry : graphics_->cache)
+                        if (entry.model == model && entry.failed)
+                            entry.meshes.clear();
+                    if (views_[side].scene == model && modelUploadFailed)
+                        modelUploadFailed(side);
+                });
+            }
+            continue;
+        }
         uploadMs[side] = scene.uploadMs;
-        const auto vp = g.rhi->clipSpaceCorrMatrix() * viewProjection(side, paneRect(side));
+        const auto clip = viewProjection(side, paneRect(side));
+        const auto vp = g.rhi->clipSpaceCorrMatrix() * clip;
+        if (display_ == Display::Mesh) {
+            prepareWireframe(view.scene);
+            g.uploadWireframe(scene, *updates);
+        }
         const auto axes = screenAxes(view.camera.rotation);
         const auto light = (-0.62f * axes.right + 0.68f * axes.up + 0.39f * axes.towardViewer).normalized();
         const auto modelTint = modelSelection_
@@ -1175,6 +1391,8 @@ void Viewport::render(QRhiCommandBuffer *commands)
             vector(result.surface, rgbVector(defaultSurfaceColor_), showOriginalModelColors_ ? 1.f : 0.f);
             return result;
         };
+        for (auto &mesh : scene.meshes)
+            mesh.visible.clear();
         for (std::size_t n = 0; n < view.scene->instances.size(); ++n) {
             if (!visibleInstance(view.visibility.get(), n))
                 continue;
@@ -1182,30 +1400,70 @@ void Viewport::render(QRhiCommandBuffer *commands)
             auto &mesh = scene.meshes[instance.mesh];
             if (!mesh.vertices || !mesh.triangles)
                 continue;
+            if (!intersectsFrustum(view.scene->meshes[instance.mesh].bounds, clip * instance.transform)) {
+                ++renderStats_.culled;
+                continue;
+            }
+            mesh.visible.push_back(&instance.transform);
             visible[side] = true;
-            const bool xray = display_ == Display::Xray;
-            draws.push_back({&mesh, nullptr, xray ? xrayPass : solidPass, side, mesh.indices, 0, false,
-                uniforms(instance.transform, true, true, xray ? 0.25f : 1.0f, modelTint)});
+            ++renderStats_.instances;
         }
-        if (display_ == Display::Mesh) {
-            const auto ink = rgbVector(colors_.wire);
-            for (std::size_t n = 0; n < view.scene->instances.size(); ++n) {
-                if (!visibleInstance(view.visibility.get(), n))
-                    continue;
-                const auto &instance = view.scene->instances[n];
-                auto &mesh = scene.meshes[instance.mesh];
-                if (!mesh.vertices)
-                    continue;
-                g.ensureEdges(mesh, view.scene->meshes[instance.mesh], *updates);
-                if (mesh.edges) {
-                    auto values = uniforms(instance.transform, false, true, 1, ink);
+        const bool xray = display_ == Display::Xray;
+
+        const auto wireStart = draws.size();
+        for (std::size_t id = 0; id < scene.meshes.size(); ++id) {
+            auto &mesh = scene.meshes[id];
+            if (mesh.visible.empty())
+                continue;
+            if (mesh.visible.size() > 1 && g.instancingAvailable) {
+                const int pass = xray ? xrayPass : solidPass;
+                if (!g.ensurePipeline(pass, 1)
+                    || (textures_ && mesh.uv && !g.ensurePipeline(pass, 3))
+                    || (display_ == Display::Mesh && !g.ensurePipeline(wirePass, 1))) {
+                    qWarning("Instanced pipeline unavailable. Falling back to individual draws.");
+                    g.instancingAvailable = false;
+                }
+            }
+            const auto batch = g.instancingAvailable ? mesh.visible.size() : std::size_t(1);
+            for (std::size_t k = 0; k < mesh.visible.size(); k += batch) {
+                const auto offset = quint32(g.transforms.size() * sizeof(Graphics::Matrix));
+                if (batch > 1)
+                    for (auto *matrix : mesh.visible)
+                        std::copy_n(matrix->constData(), 16, g.transforms.emplace_back().begin());
+                const auto world = batch > 1 ? QMatrix4x4{} : *mesh.visible[k];
+                auto values = uniforms(world, true, true, xray ? 0.25f : 1.0f, modelTint);
+                values.options[3] = studioLighting_ ? 1.f : 0.f;
+                const auto append = [&](Index first, Index count, QRhiShaderResourceBindings *material) {
+                    if (!count)
+                        return;
+                    values.options[2] = material ? 1.f : 0.f;
+                    draws.push_back({&mesh, nullptr, xray ? xrayPass : solidPass, side, count, first, false,
+                        values, quint32(batch), offset, material});
+                    renderStats_.triangles += quint64(count / 3) * batch;
+                    renderStats_.textured += material != nullptr;
+                };
+                Index first = 0;
+                if (textures_ && mesh.uv) {
+                    for (const auto &range : view.scene->meshes[id].textures) {
+                        append(first, range.first - first, nullptr);
+                        append(range.first, range.count, g.material(scene, range.image, *updates));
+                        first = range.first + range.count;
+                    }
+                }
+                append(first, mesh.indices - first, nullptr);
+                if (display_ == Display::Mesh && mesh.edges) {
+                    auto ink = uniforms(world, false, true, 1, rgbVector(colors_.wire));
                     if (!modelSelection_)
-                        values.options[0] = -2.0f;
+                        ink.options[0] = -2.0f;
                     draws.push_back({&mesh, nullptr, wirePass, side, mesh.edgeCount, 0, true,
-                        values});
+                                     ink, quint32(batch), offset});
+                    ++renderStats_.wire;
                 }
             }
         }
+        if (display_ == Display::Mesh)
+            std::stable_partition(draws.begin() + wireStart, draws.end(), [](const Draw &d) { return !d.edges; });
+        renderStats_.draws += int(draws.size() - wireStart);
         g.updateLines(side, view, *updates);
         auto &lines = g.lines[side];
         if (lines.buffer) {
@@ -1248,14 +1506,18 @@ void Viewport::render(QRhiCommandBuffer *commands)
         }
     }
     const auto bytes = std::int64_t(g.stride) * std::int64_t(draws.size());
-    bool ready = bytes <= std::numeric_limits<int>::max();
+    bool ready = bytes <= std::numeric_limits<int>::max() && g.streamInstances(*updates);
     if (ready && bytes > g.uniforms->size()) {
         g.uniforms->setSize(int(bytes));
         ready = g.uniforms->create() && g.bindings->create();
+        for (auto &scene : g.cache)
+            for (auto &[key, item] : scene.materials)
+                if (item.bindings)
+                    ready = ready && item.bindings->create();
     }
     if (ready) {
         for (const auto &draw : draws)
-            if (!g.ensurePipeline(draw.pipeline)) {
+            if (!g.ensurePipeline(draw.pipeline, draw.variant())) {
                 ready = false;
                 break;
             }
@@ -1278,21 +1540,27 @@ void Viewport::render(QRhiCommandBuffer *commands)
             const auto rect = rectangle(draw.side, size);
             if (rect.isEmpty())
                 continue;
-            commands->setGraphicsPipeline(g.pipelines[draw.pipeline].get());
+            commands->setGraphicsPipeline(g.pipelines[draw.variant()][draw.pipeline].get());
             commands->setViewport({float(rect.x()), float(size.height() - rect.y() - rect.height()),
                                    float(rect.width()), float(rect.height())});
             const QRhiCommandBuffer::DynamicOffset offset(0, quint32(i * g.stride));
-            commands->setShaderResources(g.bindings.get(), 1, &offset);
+            commands->setShaderResources(draw.material ? draw.material : g.bindings.get(), 1, &offset);
             if (draw.lines) {
                 const auto &buffer = draw.pipeline == highlightPass ? draw.lines->highlightBuffer : draw.lines->buffer;
                 const QRhiCommandBuffer::VertexInput input(buffer.get(), 0);
                 commands->setVertexInput(0, 1, &input);
                 commands->draw(draw.count, 1, draw.first);
             } else {
-                const QRhiCommandBuffer::VertexInput input(draw.mesh->vertices.get(), 0);
-                commands->setVertexInput(0, 1, &input,
-                    draw.edges ? draw.mesh->edges.get() : draw.mesh->triangles.get(), 0, QRhiCommandBuffer::IndexUInt32);
-                commands->drawIndexed(draw.count);
+                std::array<QRhiCommandBuffer::VertexInput, 3> inputs;
+                int count = 0;
+                inputs[count++] = {draw.mesh->vertices.get(), 0};
+                if (draw.material)
+                    inputs[count++] = {draw.mesh->uv.get(), 0};
+                if (draw.instances > 1)
+                    inputs[count++] = {g.instanceBuffer.get(), draw.instanceOffset};
+                const auto indices = draw.edges ? draw.mesh->edges.get() : draw.mesh->triangles.get();
+                commands->setVertexInput(0, count, inputs.data(), indices, 0, QRhiCommandBuffer::IndexUInt32);
+                commands->drawIndexed(draw.count, draw.instances, draw.first);
             }
         }
     }

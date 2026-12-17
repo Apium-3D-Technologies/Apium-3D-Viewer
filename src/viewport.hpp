@@ -4,6 +4,7 @@
 #include "ui_colors.hpp"
 #include <QColor>
 #include <QElapsedTimer>
+#include <QThreadPool>
 #include <QQuaternion>
 #include <QStringList>
 #include <QVector2D>
@@ -37,6 +38,13 @@ public:
 
     void setScene(int side, std::shared_ptr<const Scene> scene, bool keepCamera);
     void setDisplay(Display mode);
+    void setStudioLighting(bool enabled) { studioLighting_ = enabled; update(); }
+    void setTextures(bool enabled) { textures_ = enabled; update(); }
+    struct RenderStats {
+        int draws = 0, culled = 0, instances = 0, textured = 0, wire = 0;
+        quint64 triangles = 0;
+    };
+    RenderStats renderStats() const { return renderStats_; }
     Display display() const { return display_; }
     void setRenderScale(float scale);
     float renderScale() const { return renderScale_; }
@@ -51,6 +59,7 @@ public:
     void setModelSelection(bool enabled);
     void setModelHover(int side, bool hovered);
     void setSplit(bool enabled);
+    void setContentRect(int side, QRect rect);
     void setLinked(bool enabled);
     void setColors(const ui::Colors &colors);
     void setDefaultSurfaceColor(QColor color);
@@ -81,6 +90,7 @@ public:
     std::function<void(int)> hoverEnded;
     std::function<void(int, double, double, double, double)> presented;
     std::function<void()> graphicsFailed;
+    std::function<void(int)> modelUploadFailed;
     std::function<void(int, const QStringList &)> filesDropped;
 
 protected:
@@ -102,6 +112,7 @@ private:
     };
 
     struct View {
+        QRect content;
         std::shared_ptr<const Scene> scene;
         // The preview and refined STEP meshes share this camera frame.
         QVector3D center;
@@ -119,6 +130,10 @@ private:
 
     struct Graphics;
     std::unique_ptr<Graphics> graphics_;
+    QThreadPool geometryWorkers_;
+    RenderStats renderStats_;
+    bool studioLighting_ = false, textures_ = true;
+    void prepareWireframe(const std::shared_ptr<const Scene> &scene);
     std::array<View, 2> views_;
     std::array<QVariantAnimation, 2> snapAnimations_;
     std::array<Camera, 2> snapFrom_, snapTo_;
@@ -171,6 +186,7 @@ private:
     void updateNavigationPoints(int side);
     void syncCamera(int side);
     QRect rectangle(int side, QSize size) const;
+    QVector2D paneHalfExtents(int side, QRect rect) const;
     QMatrix4x4 viewProjection(int side, QRect rect) const;
     Ray rayAt(int side, QPointF point) const;
 };

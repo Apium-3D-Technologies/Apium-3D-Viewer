@@ -3,6 +3,7 @@
 layout(location = 0) in vec3 segmentStart;
 layout(location = 1) in vec3 segmentEnd;
 layout(location = 2) in vec2 corner;
+layout(location = 2) out vec2 texcoord;
 layout(location = 0) out vec3 worldPosition;
 layout(location = 1) out vec3 modelColor;
 
@@ -18,6 +19,7 @@ layout(std140, binding = 0) uniform Scene {
 } scene;
 
 void main() {
+    texcoord = vec2(0.0);
     vec4 start = scene.mvp * vec4(segmentStart, 1.0);
     vec4 end = scene.mvp * vec4(segmentEnd, 1.0);
     vec2 thickness = scene.options.zw;

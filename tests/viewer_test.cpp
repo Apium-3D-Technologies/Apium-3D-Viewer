@@ -2036,7 +2036,8 @@ void exerciseSurfaceAndSpaceMouse(ViewerWindow &window, Viewport &viewport, cons
             return false;
         };
         viewport.setDisplay(Display::Mesh);
-        check(hasWire(ui::dark.wire), "dark mesh mode uses white wire on a colored surface");
+        waitFor([&] { return viewport.renderStats().wire > 0 && hasWire(ui::dark.wire); },
+                "dark mesh mode uses white wire on a colored surface");
         viewport.setColors(ui::light);
         check(hasWire(ui::light.wire), "light mesh mode uses light gray wire on a colored surface");
         for (const auto &surface : {QColor(Qt::white), QColor("#EEEEEE"), QColor("#FFFF90")}) {

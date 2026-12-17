@@ -131,7 +131,7 @@ if(WIN32)
 endif()
 qt_add_shaders(apium_viewer viewer_shaders ${viewer_shader_options}
     PREFIX "/shaders" BASE "resources/shaders"
-    FILES resources/shaders/model.vert resources/shaders/model.frag resources/shaders/highlight.vert)
+    FILES resources/shaders/model.vert resources/shaders/instanced.vert resources/shaders/model.frag resources/shaders/highlight.vert)
 qt_add_resources(apium-3d-viewer viewer_icons
     PREFIX "/icons" BASE "resources/icons"
     FILES resources/icons/logo.svg)
