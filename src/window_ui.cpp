@@ -2129,9 +2129,10 @@ void ViewerWindow::refreshUi()
         pane.progress->setValue(model.loadProgress ? model.loadProgress->load(std::memory_order_relaxed) : 0);
         pane.progress->setVisible(show && loadingVisible);
         pane.progress->setAccessibleName(tr("Opening…"));
-        pane.placeholder->setVisible(show && !model.loading && (!model.scene || !model.error.isEmpty()));
+        const auto &error = model.error.isEmpty() ? model.uploadError : model.error;
+        pane.placeholder->setVisible(show && !model.loading && (!model.scene || !error.isEmpty()));
         pane.open->setVisible(!model.scene && !model.loading);
-        const auto status = model.loading ? QString{} : !model.error.isEmpty() ? model.error
+        const auto status = model.loading ? QString{} : !error.isEmpty() ? error
                                            : !model.scene ? tr("Drop a model here") : QString{};
         pane.status->setText(pane.status->fontMetrics().elidedText(status.simplified(), Qt::ElideMiddle, 453));
         pane.status->setToolTip(status);
@@ -2187,7 +2188,8 @@ void ViewerWindow::refreshStats(int side)
         doc.scene && !doc.scene->isCad ? tr("Mesh Statistics") : tr("3D Model Statistics"));
     ui.status->setVisible(!ready);
     if (!ready)
-        ui.status->setText(doc.loading ? tr("Loading…") : doc.scene ? tr("Calculating…") : tr("No model"));
+        ui.status->setText(doc.loading ? tr("Loading…") : doc.statsFailed ? tr("Statistics unavailable")
+                          : doc.scene ? tr("Calculating…") : tr("No model"));
     ui.headings[0]->setVisible(ready);
     ui.headings[1]->setVisible(ready);
     ui.headings[2]->setVisible(showMesh);
@@ -2845,9 +2847,17 @@ void ViewerWindow::showUnits()
     menu.exec(unit_->mapToGlobal(QPoint(unit_->width() - menu.sizeHint().width(), unit_->height() + 4)));
 }
 
+static QString formattedQuantity(double value, int decimals)
+{
+    const auto locale = QLocale();
+    if (value != 0 && std::abs(value) < 0.5 * std::pow(10.0, -decimals))
+        return locale.toString(value, 'g', std::max(3, decimals));
+    return locale.toString(value, 'f', decimals);
+}
+
 QString ViewerWindow::number(double value) const
 {
-    return QLocale().toString(value, 'f', decimalPlaces_);
+    return formattedQuantity(value, decimalPlaces_);
 }
 
 QString ViewerWindow::measurementFeatureName(const MeasureFeature &feature) const
@@ -2877,7 +2887,7 @@ QString ViewerWindow::measurementText(int side, MeasureKind kind, double value, 
     const int decimals = state.decimals < 0 ? decimalPlaces_ : state.decimals;
     return (approximate ? QStringLiteral("≈ ") : QString())
         + (kind == MeasureKind::Diameter ? QStringLiteral("⌀ ") : QString())
-        + QLocale().toString(value / scale, 'f', decimals) + suffix;
+        + formattedQuantity(value / scale, decimals) + suffix;
 }
 
 void ViewerWindow::refreshMeasureUi(int side)

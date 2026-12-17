@@ -264,6 +264,18 @@ void ViewerWindow::buildUi()
         presented(side, ms, upload, gpu, setup);
     };
     view_->graphicsFailed = [this] { showNotice(tr("Could not start the graphics renderer.")); };
+    view_->modelUploadFailed = [this](int side) {
+        auto &doc = documents_[side];
+        if (!doc.scene)
+            return;
+        doc.uploadError = tr("Could not upload %1 to graphics memory.").arg(QFileInfo(doc.path).fileName());
+        if (doc.preview && doc.refinement)
+            applyRefinement(side);
+        updateRenderResolution();
+        refreshUi();
+        if (!doc.uploadError.isEmpty())
+            Q_EMIT modelLoadFailed(side, doc.path, doc.uploadError);
+    };
     view_->filesDropped = [this](int side, const QStringList &files) { handleFiles(side, files); };
     view_->setLinked(settings_.value(QStringLiteral("linkedCameras"), true).toBool());
     cube_->setOrientation(view_->orientation(0));
@@ -651,8 +663,12 @@ void ViewerWindow::applyLoad(int side, const Cancel &token, LoadResult result)
     }
     invalidatePick(side);
     resetFaceTargets(side);
+    if (doc.scene != result.scene)
+        doc.uploadError.clear();
     doc.scene = std::move(result.scene);
     doc.preview = result.preview;
+    if (!doc.preview && doc.scene->quality != Scene::Quality::Final)
+        showNotice(tr("Incomplete CAD mesh. Only STEP export is available."));
     if (replacing) {
         if (doc.modelLoad)
             *doc.modelLoad = true;
@@ -1191,15 +1207,27 @@ void ViewerWindow::invalidateStats(int side)
         *doc.statsCancel = true;
     ++doc.statsVersion;
     doc.stats.reset();
+    doc.statsFailed = false;
     doc.statsPending = false;
-    if (doc.scene)
+    if (!doc.scene)
+        return;
+    if (!doc.scene->isCad && doc.scene->triangles > 100'000
+        && panel_ != Panel::Stats && panel_ != Panel::CostEstimator) {
+        // Debounce large meshes during rapid file changes. Opening Stats or
+        // Print cost bypasses the delay, even on a hidden/minimal surface.
+        QTimer::singleShot(150, this, [this, side, version = doc.statsVersion] {
+            if (documents_[side].statsVersion == version)
+                computeStats(side);
+        });
+    } else {
         computeStats(side);
+    }
 }
 
 void ViewerWindow::computeStats(int side)
 {
     auto &doc = documents_[side];
-    if (!doc.scene || doc.stats)
+    if (!doc.scene || doc.stats || doc.statsFailed)
         return;
     if (doc.statsRunning) {
         doc.statsPending = true;
@@ -1209,15 +1237,21 @@ void ViewerWindow::computeStats(int side)
     doc.statsPending = false;
     const auto cancel = doc.statsCancel = std::make_shared<std::atomic_bool>(false);
     statsWorkers_.start([this, side, scene = doc.scene, mask = doc.visibility, version = doc.statsVersion, cancel] {
-        const auto values = statistics(*scene, mask.get(), cancel);
+        std::optional<Statistics> values;
+        try {
+            values = statistics(*scene, mask.get(), cancel);
+        } catch (const std::exception &error) {
+            qWarning() << "Statistics failed:" << error.what();
+        }
         std::size_t count = 0;
-        for (std::size_t i = 0; i < scene->instances.size(); ++i)
+        for (std::size_t i = 0; i < scene->instances.size() && !*cancel; ++i)
             count += visibleInstance(mask.get(), i) && scene->meshes[scene->instances[i].mesh].bounds.valid;
         QMetaObject::invokeMethod(this, [this, side, values, version, count] {
             auto &doc = documents_[side];
             doc.statsRunning = false;
             if (doc.statsVersion == version) {
                 doc.stats = values;
+                doc.statsFailed = !values;
                 doc.visibleCount = count;
                 refreshStats(side);
                 refreshUi();

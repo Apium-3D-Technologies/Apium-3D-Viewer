@@ -87,12 +87,12 @@ private:
 
     struct Document {
         QString path;
-        QString pendingPath, error, unitOverride;
+        QString pendingPath, error, uploadError, unitOverride;
         std::shared_ptr<const InstanceMask> visibility;
         MeasureState measure;
         std::optional<Statistics> stats;
         std::size_t visibleCount = 0;
-        bool statsRunning = false, statsPending = false;
+        bool statsRunning = false, statsPending = false, statsFailed = false;
         Cancel statsCancel;
         bool loading = false, preview = false;
         std::shared_ptr<const Scene> scene;
