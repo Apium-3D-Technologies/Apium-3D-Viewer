@@ -133,7 +133,26 @@ jobs:
             libwayland-dev wayland-protocols libvulkan-dev
       - name: Install macOS build dependencies
         if: matrix.os == 'macos'
-        run: brew install ninja pkgconf autoconf autoconf-archive automake libtool python
+        timeout-minutes: 15
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_INSTALL_UPGRADE: '1'
+          HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: '1'
+        run: |
+          # Use runner Python. Installing Homebrew Python on Intel compiles
+          # from source and collides with the existing idle3.15 symlink.
+          python3 --version
+          missing=()
+          for tool in ninja pkg-config autoconf automake glibtoolize; do
+            command -v "$tool" >/dev/null && continue
+            case "$tool" in
+              pkg-config) missing+=(pkgconf) ;;
+              glibtoolize) missing+=(libtool) ;;
+              *) missing+=("$tool") ;;
+            esac
+          done
+          brew list --versions autoconf-archive >/dev/null || missing+=(autoconf-archive)
+          if (( ${#missing[@]} )); then brew install "${missing[@]}"; fi
       - name: Prepare vcpkg on Windows
         if: matrix.os == 'windows'
         shell: cmd

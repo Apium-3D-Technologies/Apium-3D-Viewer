@@ -66,11 +66,22 @@ if(NOT EXISTS "${vcpkg}")
     rename_checkout("${checkout}" "${vcpkg}")
 endif()
 
+set(overlay_ports "${root}/out/vcpkg-ports")
+file(MAKE_DIRECTORY "${overlay_ports}")
+if(CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    # Keep the upstream SHA-512 and the original mirror as a fallback.
+    file(COPY "${vcpkg}/ports/libmount" DESTINATION "${overlay_ports}"
+        PATTERN "portfile.cmake" EXCLUDE)
+    file(READ "${vcpkg}/ports/libmount/portfile.cmake" libmount_portfile)
+    string(REGEX REPLACE [=[URLS "https://mirrors[.]edge[.]kernel[.]org/([^"]+)"]=]
+        [=[URLS "https://cdn.kernel.org/\1" "https://mirrors.edge.kernel.org/\1"]=]
+        libmount_portfile "${libmount_portfile}")
+    file(CONFIGURE OUTPUT "${overlay_ports}/libmount/portfile.cmake" CONTENT "${libmount_portfile}" @ONLY)
+endif()
+
 # Qt's base port already permits the Command Line Tools on macOS, but its
 # extension ports omit that option. Stage overlays from the same pinned tree
 # so their manifests and patches stay in sync with the baseline.
-set(overlay_ports "${root}/out/vcpkg-ports")
-file(MAKE_DIRECTORY "${overlay_ports}")
 set(qt_port_options [=[if(VCPKG_TARGET_IS_OSX)
     list(APPEND VCPKG_CMAKE_CONFIGURE_OPTIONS -DQT_NO_XCODE_MIN_VERSION_CHECK:BOOL=ON)
 endif()
