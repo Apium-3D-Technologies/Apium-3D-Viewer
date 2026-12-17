@@ -79,6 +79,9 @@ struct Scene {
     QString unit, fileUnit, inferredUnit;
     double millimetersPerUnit = 1;
     bool isCad = false;
+    // Incomplete or fallback CAD meshes may be inspected, but not exported for printing.
+    enum class Quality { Final, Preview, Incomplete };
+    Quality quality = Quality::Final;
     std::uint64_t triangles = 0;
     double importMs = 0;
     double tessellationMs = 0;

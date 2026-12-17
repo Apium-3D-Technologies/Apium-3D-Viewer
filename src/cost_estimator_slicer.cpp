@@ -727,7 +727,7 @@ bool PreparedPrintPlate::prepareSharedMesh(const Scene &scene, const InstanceMas
 std::shared_ptr<const PreparedPrintPlate> PreparedPrintPlate::create(const Scene &scene,
     const InstanceMask *visibility, double scale, const Cancel &cancel, bool preferSharedMemory)
 {
-    if (cancel && *cancel)
+    if (scene.quality != Scene::Quality::Final || (cancel && *cancel))
         return {};
     QElapsedTimer clock;
     clock.start();

@@ -853,11 +853,13 @@ Error convertToStep(const QString &path, const QString &output, const Cancel &ca
         qWarning().noquote() << "Could not start cadmpeg:" << converter.errorString();
         return Error::ConverterUnavailable;
     }
+    QElapsedTimer conversion;
+    conversion.start();
     while (converter.state() != QProcess::NotRunning) {
-        if (*cancel) {
+        if (*cancel || conversion.hasExpired(300'000)) {
             converter.kill();
-            converter.waitForFinished();
-            return Error::None;
+            converter.waitForFinished(3000);
+            return *cancel ? Error::None : Error::ConversionFailed;
         }
         converter.waitForFinished(50);
     }
@@ -1187,6 +1189,7 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
     scene->instances = assembly.instances;
     scene->parts = assembly.tree;
     scene->isCad = true;
+    scene->quality = preview ? Scene::Quality::Preview : Scene::Quality::Final;
     scene->unit = QStringLiteral("mm");
     scene->fileUnit = assembly.units.symbol;
     scene->millimetersPerUnit = assembly.units.millimetersPerUnit;
@@ -1211,6 +1214,8 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
             occ::handle<ImportProgress> progress = new ImportProgress(cancel,
                 progressRange(callback, first, first + (last - first) * 0.8));
             BRepMesh_IncrementalMesh mesher(part.shape, parameters, progress->Start());
+            if (!mesher.IsDone())
+                scene->quality = Scene::Quality::Incomplete;
             mesh.planes.resize(faces.size());
             for (std::size_t id = 0; id < faces.size() && !*cancel; ++id) {
                 if (id % 64 == 0)
@@ -1218,8 +1223,10 @@ std::shared_ptr<Scene> tessellate(const CadAssembly &assembly,
                 const auto &face = faces[id];
                 TopLoc_Location location;
                 const auto poly = BRep_Tool::Triangulation(face, location);
-                if (poly.IsNull())
+                if (poly.IsNull() || !poly->NbTriangles()) {
+                    scene->quality = Scene::Quality::Incomplete;
                     continue;
+                }
                 TDF_Label label;
                 shapes->FindSubShape(part.label, face, label);
                 const auto color = cadColor(colors, label, part.color);

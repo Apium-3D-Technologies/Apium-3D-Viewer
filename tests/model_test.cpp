@@ -664,6 +664,17 @@ void importerTests()
           && !section(*nested.scene, {{6,0,0},{1,0,0}}, &onlySecond).empty(),
           "visibility filters exact sections");
 
+    check(planeRange(*nested.scene, {{}, {1,0,0}}, &onlySecond)->first == 5,
+          "hidden occurrences do not extend the section slider");
+    for (const auto quality : {Scene::Quality::Preview, Scene::Quality::Incomplete}) {
+        auto incomplete = *nested.scene;
+        incomplete.quality = quality;
+        const auto allowed = exportTargets(incomplete, nullptr);
+        check(allowed.size() == 1 && allowed.front().format == ExportFormat::Step,
+              "fallback tessellation only offers analytic STEP export");
+        check(!exportPrintPlate(incomplete, nullptr, files.filePath(QStringLiteral("partial.3mf")), 1, {}),
+              "a failed CAD refinement cannot supply a print plate");
+    }
     const auto combined = exportTargets(*nested.scene, &onlySecond);
     const auto includes = [](const auto &targets, ExportFormat format) {
         return std::ranges::any_of(targets, [format](const auto &target) { return target.format == format; });

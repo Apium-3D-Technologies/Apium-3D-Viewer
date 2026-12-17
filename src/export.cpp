@@ -249,7 +249,7 @@ std::size_t write3mf(QSaveFile &output, const Scene &scene, const InstanceMask *
 std::size_t exportPrintPlate(const Scene &scene, const InstanceMask *visibility, const QString &path,
                             double millimetersPerCoordinate, const Cancel &cancel)
 {
-    if (!std::isfinite(float(millimetersPerCoordinate)) || float(millimetersPerCoordinate) <= 0)
+    if (scene.quality != Scene::Quality::Final || !std::isfinite(float(millimetersPerCoordinate)) || float(millimetersPerCoordinate) <= 0)
         return 0;
     QSaveFile output(path);
     if (!output.open(QIODevice::WriteOnly))
@@ -273,7 +273,7 @@ QString ExportTarget::filter() const
 std::vector<ExportTarget> exportTargets(const Scene &scene, const InstanceMask *visibility)
 {
     std::vector<ExportTarget> targets;
-    if (hasMesh(scene, scene.isCad ? visibility : nullptr)) {
+    if (scene.quality == Scene::Quality::Final && hasMesh(scene, visibility)) {
         targets = {
             {ExportFormat::Stl, QStringLiteral("STL"), {QStringLiteral("stl")}},
             {ExportFormat::ThreeMf, QStringLiteral("3MF"), {QStringLiteral("3mf")}},
@@ -300,7 +300,7 @@ ExportResult exportModel(const Scene &scene, const InstanceMask *visibility, Exp
     if (!output.open(QIODevice::WriteOnly))
         return ExportResult::Failed;
     try {
-        const auto *mask = scene.isCad ? visibility : nullptr;
+        const auto *mask = visibility;
         const double scale = scene.unit.isEmpty() ? unitlessToMillimeters : 1;
         bool written = false;
         if (format == ExportFormat::Step) {
