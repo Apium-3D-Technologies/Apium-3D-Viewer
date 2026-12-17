@@ -71,15 +71,31 @@ notarization, and Snap Store assertions use separate signing credentials.
 
 ### Reusing dependency builds
 
-When dependency configuration changes on `main`, the release workflow builds
-the vcpkg dependencies and stores their binary archives in the Actions cache.
-Release tags can restore this shared cache for the same runner and dependency
-configuration. vcpkg rebuilds packages whose binary compatibility hashes have
-changed or whose archives are missing.
+The release matrix stores native binaries as OCI artifacts under
+`ghcr.io/apium-3d-technologies/apium-3d-viewer-deps`. Each runner and target
+triplet has its own tags. ORAS transfers the files directly on Windows, macOS
+and Linux. No Docker daemon is required.
 
-If the cache has expired, run **Release builds** on `main` from the Actions tab
-with **cache_only** selected. Once that run has saved the cache, subsequent tag
-builds can restore it. A cache miss falls back to building the dependencies.
+- `vcpkg-v1-<runner>-<triplet>` contains one ZIP layer per installed package.
+  vcpkg selects compatible packages by ABI, so adding a dependency can reuse
+  the rest of the snapshot. Compiler or port changes may require a rebuild.
+- `cadmpeg-v1-<runner>-<triplet>-<hash>` contains the executable and license.
+  The hash covers the pinned source and Rust build recipe, patches and CMake
+  presets. A hit skips the source download and Cargo build.
+
+Changes to dependency inputs on `main` automatically warm the cache. To do
+this manually, run **Release builds** on `main` with **cache_only** selected.
+Select **rebuild_dependencies** as well to replace suspect binaries from
+source. Builds for the same platform queue behind each other so a release
+can reuse a cache being prepared on `main`.
+
+The workflow uses `GITHUB_TOKEN` with `packages: write`. The organization
+must allow package creation. For an existing package, check that the viewer
+repository has write access under **Manage Actions access** in its settings.
+Only the default branch and validated release pushes update GHCR. A missing
+snapshot falls back to the previous Actions cache for vcpkg, then to source.
+Cache publication errors fail a cache-only run and allow a release build
+to continue. Check the GHCR restore and publish steps for reuse counts.
 
 ## Windows
 
