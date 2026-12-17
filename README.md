@@ -44,6 +44,8 @@ To build from source follow the guide for your operating system:
 - [How to build macOS](doc/How%20to%20Build%20-%20macOS.md)
 - [How to build Linux](doc/How%20to%20Build%20-%20Linux.md)
 
+Maintainers can run [`task release`](packaging/README.md#github-releases) to
+build, test, sign and push a new version for publication by GitHub Actions.
 
 ---
 

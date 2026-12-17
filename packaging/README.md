@@ -36,17 +36,24 @@ that permission to read the immutability setting. The workflow publishes with
 its own `GITHUB_TOKEN` after confirming the setting is enabled.
 [GitHub immutability setup](https://docs.github.com/en/code-security/how-tos/secure-your-supply-chain/establish-provenance-and-integrity/prevent-release-changes)
 
-Update `A3DV_VERSION` and `A3DV_NUMERIC_VERSION` in `version.inc`. Commit that
-change with the exact subject `Apium-3D-Viewer <version>`, then push the matching
-tag. For example, to release `1.0.2` after updating the file:
+Run the following command on the branch you want to release. Start with a
+clean checkout, a configured Git signing key and push access to `origin`.
 
 ```sh
-git add version.inc
-git commit -S -m "Apium-3D-Viewer 1.0.2"
-git tag -s v1.0.2 -m "Apium-3D-Viewer 1.0.2"
-git push origin HEAD
-git push origin v1.0.2
+task release
 ```
+
+The task runs `task build` and `task test`, including the graphical model
+smoke test. Enter a stable version (`X.Y.Z` or `vX.Y.Z`) newer than the one in
+`version.inc`. **Submitting the version starts the release.** The task checks
+for an existing tag locally and at every push destination of `origin`, updates
+both version fields and signs the commit and tag. It pushes the current branch
+and `vX.Y.Z` atomically per destination. The tag starts the GitHub workflow
+that builds and publishes the packages.
+
+If tagging or pushing fails, the release commit stays local. Check the tag and
+each destination before retrying the push. The workflow requires the exact
+commit subject `Apium-3D-Viewer X.Y.Z`.
 
 The release contains six packages named
 `apium_3d_viewer_<version>_<platform>_<architecture>.<extension>`. It also
