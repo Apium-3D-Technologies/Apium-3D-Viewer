@@ -69,3 +69,8 @@ tasks:
     platforms: [windows, darwin, linux]
     cmds:
       - '{{.PYTHON}} scripts/package-viewer.py {{.CLI_ARGS}}'
+  release:
+    desc: Build and test the viewer, then sign and push a new release
+    interactive: true
+    cmds:
+      - '{{.PYTHON}} scripts/release.py'
