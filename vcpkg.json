@@ -48,6 +48,7 @@
       "default-features": false
     },
     "lib3mf",
+    "libzip",
     "fast-obj",
     {
       "name": "assimp",

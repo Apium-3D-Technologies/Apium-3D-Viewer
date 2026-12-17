@@ -36,11 +36,12 @@ find_package(OpenCASCADE CONFIG REQUIRED)
 find_package(lib3mf CONFIG REQUIRED)
 find_package(fast-obj CONFIG REQUIRED)
 find_package(assimp CONFIG REQUIRED)
+find_package(libzip CONFIG REQUIRED)
 qt_standard_project_setup()
 add_library(apium_model STATIC src/model.cpp src/import.cpp src/measure.cpp src/export.cpp src/face_targets.cpp
     src/cost_estimator.cpp)
 target_include_directories(apium_model PUBLIC src PRIVATE ${OpenCASCADE_INCLUDE_DIR})
-target_link_libraries(apium_model PUBLIC Qt6::Gui PRIVATE lib3mf::lib3mf fast-obj::fast-obj assimp::assimp
+target_link_libraries(apium_model PUBLIC Qt6::Gui PRIVATE lib3mf::lib3mf fast-obj::fast-obj assimp::assimp libzip::zip
     TKDESTEP TKDEIGES TKDESTL TKXCAF TKMesh TKGeomAlgo TKTopAlgo TKBRep TKBO TKGeomBase TKMath TKernel)
 
 add_library(apium_viewer STATIC
@@ -158,7 +159,7 @@ endif()
 if(BUILD_TESTING)
     add_executable(apium-model-tests tests/model_test.cpp)
     target_include_directories(apium-model-tests PRIVATE ${OpenCASCADE_INCLUDE_DIR})
-    target_link_libraries(apium-model-tests PRIVATE apium_model lib3mf::lib3mf TKPrim)
+    target_link_libraries(apium-model-tests PRIVATE apium_model lib3mf::lib3mf libzip::zip TKPrim)
     add_test(NAME model COMMAND apium-model-tests)
     add_dependencies(apium-model-tests apium-cadmpeg)
     add_test(NAME model-cadmpeg-exactcur COMMAND "${CMAKE_COMMAND}" -E env
