@@ -43,6 +43,7 @@ public:
 Q_SIGNALS:
     void modelLoadFailed(int side, const QString &path, const QString &message);
     void modelFramePresented(int side, const QString &path);
+    void finalModelFramePresented(int side, const QString &path);
 
 protected:
     void closeEvent(QCloseEvent *) override;

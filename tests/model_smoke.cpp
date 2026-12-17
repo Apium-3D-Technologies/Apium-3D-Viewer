@@ -163,7 +163,7 @@ QStringList rotate(apium::ViewerWindow &window, apium::Viewport &viewport, const
     QTimer tick, deadline;
     int steps = 0;
     bool rotated = false;
-    QObject::connect(&window, &apium::ViewerWindow::modelFramePresented, &loop, [&](int side, const QString &path) {
+    QObject::connect(&window, &apium::ViewerWindow::finalModelFramePresented, &loop, [&](int side, const QString &path) {
         if (side < paths.size() && paths[side] == path)
             presented[side] = true;
     });
@@ -248,7 +248,7 @@ int main(int argc, char **argv)
     app.setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
     QSettings::setDefaultFormat(QSettings::IniFormat);
     QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, settings.path());
-    // High resolution loads the final CAD mesh before the orbit starts.
+    // Keep the render scale fixed during the orbit.
     QSettings().setValue(QStringLiteral("resolution"), 2);
     QElapsedTimer start;
     start.start();

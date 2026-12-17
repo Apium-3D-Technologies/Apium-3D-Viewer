@@ -116,6 +116,11 @@ ViewerWindow::ViewerWindow(QElapsedTimer started, QString report, std::vector<Sl
         defaultSurfaceColor_ = QColor::fromRgb(surfaceColor.rgb());
     buildUi();
     setDisplay(defaultDisplay_);
+    resolutionTimer_.setSingleShot(true);
+    resolutionTimer_.setInterval(150);
+    connect(&resolutionTimer_, &QTimer::timeout, this, [this] {
+        view_->setRenderScale(1.0f);
+    });
     updateRenderResolution();
     const auto theme = std::ranges::find(themeKeys, settings_.value(QStringLiteral("theme")).toString());
     setTheme(theme == themeKeys.end() ? Theme::Dark : Theme(theme - themeKeys.begin()));
@@ -1256,6 +1261,8 @@ void ViewerWindow::presented(int side, double submitMs, double uploadMs, double 
     if (!doc.scene)
         return;
     Q_EMIT modelFramePresented(side, doc.path);
+    if (!doc.preview && doc.scene->quality == Scene::Quality::Final)
+        Q_EMIT finalModelFramePresented(side, doc.path);
     if (!report_.isEmpty() && doc.frameTimes.size() < 240)
         doc.frameTimes.push_back(submitMs);
     if (gpuMs > 0 && doc.gpuTimes.size() < 240)
