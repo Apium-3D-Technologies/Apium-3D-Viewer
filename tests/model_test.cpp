@@ -428,6 +428,28 @@ void assetImporterTests()
     external.close();
     const auto externalJson = document.arg(QStringLiteral(",\"uri\":\"mesh%20positions.bin\"")).toUtf8();
     const auto gltf = read(QDir(folder).filePath(QStringLiteral("模型.GLTF")), externalJson);
+    QImage swatch(2, 2, QImage::Format_RGBA8888);
+    swatch.fill(Qt::cyan);
+    QBuffer png;
+    png.open(QIODevice::WriteOnly);
+    check(swatch.save(&png, "PNG"), "encode glTF texture");
+    QByteArray uv;
+    for (float value : {0,0,1,0,0,1})
+        appendLittleEndian(uv, std::bit_cast<quint32>(value));
+    auto mapped = externalJson;
+    mapped.replace(R"(bin"}])", R"(bin"},{"byteLength":24,"uri":"data:application/octet-stream;base64,)"
+                   + uv.toBase64() + R"("}])");
+    mapped.replace(R"("byteLength":6}])", R"("byteLength":6},{"buffer":1,"byteLength":24}])");
+    mapped.replace(R"("SCALAR"}])", R"("SCALAR"},{"bufferView":2,"componentType":5126,"count":3,"type":"VEC2"}])");
+    mapped.replace(R"("materials":)", R"("textures":[{"source":0}],"images":[{"uri":"data:image/png;base64,)"
+                   + png.data().toBase64() + R"("}],"materials":)");
+    mapped.replace(R"("baseColorFactor":)", R"("baseColorTexture":{"index":0},"baseColorFactor":)");
+    mapped.replace(R"("POSITION":0)", R"("POSITION":0,"TEXCOORD_0":2)");
+    const auto painted = read(QDir(folder).filePath(QStringLiteral("mapped.gltf")), mapped);
+    check(painted.scene && painted.scene->meshes.at(0).textures.size() == 1
+          && painted.scene->meshes.at(0).textures.front().image.pixelColor(0,0) == Qt::cyan
+          && painted.scene->meshes.at(0).uv.at(0) == QVector2D(0,0), "embedded glTF base color and UVs");
+
     auto json = document.arg(QString()).toUtf8();
     json.append(QByteArray((4 - json.size() % 4) % 4, ' '));
     auto padded = geometry + QByteArray((4 - geometry.size() % 4) % 4, '\0');
@@ -447,6 +469,8 @@ void assetImporterTests()
               "GLTF and GLB load as meshes with shared geometry");
         const auto &scene = *loaded->scene;
         check(scene.instances.size() == 2 && scene.meshes.size() == 1, "glTF instances retain mesh reuse");
+        check(scene.parts && scene.parts->front().children.size() == 2
+              && scene.parts->front().children[1].firstInstance == 1, "glTF preserves node subtrees");
         check(scene.instances.front().transform.map(QVector3D{}) == QVector3D(3000,-3000,1000),
               "glTF nested transforms and Y-up conversion");
         check(scene.bounds.low == QVector3D(-2000,-4000,1000) && scene.bounds.high == QVector3D(5000,1000,4000),
@@ -531,6 +555,22 @@ void importerTests()
         "v 1 1 1\nv 2 1 1\nv 1 2 1\nv 1 1 2\nf 5 6 7\nf 5 8 6\nf 5 7 8\nf 6 8 7\n");
     check(hollow.scene && close(statistics(*hollow.scene).volume.value_or(0), 36 - 1.0 / 6),
           "a nested shell remains a cavity");
+    const auto dae = read(files.filePath(QStringLiteral("materials.dae")), R"(<COLLADA xmlns="http://www.collada.org/2005/11/COLLADASchema" version="1.4.1">
+      <asset><unit name="millimeter" meter="0.001"/><up_axis>Z_UP</up_axis></asset>
+      <library_geometries><geometry id="body"><mesh>
+        <source id="pos"><float_array id="values" count="12">0 0 0 1 0 0 0 1 0 0 0 1</float_array>
+        <technique_common><accessor source="#values" count="4" stride="3"><param name="X" type="float"/>
+        <param name="Y" type="float"/><param name="Z" type="float"/></accessor></technique_common></source>
+        <vertices id="v"><input semantic="POSITION" source="#pos"/></vertices>
+        <triangles count="3" material="a"><input semantic="VERTEX" source="#v" offset="0"/><p>0 2 1 0 1 3 1 2 3</p></triangles>
+        <triangles count="1" material="b"><input semantic="VERTEX" source="#v" offset="0"/><p>2 0 3</p></triangles>
+      </mesh></geometry></library_geometries>
+      <library_visual_scenes><visual_scene id="scene"><node id="a"><instance_geometry url="#body"/></node>
+      <node id="b"><translate>1 0 0</translate><instance_geometry url="#body"/></node></visual_scene></library_visual_scenes>
+      <scene><instance_visual_scene url="#scene"/></scene></COLLADA>)");
+    check(dae.scene && dae.scene->instances.size() == 2 && statistics(*dae.scene).mesh.boundaryEdges == 0
+          && close(statistics(*dae.scene).volume.value_or(0), 1.0 / 3), "material seams close within each DAE instance");
+
     QByteArray ply("ply\nformat binary_little_endian 1.0\nelement vertex 3\nproperty float x\nproperty float y\n"
                    "property float z\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n");
     for (float value : {0,0,0, 2,0,0, 0,3,0})
@@ -578,6 +618,29 @@ void importerTests()
           && textured.scene->meshes[0].textures[0].count == 3
           && textured.scene->meshes[0].textures[0].image.pixelColor(0,0) == Qt::green
           && textured.scene->meshes[0].uv[0] == QVector2D(0,1), "OBJ diffuse texture and flipped UVs");
+    const auto dxf = read(files.filePath(QStringLiteral("face.dxf")),
+        "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n5\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n0\n3DFACE\n8\n0\n"
+        "10\n0\n20\n0\n30\n0\n11\n2\n21\n0\n31\n0\n12\n0\n22\n3\n32\n0\n13\n0\n23\n3\n33\n0\n0\nENDSEC\n0\nEOF\n");
+    check(dxf.scene && dxf.scene->fileUnit == QStringLiteral("cm") && dxf.scene->triangles == 1
+          && dxf.scene->bounds.high == QVector3D(20,30,0), "3DFACE restores DXF Z-up and drawing units");
+    const auto chunk = [](quint16 id, const QByteArray &data) {
+        QByteArray header;
+        appendLittleEndian(header, id);
+        appendLittleEndian(header, quint32(data.size() + 6));
+        return header + data;
+    };
+    QByteArray vertices, indices;
+    appendLittleEndian(vertices, quint16(3));
+    for (float v : {0,0,0,2,0,0,0,3,0})
+        appendLittleEndian(vertices, std::bit_cast<quint32>(v));
+    for (quint16 i : {1,0,1,2,0})
+        appendLittleEndian(indices, i);
+    const auto triMesh = chunk(0x4100, chunk(0x4110, vertices) + chunk(0x4120, indices));
+    const auto studio = read(files.filePath(QStringLiteral("triangle.3ds")),
+        chunk(0x4d4d, chunk(0x3d3d, chunk(0x4000, QByteArray("part\0",5) + triMesh))));
+    check(studio.scene && studio.scene->triangles == 1 && close(statistics(*studio.scene).area, 3),
+          "3DS triangle geometry");
+
     const auto ascii = read(files.filePath(QStringLiteral("mesh.stl")),
         "solid tri\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\n"
         "endloop\nendfacet\nendsolid tri\n");

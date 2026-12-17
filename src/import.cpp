@@ -111,7 +111,7 @@ namespace {
 
 using Clock = QElapsedTimer;
 
-enum class ModelFormat { Obj, Stl, ThreeMf, Step, Iges, Brep, Cadmpeg, Fbx, Gltf, Ply, Off, Collada, Unsupported };
+enum class ModelFormat { Obj, Stl, ThreeMf, Step, Iges, Brep, Cadmpeg, Fbx, Gltf, Ply, Off, Collada, Dxf, ThreeDs, Unsupported };
 
 constexpr std::array formats{
     std::pair{QLatin1StringView("obj"), ModelFormat::Obj},
@@ -130,7 +130,9 @@ constexpr std::array formats{
     std::pair{QLatin1StringView("gltf"), ModelFormat::Gltf},
     std::pair{QLatin1StringView("ply"), ModelFormat::Ply},
     std::pair{QLatin1StringView("off"), ModelFormat::Off},
-    std::pair{QLatin1StringView("dae"), ModelFormat::Collada}
+    std::pair{QLatin1StringView("dae"), ModelFormat::Collada},
+    std::pair{QLatin1StringView("dxf"), ModelFormat::Dxf},
+    std::pair{QLatin1StringView("3ds"), ModelFormat::ThreeDs}
 };
 
 ModelFormat formatOf(const QString &path)
@@ -955,10 +957,42 @@ T metadata(const aiScene &asset, const char *name, T fallback)
     return fallback;
 }
 
+// ASCII DXF header units are optional. Preserve unknown units for manual assignment.
+void dxfUnits(const QString &path, Scene &scene)
+{
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly))
+        return;
+    while (!file.atEnd() && file.pos() < 1024 * 1024) {
+        const auto code = file.readLine(1024).trimmed();
+        const auto value = file.readLine(1024).trimmed();
+        if (code == "0" && value == "ENDSEC")
+            break;
+        if (code != "9" || value != "$INSUNITS")
+            continue;
+        if (file.readLine(1024).trimmed() != "70")
+            break;
+        switch (file.readLine(1024).trimmed().toInt()) {
+        case 1: scene.fileUnit = QStringLiteral("in"); break;
+        case 2: scene.fileUnit = QStringLiteral("ft"); break;
+        case 4: scene.fileUnit = QStringLiteral("mm"); break;
+        case 5: scene.fileUnit = QStringLiteral("cm"); break;
+        case 6: scene.fileUnit = QStringLiteral("m"); break;
+        case 13: scene.fileUnit = QStringLiteral("µm"); break;
+        default: return;
+        }
+        scene.unit = QStringLiteral("mm");
+        scene.millimetersPerUnit = unitToMillimeters(scene.fileUnit);
+        return;
+    }
+}
+
 QMatrix4x4 assetTransform(const aiScene &asset, Scene &scene, ModelFormat format)
 {
     if (format == ModelFormat::Ply || format == ModelFormat::Off)
         return {};
+    if (format == ModelFormat::Dxf || format == ModelFormat::ThreeDs)
+        return {1,0,0,0, 0,0,-1,0, 0,1,0,0, 0,0,0,1};
     scene.unit = QStringLiteral("mm");
     if (format == ModelFormat::Gltf) {
         scene.fileUnit = QStringLiteral("m");
@@ -1013,7 +1047,7 @@ void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFor
         importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_ANIMATIONS, false);
         importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_CAMERAS, false);
         importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_LIGHTS, false);
-        importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_TEXTURES, false);
+        importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_TEXTURES, true);
         importer.SetPropertyBool(AI_CONFIG_IMPORT_FBX_READ_WEIGHTS, false);
     } else if (format == ModelFormat::Gltf) {
         importer.SetIOHandler(new GltfIO(fullPath));
@@ -1047,17 +1081,39 @@ void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFor
         return rgba(encode(base.r * tint.r), encode(base.g * tint.g), encode(base.b * tint.b));
     };
 
-    std::vector<std::optional<std::size_t>> meshIds(asset->mNumMeshes);
-    const auto addMesh = [&](unsigned id) -> std::size_t {
-        if (meshIds[id])
-            return *meshIds[id];
+    std::map<QString, QImage> images;
+    const auto baseTexture = [&](const aiMaterial *material) -> QImage {
+        aiString name;
+        if (!material || (material->GetTexture(aiTextureType_BASE_COLOR, 0, &name) != AI_SUCCESS
+            && material->GetTexture(aiTextureType_DIFFUSE, 0, &name) != AI_SUCCESS))
+            return {};
+        const auto key = QString::fromUtf8(name.C_Str());
+        auto [it, added] = images.try_emplace(key);
+        if (added) {
+            if (const auto *embedded = asset->GetEmbeddedTexture(name.C_Str())) {
+                if (!embedded->mHeight)
+                    it->second = textureBytes(embedded->pcData, embedded->mWidth);
+                else if (embedded->mWidth <= 8192 && embedded->mHeight <= 8192
+                         && embedded->mWidth * embedded->mHeight <= 32 * 1024 * 1024)
+                    it->second = QImage(reinterpret_cast<const uchar *>(embedded->pcData),
+                        embedded->mWidth, embedded->mHeight, QImage::Format_ARGB32).convertToFormat(QImage::Format_RGBA8888);
+            } else {
+                it->second = localTexture(path, QUrl::fromPercentEncoding(name.C_Str()));
+            }
+        }
+        return it->second;
+    };
+    std::map<std::vector<unsigned>, std::size_t> meshIds;
+    std::size_t processed = 0;
+    const auto appendMesh = [&](Mesh &mesh, unsigned id) {
         const auto &source = *asset->mMeshes[id];
         if (source.mNumVertices > std::size_t(std::numeric_limits<int>::max()) / sizeof(Vertex))
             throw std::runtime_error("Oversized asset mesh");
-        const auto index = scene.meshes.size();
-        meshIds[id] = index;
-        auto &mesh = scene.meshes.emplace_back();
-        mesh.vertices.reserve(source.mNumVertices);
+        const auto baseIndex = Index(mesh.vertices.size());
+        if (!baseIndex) {
+            mesh.vertices.reserve(source.mNumVertices);
+            mesh.triangles.reserve(std::size_t(source.mNumFaces) * 3);
+        }
         aiColor4D base(1,1,1,1);
         const auto *material = source.mMaterialIndex < asset->mNumMaterials
             ? asset->mMaterials[source.mMaterialIndex] : nullptr;
@@ -1079,40 +1135,91 @@ void readAsset(const QString &path, Scene &scene, const Cancel &cancel, ModelFor
             if (implicit || implicitPly)
                 uniform &= 0x00ffffff;
         }
+        const auto image = source.HasTextureCoords(0) ? baseTexture(material) : QImage{};
+        const auto first = Index(mesh.triangles.size());
+        if (!image.isNull())
+            mesh.uv.resize(baseIndex);
         const bool hasVertexColors = source.HasVertexColors(0);
         for (unsigned i = 0; i < source.mNumVertices && !*cancel; ++i) {
             const auto &p = source.mVertices[i];
+            if (!image.isNull()) {
+                const auto &uv = source.mTextureCoords[0][i];
+                mesh.uv.emplace_back(uv.x, 1 - uv.y);
+            }
             vertex(mesh, {p.x, p.y, p.z}, hasVertexColors ? color(base, source.mColors[0][i]) : uniform);
         }
         for (unsigned i = 0; i < source.mNumFaces && !*cancel; ++i) {
             const auto &face = source.mFaces[i];
             if (face.mNumIndices == 3)
-                triangle(mesh, face.mIndices[0], face.mIndices[1], face.mIndices[2]);
+                triangle(mesh, baseIndex + face.mIndices[0], baseIndex + face.mIndices[1], baseIndex + face.mIndices[2]);
         }
-        reportProgress(progress, 0.6 + 0.4 * scene.meshes.size() / std::max(1u, asset->mNumMeshes));
-        return index;
+        textureRange(mesh, first, image);
+        if (!mesh.uv.empty())
+            mesh.uv.resize(mesh.vertices.size());
+        reportProgress(progress, 0.6 + 0.4 * ++processed / std::max(1u, asset->mNumMeshes));
     };
 
     // Retain node transforms and mesh sharing instead of baking each occurrence into another mesh.
-    std::vector<std::pair<const aiNode *, QMatrix4x4>> pending{{asset->mRootNode, assetTransform(*asset, scene, format)}};
-    while (!pending.empty() && !*cancel) {
-        const auto [node, parent] = pending.back();
-        pending.pop_back();
+    auto parts = std::make_shared<std::vector<Part>>();
+    const auto visit = [&](auto &&self, const aiNode *node, const QMatrix4x4 &parent,
+                           std::vector<Part> &tree, unsigned depth) -> void {
+        if (*cancel)
+            return;
+        if (depth > 128)
+            throw std::runtime_error("Asset hierarchy too deep");
+        Part part{QString::fromUtf8(node->mName.C_Str()), scene.instances.size(), 0, {}};
         const auto world = parent * matrix(node->mTransformation);
         if (!world.isAffine() || !std::all_of(world.constData(), world.constData() + 16,
                                                [](float v) { return std::isfinite(v); }))
             throw std::runtime_error("Invalid asset transform");
+        // Assimp splits one geometry into material primitives. Reassemble
+        // them within this node only, retaining the per-vertex colours.
+        std::vector<std::vector<unsigned>> groups;
+        std::map<std::string, std::size_t> geometries;
         for (unsigned i = 0; i < node->mNumMeshes && !*cancel; ++i) {
             const auto id = node->mMeshes[i];
-            if (asset->mMeshes[id]->mPrimitiveTypes & aiPrimitiveType_TRIANGLE) {
-                const auto mesh = addMesh(id);
-                if (!scene.meshes[mesh].triangles.empty())
-                    scene.instances.push_back({mesh, world});
+            const auto &source = *asset->mMeshes[id];
+            if (!(source.mPrimitiveTypes & aiPrimitiveType_TRIANGLE))
+                continue;
+            if (format == ModelFormat::Gltf || (format == ModelFormat::Collada && source.mName.length)) {
+                const auto [it, added] = geometries.try_emplace(
+                    format == ModelFormat::Gltf ? "" : source.mName.C_Str(), groups.size());
+                if (added)
+                    groups.emplace_back();
+                groups[it->second].push_back(id);
+            } else {
+                groups.push_back({id});
             }
         }
-        for (auto i = node->mNumChildren; i > 0; --i)
-            pending.emplace_back(node->mChildren[i - 1], world);
+        for (const auto &group : groups) {
+            const auto [it, added] = meshIds.try_emplace(group, scene.meshes.size());
+            if (added) {
+                auto &mesh = scene.meshes.emplace_back();
+                for (auto id : group)
+                    appendMesh(mesh, id);
+            }
+            if (!scene.meshes[it->second].triangles.empty()) {
+                const auto first = scene.instances.size();
+                scene.instances.push_back({it->second, world});
+                if (groups.size() > 1 || node->mNumChildren)
+                    part.children.push_back({QString::fromUtf8(asset->mMeshes[group.front()]->mName.C_Str()),
+                                             first, first + 1, {}});
+            }
+        }
+        for (unsigned i = 0; i < node->mNumChildren && !*cancel; ++i)
+            self(self, node->mChildren[i], world, part.children, depth + 1);
+        part.endInstance = scene.instances.size();
+        if (part.firstInstance != part.endInstance)
+            tree.push_back(std::move(part));
+    };
+    auto basis = assetTransform(*asset, scene, format);
+    if (format == ModelFormat::Dxf) {
+        dxfUnits(path, scene);
+        basis.scale(float(scene.millimetersPerUnit));
     }
+    visit(visit, asset->mRootNode, basis, *parts, 0);
+    if (scene.instances.size() > 1)
+        scene.parts = parts;
 }
 
 std::uint32_t cadColor(const occ::handle<XCAFDoc_ColorTool> &colors, const TDF_Label &label,
@@ -1727,7 +1834,8 @@ void loadModel(const QString &path, const Cancel &cancel, const LoadCallback &pu
         }
         auto scene = std::make_shared<Scene>();
         const bool isAsset = format == ModelFormat::Fbx || format == ModelFormat::Gltf
-            || format == ModelFormat::Ply || format == ModelFormat::Off || format == ModelFormat::Collada;
+            || format == ModelFormat::Ply || format == ModelFormat::Off || format == ModelFormat::Collada
+            || format == ModelFormat::Dxf || format == ModelFormat::ThreeDs;
         if (format == ModelFormat::Obj)
             readObj(path, *scene, cancel, progressRange(report, 0.02, 0.92));
         else if (format == ModelFormat::Stl) {
